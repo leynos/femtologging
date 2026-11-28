@@ -814,23 +814,50 @@ not echo the value.
 
 ### Before: oversized raw handler parameter
 
-```ini
-[handler_h]
-class = femtologging.FileHandler
-# A 65,532-character path makes the raw args text 65,537 characters.
-args = (<65,532-character string>,)
-```
+<!-- tested-example: migration-handler-parameter-limit-before -->
+```python
+from pathlib import Path
 
-This now raises
-`ValueError: handler 'h' args has 65537 characters; the limit is 65536` before
-any logger configuration changes.
+from femtologging import fileConfig
+
+# A 65,532-character path makes the raw args text 65,537 characters.
+oversized = "(" + repr("x" * 65_532) + ",)"
+Path("oversized.ini").write_text(
+    "[loggers]\nkeys=root\n\n[handlers]\nkeys=file\n\n"
+    "[logger_root]\nhandlers=file\n\n"
+    "[handler_file]\nclass=femtologging.FileHandler\n"
+    f"args={oversized}\n",
+    encoding="utf-8",
+)
+
+try:
+    fileConfig("oversized.ini")
+except ValueError as error:
+    assert "65537 characters" in str(error)
+else:
+    raise AssertionError("oversized handler args must be rejected")
+```
 
 ### After: shortened raw handler parameter
 
-```ini
-[handler_h]
-class = femtologging.FileHandler
-args = ('/var/log/app.log',)
+<!-- tested-example: migration-handler-parameter-limit-after -->
+```python
+from pathlib import Path
+
+from femtologging import fileConfig, get_logger
+
+Path("logging.ini").write_text(
+    "[loggers]\nkeys=root\n\n[handlers]\nkeys=file\n\n"
+    "[logger_root]\nlevel=INFO\nhandlers=file\n\n"
+    "[handler_file]\nclass=femtologging.FileHandler\n"
+    "args=('app.log',)\n",
+    encoding="utf-8",
+)
+
+fileConfig("logging.ini")
+root = get_logger("root")
+assert root.info("configured from INI") is not None
+assert root.flush_handlers()
 ```
 
 Shorten the raw `args` or `kwargs` text so it fits within 65,536 characters.
