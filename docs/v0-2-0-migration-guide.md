@@ -40,6 +40,7 @@ raises `RuntimeError` while the first `close()` is waiting. The
 | Required if called | [`RuntimeConfigBuilder`](#4-attach-everything-a-runtime-change-declares)          | Attach every handler and filter a runtime change declares                                |
 | Required if called | [Test hooks](#5-stop-using-the-test-only-hooks)                                   | Build with `test-util` if any test-only hook is used                                     |
 | Required if called | [Rust API](#6-handle-the-fallible-rust-apis)                                      | Handle the new `Result` values, `flush_until()`, and `SchemaVersionError` variants       |
+| Required if called | [Handler parameter limit](#23-handler-parameter-values-are-size-limited)          | Shorten raw handler `args` or `kwargs` values that exceed 65,536 characters              |
 | Review if enabled  | [`disable_existing_loggers`](#7-name-the-loggers-that-must-keep-emitting)         | Name every logger that must keep emitting                                                |
 | Review if enabled  | [Thread-local state](#8-move-handler-state-off-threadinglocal)                    | Move handler state from `threading.local` to `contextvars`                               |
 | Review if enabled  | [Standard library handler levels](#9-check-wrapped-handler-levels)                | Check the `level` of handlers wrapped in `StdlibHandlerAdapter`                          |
@@ -798,6 +799,72 @@ logger = get_logger("service")
 with log_context(request_id=42):
     assert logger.info("accepted", extra={"user": "alice"}) == "service [INFO] accepted"
 ```
+
+## 23. Handler parameter values are size-limited
+
+`fileConfig` now expands `%(name)s` placeholders with a forward-only scanner
+and rejects a raw handler `args` or `kwargs` value longer than 65,536 Unicode
+code points. The scan is linear in the raw option text; the limit bounds that
+scan, not the expanded result.
+
+A handler `args` or `kwargs` value longer than 65,536 characters, as written in
+the INI file, raises `ValueError` before any configuration is applied. The
+error names the handler, the field, the actual length and the limit, and does
+not echo the value.
+
+### Before: oversized raw handler parameter
+
+<!-- tested-example: migration-handler-parameter-limit-before -->
+```python
+from pathlib import Path
+
+from femtologging import fileConfig
+
+# A 65,532-character path makes the raw args text 65,537 characters.
+oversized = "(" + repr("x" * 65_532) + ",)"
+Path("oversized.ini").write_text(
+    "[loggers]\nkeys=root\n\n[handlers]\nkeys=file\n\n"
+    "[logger_root]\nhandlers=file\n\n"
+    "[handler_file]\nclass=femtologging.FileHandler\n"
+    f"args={oversized}\n",
+    encoding="utf-8",
+)
+
+try:
+    fileConfig("oversized.ini")
+except ValueError as error:
+    assert "65537 characters" in str(error)
+else:
+    raise AssertionError("oversized handler args must be rejected")
+```
+
+### After: shortened raw handler parameter
+
+<!-- tested-example: migration-handler-parameter-limit-after -->
+```python
+from pathlib import Path
+
+from femtologging import fileConfig, get_logger
+
+Path("logging.ini").write_text(
+    "[loggers]\nkeys=root\n\n[handlers]\nkeys=file\n\n"
+    "[logger_root]\nlevel=INFO\nhandlers=file\n\n"
+    "[handler_file]\nclass=femtologging.FileHandler\n"
+    "args=('app.log',)\n",
+    encoding="utf-8",
+)
+
+fileConfig("logging.ini")
+root = get_logger("root")
+assert root.info("configured from INI") is not None
+assert root.flush_handlers()
+```
+
+Shorten the raw `args` or `kwargs` text so it fits within 65,536 characters.
+The limit applies before substitution, so a short raw parameter may still
+expand through a large `[DEFAULT]` value; that expanded size is not capped
+here. Substitution remains a single pass: a default value that contains
+`%(name)s` is inserted verbatim and is not expanded again.
 
 ## What does not need to change
 

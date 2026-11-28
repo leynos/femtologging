@@ -1757,8 +1757,12 @@ factories.
 ### Use fileConfig
 
 `fileConfig()` reads standard library INI files and applies them through
-`dictConfig()`. Default substitutions such as `%(logdir)s` work, using values
-from the file's `[DEFAULT]` section and the `defaults` mapping:
+`dictConfig()`. Default substitutions such as `%(logdir)s` are applied to
+handler `args` and `kwargs` values only, using values from the file's
+`[DEFAULT]` section and the `defaults` mapping. Other handler options and
+logger values are not expanded. Substitution runs in a single left-to-right
+pass and never rescans replacement text, so a default that itself contains a
+placeholder is inserted verbatim. There is no `%%` escape sequence:
 
 <!-- tested-example: guide-file-config -->
 ```python
@@ -1795,6 +1799,10 @@ assert root.flush_handlers()
   `fileConfig(fname, defaults=None, *, disable_existing_loggers=True, encoding=None)`.
 - Handler classes need their full name, such as `logging.FileHandler`; the
   standard library's short `FileHandler` form is not resolved.
+- Handler `args` and `kwargs` values are limited to 65,536 characters each as
+  written in the INI file. A longer value raises `ValueError` before any
+  configuration is applied. The limit applies to the raw option text, not to
+  the expanded result.
 - `[formatters]` sections, filters, and handler `level` or `formatter` keys
   are not supported and raise `ValueError`.
 
