@@ -45,6 +45,14 @@ thread's `flush()` or `close()` on a socket or HTTP handler raises
   make `SchemaVersionError` `#[non_exhaustive]` with new `Nested`,
   `TreeTooDeep`, and `TreeTooLarge` variants
   ([#640](https://github.com/leynos/femtologging/pull/640)).
+- **Breaking:** bound exception and stack capture (a 4,096-byte message, 64
+  frames, 256 exception nodes, and 256 KiB of text, among other limits), report
+  what was dropped in a new `truncation` mapping, and add a `truncation` field
+  to the Rust `ExceptionPayload` and `StackTracePayload`, so struct literals
+  must set it ([#676](https://github.com/leynos/femtologging/pull/676)).
+- Skip exception and stack capture when leading level and name filters reject
+  a record, and give `FemtoFilter` an `inspects_traceback()` method that
+  defaults to `true` ([#676](https://github.com/leynos/femtologging/pull/676)).
 - **Breaking:** flush custom Rust handlers from `flush_handlers()` only when
   they implement `FemtoHandlerTrait::flush_until()`
   ([#531](https://github.com/leynos/femtologging/pull/531)).

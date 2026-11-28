@@ -320,6 +320,51 @@ assert "Stack (most recent call last):" in trace
 `exc_info` also accepts an exception instance or a `(type, value, traceback)`
 tuple. `False` and `None` capture nothing.
 
+#### Bounded exception and stack capture
+
+Capture runs on the calling thread and keeps a bounded payload:
+
+| Component                         | Limit                       |
+| --------------------------------- | --------------------------- |
+| Exception message                 | 4,096 UTF-8 bytes           |
+| Argument representations          | 32 items, 512 bytes each    |
+| Notes                             | 32 items, 512 bytes each    |
+| Frames per traceback or stack     | 64                          |
+| Filename / function / source line | 512 / 256 / 512 UTF-8 bytes |
+| Cause or context links            | 32 levels                   |
+| Exception-group nesting / width   | 10 levels / 15 members      |
+| Exception nodes / aggregate text  | 256 nodes / 256 KiB         |
+
+_Table 1: Default exception and stack capture limits._
+
+- Text cut at a byte limit ends with `...` where the limit leaves room. Large
+  built-in strings, bytes, and bytearrays are sliced or escaped from a bounded
+  prefix before they are kept.
+- A user-defined `str()` or `repr()` that raises is contained. The limits bound
+  how many such calls capture makes, but not how long one call takes or how
+  much it allocates.
+- When capture drops or shortens something, the structured payload gains a
+  `truncation` mapping naming the loss: `message_truncated`, `args_omitted`,
+  `args_truncated`, `notes_omitted`, `notes_truncated`, `frames_omitted`,
+  `frames_omitted_is_lower_bound`, `cause_omitted`, `context_omitted`,
+  `exceptions_omitted`, `members_truncated`, `failed_elements`, and
+  `budget_exhausted`. The mapping is absent when nothing was lost. A field it
+  does not name, such as a kept frame's filename, can still be shortened.
+- Text output shows omitted frames as `... 2 earlier frames omitted ...`. When
+  capture stopped before the end of a chain, the count is a minimum and the
+  line reads `... at least 2 frames omitted ...`. Output is otherwise unchanged.
+- The logger's level is checked before anything is captured, and level and
+  name filters at the front of the logger's filter list can also reject a
+  record first. Once those accept it, capture runs before every other filter,
+  handler filters included, so callback filters see the bounded payload in
+  their configured order. Filters are never reordered.
+- A malformed `exc_info` raises `TypeError` as soon as the record passes the
+  logger's level, even when a filter would have rejected the record.
+- The `max_depth` option of
+  [`filter_frames()`](#trim-frames-from-exception-and-stack-payloads) applies
+  after capture, so it can shorten the frames further but does not change the
+  `truncation` mapping.
+
 ______________________________________________________________________
 
 ## Add context to records

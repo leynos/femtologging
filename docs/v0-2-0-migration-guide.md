@@ -32,30 +32,30 @@ raises `RuntimeError` while the first `close()` is waiting. The
 
 ## Impact at a glance
 
-| Priority           | Area                                                                              | What to do                                                                         |
-| ------------------ | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Required if called | [Logger names](#1-keep-logger-names-stable-and-bounded)                           | Stop deriving logger names from requests, users, or other data                     |
-| Required if called | [Structured field names](#2-rename-structured-fields-that-use-a-reserved-name)    | Rename `extra` and `log_context()` fields that use a record field's name           |
-| Required if called | [`BasicConfig`](#3-use-only-the-fields-of-basicconfig)                            | Keep application state out of `BasicConfig` instances                              |
-| Required if called | [`RuntimeConfigBuilder`](#4-attach-everything-a-runtime-change-declares)          | Attach every handler and filter a runtime change declares                          |
-| Required if called | [Test hooks](#5-stop-using-the-test-only-hooks)                                   | Build with `test-util` if any test-only hook is used                               |
-| Required if called | [Rust API](#6-handle-the-fallible-rust-apis)                                      | Handle the new `Result` values, `flush_until()`, and `SchemaVersionError` variants |
-| Review if enabled  | [`disable_existing_loggers`](#7-name-the-loggers-that-must-keep-emitting)         | Name every logger that must keep emitting                                          |
-| Review if enabled  | [Thread-local state](#8-move-handler-state-off-threadinglocal)                    | Move handler state from `threading.local` to `contextvars`                         |
-| Review if enabled  | [Standard library handler levels](#9-check-wrapped-handler-levels)                | Check the `level` of handlers wrapped in `StdlibHandlerAdapter`                    |
-| Review if enabled  | [Failed configuration](#10-apply-a-corrected-configuration-after-a-failure)       | Stop relying on a failed configuration applying part of its changes                |
-| Review if enabled  | [Network shutdown](#11-flush-network-handlers-before-closing-them)                | Flush socket and HTTP handlers before `close()` discards what is left              |
-| Review if enabled  | [HTTP handlers](#12-fix-http-endpoints-and-headers-that-no-longer-build)          | Fix endpoints and headers that no longer build, and check redirects                |
-| Review if enabled  | [Exception payloads](#13-check-payloads-passed-to-filter_frames)                  | Check very large or hand-built payloads passed to `filter_frames()`                |
-| Review if enabled  | [Rust `log` macros](#14-guard-expensive-rust-log-arguments)                       | Guard expensive `log` macro arguments                                              |
-| Review if enabled  | [Custom handler flushes](#15-return-a-truthful-result-from-handler-flush)         | Return `None` or `True` from a custom handler's `flush()` when it succeeds         |
-| Review if enabled  | [File handler threads](#16-add-a-lock-around-file-handler-calls)                  | Add a lock where a file handler call kept other threads out                        |
-| Review if enabled  | [Stream handler shutdown](#17-expect-stream-handlers-to-stop-waiting-sooner)      | Stop treating a slow stream `flush()` or `close()` as having finished              |
-| Review if enabled  | [Multiline messages](#18-expect-line-breaks-in-messages-to-be-escaped)            | Update checks and parsers that expect raw line breaks in default output            |
-| Review if enabled  | [Warning text](#19-match-the-new-warning-text)                                    | Update alerts that match femtologging's own warnings                               |
-| Review if enabled  | [Untrusted configuration](#20-refuse-filter-factories-in-untrusted-configuration) | Pass `allow_factories=False` to `dictConfig()` for untrusted configuration         |
-| Recommended        | [Handler filters](#21-move-application-wide-enrichment-to-the-handler)            | Attach application-wide enrichment to the shared handler                           |
-| Optional           | [New features](#22-adopt-the-new-features)                                        | Adopt structured fields, formatters, rotation, and runtime changes as needed       |
+| Priority           | Area                                                                              | What to do                                                                               |
+| ------------------ | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Required if called | [Logger names](#1-keep-logger-names-stable-and-bounded)                           | Stop deriving logger names from requests, users, or other data                           |
+| Required if called | [Structured field names](#2-rename-structured-fields-that-use-a-reserved-name)    | Rename `extra` and `log_context()` fields that use a record field's name                 |
+| Required if called | [`BasicConfig`](#3-use-only-the-fields-of-basicconfig)                            | Keep application state out of `BasicConfig` instances                                    |
+| Required if called | [`RuntimeConfigBuilder`](#4-attach-everything-a-runtime-change-declares)          | Attach every handler and filter a runtime change declares                                |
+| Required if called | [Test hooks](#5-stop-using-the-test-only-hooks)                                   | Build with `test-util` if any test-only hook is used                                     |
+| Required if called | [Rust API](#6-handle-the-fallible-rust-apis)                                      | Handle the new `Result` values, `flush_until()`, and `SchemaVersionError` variants       |
+| Review if enabled  | [`disable_existing_loggers`](#7-name-the-loggers-that-must-keep-emitting)         | Name every logger that must keep emitting                                                |
+| Review if enabled  | [Thread-local state](#8-move-handler-state-off-threadinglocal)                    | Move handler state from `threading.local` to `contextvars`                               |
+| Review if enabled  | [Standard library handler levels](#9-check-wrapped-handler-levels)                | Check the `level` of handlers wrapped in `StdlibHandlerAdapter`                          |
+| Review if enabled  | [Failed configuration](#10-apply-a-corrected-configuration-after-a-failure)       | Stop relying on a failed configuration applying part of its changes                      |
+| Review if enabled  | [Network shutdown](#11-flush-network-handlers-before-closing-them)                | Flush socket and HTTP handlers before `close()` discards what is left                    |
+| Review if enabled  | [HTTP handlers](#12-fix-http-endpoints-and-headers-that-no-longer-build)          | Fix endpoints and headers that no longer build, and check redirects                      |
+| Review if enabled  | [Exception payloads](#13-check-code-that-builds-or-reads-exception-payloads)      | Expect bounded, possibly truncated payloads, and check those passed to `filter_frames()` |
+| Review if enabled  | [Rust `log` macros](#14-guard-expensive-rust-log-arguments)                       | Guard expensive `log` macro arguments                                                    |
+| Review if enabled  | [Custom handler flushes](#15-return-a-truthful-result-from-handler-flush)         | Return `None` or `True` from a custom handler's `flush()` when it succeeds               |
+| Review if enabled  | [File handler threads](#16-add-a-lock-around-file-handler-calls)                  | Add a lock where a file handler call kept other threads out                              |
+| Review if enabled  | [Stream handler shutdown](#17-expect-stream-handlers-to-stop-waiting-sooner)      | Stop treating a slow stream `flush()` or `close()` as having finished                    |
+| Review if enabled  | [Multiline messages](#18-expect-line-breaks-in-messages-to-be-escaped)            | Update checks and parsers that expect raw line breaks in default output                  |
+| Review if enabled  | [Warning text](#19-match-the-new-warning-text)                                    | Update alerts that match femtologging's own warnings                                     |
+| Review if enabled  | [Untrusted configuration](#20-refuse-filter-factories-in-untrusted-configuration) | Pass `allow_factories=False` to `dictConfig()` for untrusted configuration               |
+| Recommended        | [Handler filters](#21-move-application-wide-enrichment-to-the-handler)            | Attach application-wide enrichment to the shared handler                                 |
+| Optional           | [New features](#22-adopt-the-new-features)                                        | Adopt structured fields, formatters, rotation, and runtime changes as needed             |
 
 *Table 1: Obligations when moving from v0.1.0 to v0.2.0.*
 
@@ -470,7 +470,7 @@ The transport changed too:
 
 See [Send records over HTTP](users-guide.md#send-records-over-http).
 
-## 13. Check payloads passed to `filter_frames()`
+## 13. Check code that builds or reads exception payloads
 
 `filter_frames()` keeps its call pattern and adds keyword-only
 `max_exception_depth` (default 1,000) and `max_exception_nodes` (default
@@ -478,6 +478,27 @@ See [Send records over HTTP](users-guide.md#send-records-over-http).
 one, or a graph beyond the limits now raises an exception. If a legitimate
 payload exceeds the defaults, pass larger limits. See
 [Trim frames from exception and stack payloads](users-guide.md#trim-frames-from-exception-and-stack-payloads).
+
+Capture itself is now bounded. A captured exception keeps at most a 4,096-byte
+message, 32 arguments and 32 notes of 512 bytes each, 64 frames, 32 cause or
+context links, 10 levels and 15 members of exception groups, 256 exception
+nodes, and 256 KiB of text in total. A payload that lost anything carries a
+`truncation` mapping, and text output marks omitted frames with a line such as
+`... 2 earlier frames omitted ...`. See
+[Bounded exception and stack capture](users-guide.md#bounded-exception-and-stack-capture).
+
+- Code that reads `exc_info` or `stack_info` payloads, in a handler or a
+  callback filter, should accept the optional `truncation` key and expect
+  shortened text.
+- In Rust, `ExceptionPayload` and `StackTracePayload` gained a `truncation`
+  field, and `PayloadTruncation` is exported from the crate root. A struct
+  literal for either payload must set `truncation` or end with
+  `..Default::default()`.
+- Callback filters receive the bounded payload once any level and name filters
+  at the front of the logger's filter list accept the record. A custom Rust
+  `FemtoFilter` that never reads exception or stack data can override
+  `inspects_traceback()` to return `false`; the default, `true`, is always
+  correct.
 
 ## 14. Guard expensive Rust `log` arguments
 
@@ -802,6 +823,9 @@ should first follow the [0.1.0 migration guide](v0-1-0-migration-guide.md).
   `flush()` returns.
 - [ ] Build each HTTP handler once against 0.2.0 to catch rejected endpoints
   and headers, and check how the collector redirects.
+- [ ] Make code that reads exception or stack payloads accept the optional
+  `truncation` key, and set `truncation` in Rust struct literals for
+  `ExceptionPayload` and `StackTracePayload`.
 - [ ] Add `log::log_enabled!` guards around expensive Rust `log` arguments.
 - [ ] Check that custom handlers' `flush()` methods return `None` or `True`
   when they succeed, and do not rely on the calling thread.
@@ -850,6 +874,12 @@ should first follow the [0.1.0 migration guide](v0-1-0-migration-guide.md).
 - **Error:** `non-exhaustive patterns` in a Rust `match` on
   `SchemaVersionError`
   - **Fix:** Add a wildcard arm. See [task 6](#6-handle-the-fallible-rust-apis).
+- **Error:**
+  ``missing field `truncation` in initializer of `ExceptionPayload` `` (or
+  `StackTracePayload`)
+  - **Fix:** Set `truncation`, or end the struct literal with
+    `..Default::default()`. See
+    [task 13](#13-check-code-that-builds-or-reads-exception-payloads).
 - **Error:** `invalid HTTP endpoint: the scheme must be http or https`, or
   `invalid value for HTTP header x-api-key` (`HandlerConfigError`)
   - **Fix:** Correct the endpoint or header. See
@@ -869,7 +899,7 @@ should first follow the [0.1.0 migration guide](v0-1-0-migration-guide.md).
 - **Error:** `exception payload graph contains a cycle at $.cause`, or
   `exception payload graph exceeds max_exception_depth=1000`
   - **Fix:** Correct the payload, or pass larger limits. See
-    [task 13](#13-check-payloads-passed-to-filter_frames).
+    [task 13](#13-check-code-that-builds-or-reads-exception-payloads).
 - **Warning:**
   `FemtoSocketHandler discarded 12 queued records at its shutdown deadline`, or
   the same from `FemtoHTTPHandler`
