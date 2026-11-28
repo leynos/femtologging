@@ -1642,9 +1642,9 @@ completion, and a waiter that arrives after the worker has stopped. They use the
 clock and its timed waits never expire; a model that waited on an unfinished
 completion would hang instead of failing.
 
-The workflow has two Loom steps, and the split is deliberate. "Compile Loom
-heavy tests" passes `--no-run` and proves the models build. "Run Loom models"
-executes them under `scripts/run_loom_models.py`:
+The workflow has two Loom **model** steps, and the split is deliberate.
+"Compile Loom heavy tests" passes `--no-run` and proves the models build. "Run
+Loom models" executes them under `scripts/run_loom_models.py`:
 
 ```shell
 RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold" LOOM_MAX_PREEMPTIONS=3 uv run --script \
@@ -1652,6 +1652,10 @@ RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold" LOOM_MAX_PREEMPTIONS=3 uv run -
   cargo test --release --manifest-path rust_extension/Cargo.toml \
   --no-default-features --test heavy loom_ -- --include-ignored
 ```
+
+A third Loom invocation sits inside "Run formatters and tests": its all-targets
+Clippy restates `--cfg loom` under `CARGO_TARGET_DIR=target/loom`, so a
+cfg-gating mismatch fails a pull request before the nightly.
 
 The checker fails the step unless every model named in `loom-models.txt` is
 reported as passed and nothing else is. `cargo test` alone passes with zero
