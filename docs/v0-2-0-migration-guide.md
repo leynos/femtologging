@@ -40,7 +40,7 @@ raises `RuntimeError` while the first `close()` is waiting. The
 | Required if called | [`RuntimeConfigBuilder`](#4-attach-everything-a-runtime-change-declares)          | Attach every handler and filter a runtime change declares                                |
 | Required if called | [Test hooks](#5-stop-using-the-test-only-hooks)                                   | Build with `test-util` if any test-only hook is used                                     |
 | Required if called | [Rust API](#6-handle-the-fallible-rust-apis)                                      | Handle the new `Result` values, `flush_until()`, and `SchemaVersionError` variants       |
-| Required if called | [Handler parameter limit](#23-handler-parameter-values-are-size-limited) | Shorten raw handler `args` or `kwargs` values that exceed 65,536 characters |
+| Required if called | [Handler parameter limit](#23-handler-parameter-values-are-size-limited)          | Shorten raw handler `args` or `kwargs` values that exceed 65,536 characters              |
 | Review if enabled  | [`disable_existing_loggers`](#7-name-the-loggers-that-must-keep-emitting)         | Name every logger that must keep emitting                                                |
 | Review if enabled  | [Thread-local state](#8-move-handler-state-off-threadinglocal)                    | Move handler state from `threading.local` to `contextvars`                               |
 | Review if enabled  | [Standard library handler levels](#9-check-wrapped-handler-levels)                | Check the `level` of handlers wrapped in `StdlibHandlerAdapter`                          |
@@ -821,8 +821,9 @@ class = femtologging.FileHandler
 args = (<65,532-character string>,)
 ```
 
-This now raises `ValueError: handler 'h' args has 65537 characters; the limit
-is 65536` before any logger configuration changes.
+This now raises
+`ValueError: handler 'h' args has 65537 characters; the limit is 65536` before
+any logger configuration changes.
 
 ### After: shortened raw handler parameter
 
