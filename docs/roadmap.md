@@ -291,24 +291,64 @@ the proposed contract; these tasks do not describe released functionality.
   or shutdown. See the
   [data flow](./message-interpolation-and-layout-design.md#caller-to-worker-data-flow).
 - [ ] 3.5.3. Add the compiled brace layout parser and renderer with a Rust style
-  enum and Python `FormatterBuilder.with_style()`. Preserve the percent
-  renderer. Success: pure Rust tests cover the supported named-field grammar,
-  escaped braces, missing fields, rejected syntax, and one-time compilation;
-  unsupported styles fail construction. See
+  enum and Python `FormatterBuilder.with_style()`. Requires 3.5.6. Preserve the
+  percent renderer. Success: pure Rust tests cover the supported named-field
+  grammar, escaped braces, missing fields, rejected syntax, and one-time
+  compilation; unsupported styles fail construction, and rendered-output
+  pytest-bdd scenarios exercise brace layouts through direct and registered
+  builders. See
   [layout styles](./message-interpolation-and-layout-design.md#independent-record-layout-styles).
 - [ ] 3.5.4. Wire formatter style through `dictConfig()`, `basicConfig()`, and
-  `BasicConfig` fields. Requires 3.5.3. Success: defaults and existing percent
-  configurations stay unchanged, invalid configurations preserve live handlers,
-  explicit-handler option conflicts are tested, and both configuration paths
-  render the selected brace layout. See
-  [configuration semantics](./message-interpolation-and-layout-design.md#independent-record-layout-styles).
+  `BasicConfig` fields. Requires 3.5.3, 3.5.6. Success: percent layouts with
+  omitted or explicit `style="%"` and brace layouts render through both paths;
+  `format` and `datefmt` work for percent `basicConfig` too. Rendered-output
+  pytest-bdd scenarios cover percent and brace `dictConfig()` wiring. Defaults
+  stay unchanged, invalid configurations preserve live handlers,
+  explicit-handler conflicts are tested, and the baseline
+  `basicConfig(format=...)` rejection test becomes a support test when this
+  implementation lands. See [configuration semantics][layout-python].
 - [ ] 3.5.5. Enable capability-probed argument benchmark cases and publish
-  migration examples after implementation. Requires 3.5.2, 3.5.4, 6.2.5.
-  Success: old releases remain explicit unsupported rows; percent and brace
-  cases report caller and drained costs separately; literal regression gates,
-  saturation/lifetime checks, and the full behavioural matrix pass. Update the
-  README, users' guide, and release notes only for shipped capabilities. See
+  migration examples after implementation. Requires 3.5.2, 3.5.4, 3.5.7, 3.5.8,
+  3.5.9, 6.2.5. Success: old releases remain explicit unsupported rows; percent
+  and brace cases report caller and drained costs separately; literal
+  regression gates, saturation/lifetime checks, and the full behavioural matrix
+  pass. Update the README, users' guide, and release notes only for shipped
+  capabilities. See
   [validation and performance acceptance](./message-interpolation-and-layout-design.md#validation-and-performance-acceptance).
+- [ ] 3.5.6. Establish current percent-layout end-to-end pytest and pytest-bdd
+  coverage independently of new message or brace features. Success: real output
+  assertions after drain cover `datefmt`/`asctime` and invalid-date fallback,
+  `d`/`f` conversions, unknown fields, stack-then-exception suffixes, `%%`,
+  malformed syntax, and literal width/precision via `dictConfig()`. Exercise
+  `FormatterBuilder` with stream, file, rotating, and timed-rotating handlers.
+  Replace the brace-looking registration-only BDD scenario with percent
+  rendering through `FormatterBuilder`, `ConfigBuilder`, and `dictConfig()`.
+  Pin current `basicConfig(format=...)` rejection as `TypeError`; no
+  new-feature prerequisite or runtime change belongs to this task. See
+  [existing-layout baseline][layout-baseline].
+- [ ] 3.5.7. Wire INI formatter definitions and handler references through
+  `fileConfig()` to `dictConfig()` and `ConfigBuilder.with_formatter`. Requires
+  3.5.3, 3.5.6. Remove the guards that disable the existing parser. Success:
+  percent and brace INI configurations emit the same text as their dict
+  equivalents; percent/date tokens survive parsing; missing definitions,
+  unsupported options/styles, and invalid brace syntax raise `ValueError`
+  without replacing live configuration. See
+  [configuration reachability][layout-config].
+- [ ] 3.5.8. Expose compiled percent and brace layouts to Rust-only consumers.
+  Requires 3.5.3, 3.5.6. Make formatter building and the compiled formatter map
+  independent of the Python feature, with public result/error types; preserve
+  feature gating for Python runtime application. Success: external-consumer
+  tests with Python disabled build both styles directly and by registered ID,
+  render records, attach layouts to native text handlers, and verify typed
+  invalid-layout errors. Test retained declaration getters and equivalent
+  output through the Python build path. See [Rust boundary][layout-rust].
+- [ ] 3.5.9. Reject record-layout options for socket and HTTP configuration
+  before constructing handlers. Requires 3.5.6. Keep their serializers and
+  builder APIs unchanged. Success: dict/INI network `formatter` options raise
+  documented `ValueError` failures naming the handler, leave live configuration
+  intact, and neither silently apply a layout nor leak an incidental missing
+  method error. Wire-payload tests confirm existing MessagePack and HTTP
+  serialization with no layout option. See [network handlers][layout-network].
 
 ## 4. Verification, performance, and release readiness
 
@@ -592,3 +632,13 @@ measure-hypothesize-change-rerun loop. Requires 6.4 and 6.6.
   [benchmarking design §2.1](./benchmarking-and-optimization-design.md#21-goals)
   and
   [ADR 0004](./adrs/adr-0004-batching-optimizations-in-consumer-threads.md).
+
+[layout-baseline]: ./message-interpolation-and-layout-design.md#existing-layout-baseline-before-new-features
+
+[layout-config]: ./message-interpolation-and-layout-design.md#configuration-reachability
+
+[layout-rust]: ./message-interpolation-and-layout-design.md#rust-boundary-and-migration
+
+[layout-network]: ./message-interpolation-and-layout-design.md#network-handlers
+
+[layout-python]: ./message-interpolation-and-layout-design.md#text-handlers-and-python-configuration

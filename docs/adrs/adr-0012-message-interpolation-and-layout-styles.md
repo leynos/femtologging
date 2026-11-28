@@ -82,6 +82,24 @@ dump unbounded argument data. Instead, contain ordinary conversion and
 formatting errors with fixed fallback text and counters. Process-control
 exceptions and `MemoryError` still propagate; configuration misuse raises.
 
+### Layout parity, removal, or explicit compatibility boundaries
+
+Expanding percent layouts to every stdlib field and conversion would change
+currently literal output and silent missing-field behaviour. Reject that
+expansion in this workstream: preserve the small percent language, unknown
+fields as empty, and invalid-date fallback, and test those contracts end to
+end. Brace layouts share the field and timestamp policies, with their already
+specified narrower syntax.
+
+Deleting the dormant INI formatter parser would preserve an avoidable
+configuration gap. Instead, wire `fileConfig()` through the existing
+`dictConfig()`/builder route for text handlers. Applying layouts to socket or
+HTTP handlers would change their structured receiver contracts; retain their
+serializers and reject layout options explicitly. Keeping shipped layouts
+Python-only would leave Rust formatter declarations unusable for rendering;
+expose native compiled layouts and a formatter-map build operation while
+leaving global Python runtime configuration feature-gated.
+
 ## Proposed direction
 
 In the context of Python logging compatibility, facing unsupported message
@@ -98,6 +116,18 @@ accepts interpolation cost before later filtering or queue rejection.
   select a compiled, deliberately limited named-field record layout. The
   percent default remains unchanged. Dollar style is rejected, not inferred.
   Message syntax does not depend on either setting.
+- Preserve percent layouts' `s`/`d`/`f` and `%%` subset. Unsupported width,
+  flags, and precision remain literal; unknown fields remain empty rather than
+  gaining automatic stdlib aliases. Both styles share UTC `asctime`, the
+  default date-format fallback, and stack-then-exception suffixes. Full Python
+  message interpolation does not imply full record-layout parity.
+- Wire percent and brace layouts through `fileConfig()` and `basicConfig()`
+  for text handlers. Keep socket/HTTP serializers unchanged and reject their
+  configuration-level layout options with documented `ValueError` failures.
+- Expose feature-independent `FormatterBuilder::build()` and
+  `ConfigBuilder::build_formatters()` returning compiled native layouts for
+  direct rendering and text-handler attachment. Retain the declaration getters;
+  do not remove public APIs based on absent in-repository callers.
 - Ordinary failures produce `<message formatting failed>` and increment a
   logger counter without writing a recursive diagnostic. New interpolation
   paths have explicit retained-text budgets; legacy single-string calls do not
@@ -119,7 +149,10 @@ sandbox for user Python code are out of scope.
    wrappers, module-level functions, and type stubs.
 2. Verify filter, adapter, queue, and capture integration with adversarial
    objects and mutation tests.
-3. Add compiled brace layouts and wire configuration consistently.
+3. Establish independent percent-layout end-to-end and rendered-output BDD
+   coverage, then add compiled brace layouts and wire text-handler
+   configuration consistently. Expose native Rust layout construction and
+   explicitly reject network layout options.
 4. Publish capability-aware benchmarks and migration examples before release.
 
 [Roadmap step 3.5](../roadmap.md#35-message-arguments-and-independent-layout-styles)

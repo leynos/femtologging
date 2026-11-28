@@ -206,6 +206,46 @@ representation, not the original stdlib template/argument pair. Existing
 exception text and stack conversion remain unchanged. Template-based
 aggregation in third-party handlers is not provided by this contract.
 
+## Existing percent layout contract
+
+This proposal preserves the existing percent record-layout language. It does
+not expand it to the Python percent operator used for message interpolation.
+The distinction is intentional: extending layouts would reinterpret strings
+that currently render literally and would require a separate migration choice.
+
+- Built-in fields remain `name`, `levelname`, `levelno`, `message`, and
+  `asctime`. Other names are looked up in admitted structured metadata. Missing
+  fields render as an empty string without a construction or rendering error.
+  In particular, `created`, `lineno`, `pathname`, `funcName`, `thread`, and
+  `process` are not automatic aliases for record attributes. They are empty
+  unless the same name exists in admitted structured metadata. Do not add
+  aliases or reject these names at construction in this workstream.
+- Directives remain `%(field)s`, `%(field)d`, `%(field)f`, and `%%`. String
+  conversion uses the field text; integer conversion parses a signed 64-bit
+  integer; float conversion parses a 64-bit float and prints six fractional
+  digits. Missing or unparsable numeric values render empty. The native
+  `levelno` representation remains unchanged, without a new stdlib-level
+  remapping.
+- Width, flags, precision, and other conversion letters remain unsupported.
+  For example, `%(levelname)-8s` and `%(x).2f` remain literal text, not padded
+  or rounded fields. Malformed syntax preserves its `%` and resumes scanning
+  immediately after it, so later valid directives and escapes still work. It is
+  not a construction error and is not a promise to copy the entire malformed
+  suffix unchanged.
+- `asctime` formats the record timestamp in UTC using the existing Chrono
+  patterns. An absent or invalid `datefmt` falls back to `%Y-%m-%d %H:%M:%S`
+  without raising. Keep this fallback for both percent and brace layouts;
+  `datefmt` errors are distinct from rejected brace-layout syntax. This is not
+  a promise of complete Python `strftime` parity.
+- After the layout, append captured stack text first and exception text second,
+  each preceded by a newline when present. Preserve this order for both styles.
+
+Brace layouts use the same field resolver, missing-field policy, timestamp
+fallback, and payload suffixes. Their grammar still restricts which metadata
+keys can be named, as specified below. `message_style` never changes these
+record-layout rules: Python message `%` interpolation supports width, flags,
+and precision even though percent record layouts do not.
+
 ## Independent record-layout styles
 
 Add `FormatterBuilder.with_style(style)` to Python and a corresponding Rust
@@ -241,15 +281,60 @@ With no explicit format, use `%(message)s` or `{message}` according to style.
 semantics. New layout errors must be validated before replacing live
 configuration, preserving existing handlers if configuration fails.
 
+## Configuration reachability
+
+### Text handlers and Python configuration
+
+Support percent and brace layouts on stream, file, rotating-file, and
+timed-rotating-file handlers through direct `FormatterBuilder` attachment and
+named `ConfigBuilder` registrations. Keep `dictConfig()` on that same
+registration/build path; no configuration parser should implement a separate
+renderer.
+
+Wire `fileConfig()` rather than deleting its dormant formatter parser. Today
+its guard removes the `[formatters]` section before parsing and rejects a
+non-empty section; handler `formatter=` is also rejected. Remove those guards
+when support lands. Parse `[formatters] keys`, each referenced
+`[formatter_<id>]` section's `format`, `datefmt`, and optional `style`, and
+handler `formatter=<id>` into the existing `dictConfig()` representation. That
+path registers definitions through `ConfigBuilder.with_formatter` and resolves
+references for text handlers. Preserve layout percent tokens verbatim; INI
+defaults substitution for handler constructor arguments must not interpolate
+formatter text or date patterns. Missing sections, unknown formatter IDs,
+unsupported options, unsupported styles, and invalid brace syntax raise
+`ValueError` before publishing replacement configuration. Do not introduce
+formatter factories, arbitrary class loading, or `eval` through this path.
+
 Wire `basicConfig(format=..., datefmt=..., style=...)` through the same
-builder, including corresponding optional `BasicConfig` dataclass fields. With
-none of these supplied, preserve today's default output. When any is supplied,
-use the selected style and message-only default above unless `format` is
-explicit. Apply this to handlers constructed from `filename`/`stream`. For an
-explicit `handlers` iterable, reject simultaneous formatter options with
-`ValueError` before changing the root; arbitrary already-built handlers need
-not expose a mutable formatter. Already-configured roots still follow the
-existing `force`/no-op rules, with validation before any forced replacement.
+builder, including corresponding optional `BasicConfig` dataclass fields. This
+includes the existing percent style with omitted or explicit `style="%"`, as
+well as the new brace style. With none of these options supplied, preserve
+today's default output. When any is supplied, use the selected style and
+message-only default above unless `format` is explicit. Apply this to handlers
+constructed from `filename`/`stream`. For an explicit `handlers` iterable,
+reject simultaneous formatter options with `ValueError` before changing the
+root; arbitrary already-built handlers need not expose a mutable formatter.
+Already-configured roots still follow the existing `force`/no-op rules, with
+validation before any forced replacement.
+
+### Network handlers
+
+Socket and HTTP handlers keep their transport serializers and do not acquire
+`with_formatter`. Socket output remains framed MessagePack; HTTP output remains
+record serialization with its existing URL-encoded/JSON choices. Human-readable
+layouts would replace structured fields with presentation text and change the
+receiver contract. Message interpolation still determines the message field
+before serialization, but record layout does not rewrite the wire payload.
+
+Reject any handler-level `formatter` option for socket/HTTP entries in
+`dictConfig()` and `fileConfig()` with `ValueError` naming the handler and the
+unsupported record-layout option, before constructing handlers or replacing
+live configuration. This is a new explicit validation rule, not a claim about
+today's incidental error from calling a missing builder method. Direct Python
+network builders continue to have no such method (`AttributeError` on an
+attempted call); Rust callers cannot compile a call to an absent method. A
+formatter registered elsewhere must not be silently applied to a network
+handler. Neither network transport gets a special percent or brace layout.
 
 ## Rust boundary and migration
 
@@ -258,7 +343,37 @@ their existing `format_args!`/`Display` contract and level gating; `log` and
 `tracing` bridges continue to materialize their own message text before core
 dispatch. Do not queue borrowed `fmt::Arguments`, reinterpret Rust messages as
 Python syntax, or apply the new Python conversion limits to native messages.
-The new compiled record layout can serve either origin once text is owned.
+The compiled record layout can serve either origin once text is owned.
+
+Today the shipped percent renderer and the builder's internal `build()` are
+Python-feature-gated, as is runtime configuration application. Rust-only
+callers can declare formatter definitions and attach custom formatter
+implementations, but cannot construct the shipped percent renderer through the
+public builder. This proposal makes native layout construction reachable
+without expanding the Python manager into a second global Rust runtime:
+
+- Make `FormatterBuilder::build()` a public, feature-independent operation
+  returning `Result<SharedFormatter, LayoutBuildError>` for either style. Export
+  `SharedFormatter`, the layout style enum, and the typed build error at the
+  crate root. Keep concrete percent/brace renderers encapsulated;
+  `SharedFormatter::format(&record)` supplies the public rendering operation.
+- Add a feature-independent `ConfigBuilder::build_formatters()` which compiles
+  its registered definitions into a map of IDs to `SharedFormatter`, returning
+  an error that identifies any invalid definition. Native callers select a
+  compiled instance and pass it to the existing text-handler `with_formatter`
+  path. Building the map neither opens handlers nor applies global
+  configuration. Unknown IDs in caller lookup are absent map entries;
+  unresolved named IDs passed directly to handler builders retain their
+  existing build errors.
+- Keep Python runtime configuration application feature-gated, but make it
+  consume the same compiled-map operation. Python callable adapters remain
+  behind the Python feature. Removing a guard from the whole configuration
+  module is not the proposed implementation.
+- Retain `format_string()` and `datefmt_string()` as public declaration
+  inspection APIs, with native tests for defaults and configured values. Lack
+  of in-repository callers is not evidence that downstream callers do not use
+  them. Both renderers must build and render in an external-consumer test with
+  the Python feature disabled, and attach to native text handlers.
 
 Existing single-string calls, percent layouts, callable formatters, and
 configuration without `style` require no migration. After implementation,
@@ -272,7 +387,44 @@ implementation lands.
 
 ## Validation and performance acceptance
 
-Implementation is complete only with unit and behavioural coverage for:
+### Existing-layout baseline before new features
+
+[Roadmap task 3.5.6][layout-roadmap] establishes end-to-end pytest and
+pytest-bdd coverage on the current API independently of message arguments or
+brace support. Some Python builder and `dictConfig()` output tests already
+exist; extend them rather than treating all percent coverage as Rust-only. The
+current formatter-registration BDD scenario stores a brace-looking string and
+checks configuration, not emitted output. Replace that scenario with
+percent-layout scenarios which emit, flush/drain, and assert real output through
+`FormatterBuilder`, `ConfigBuilder`, and `dictConfig()`.
+
+The baseline must cover `asctime` with valid and invalid `datefmt`, `d`/`f`
+conversions and invalid numeric values, unknown fields (including the named
+stdlib attributes above), stack then exception suffixes, `%%`, malformed
+syntax, and unsupported width/precision through `dictConfig()`. Exercise
+`FormatterBuilder` on stream, rotating-file, and timed-rotating-file handlers
+as well as the existing file path; callable-formatter tests do not establish
+this integration. Pin today's `basicConfig(format=...)` rejection as
+`TypeError` before adding support. Assert output after deterministic drain, not
+just a configuration snapshot, and control time when asserting timestamps or
+rollover behaviour.
+
+### Wiring and new-feature acceptance
+
+[Task 3.5.3][layout-roadmap] extends rendered-output BDD scenarios to brace
+layouts through direct and registered builders. [Task 3.5.4][layout-roadmap]
+adds percent and brace `dictConfig()` BDD rendering when its style wiring
+lands, and replaces the current `basicConfig` rejection expectation with
+percent and brace support tests, while retaining rejection tests for genuinely
+unsupported/conflicting options. [Task 3.5.7][layout-roadmap] proves INI
+formatter routing and error atomicity; [task 3.5.8][layout-roadmap] proves
+Rust-only construction, rendering, and handler attachment for both styles;
+[task 3.5.9][layout-roadmap] proves network option rejection without changing
+serializer output. Each task's success criteria are release gates, not
+assertions that these features exist today.
+
+The message-argument tasks 3.5.1–3.5.2 and release task 3.5.5 additionally
+require unit and behavioural coverage for:
 
 - Every logger method, alias, exception sentinel path, module-level function,
   and stub; no-argument literals containing `%`, `%%`, and braces.
@@ -318,3 +470,5 @@ change its ownership or failure semantics.
 
 [capture]: adrs/adr-0001-python-exception-logging.md#bounded-capture-and-truncation-markers
 [budgets]: benchmarking-and-optimization-design.md#111-regression-gates
+
+[layout-roadmap]: roadmap.md#35-message-arguments-and-independent-layout-styles
