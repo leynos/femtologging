@@ -28,6 +28,7 @@ from tests.make_contract_helpers import sole_workflow_step
 from tests.release_workflow_helpers import run_bash
 
 _REQUIRED = {
+    "PKG-INFO",
     "README.md",
     "pyproject.toml",
     "femtologging/__init__.py",
@@ -45,6 +46,7 @@ _REQUIRED = {
     [
         (None, '["python"]', None),
         ("rust_extension/src/lib.rs", '["python"]', "missing required members"),
+        ("PKG-INFO", '["python"]', "missing required members"),
         (None, '["python", "test-util"]', "only the python release feature"),
     ],
 )
