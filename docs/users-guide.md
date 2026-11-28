@@ -1760,7 +1760,10 @@ automatically when the interpreter exits. Before the process ends:
 2. Call `flush_handlers()` on each logger that owns handlers, and check that it
    returns `True`. Records propagate, so include the ancestors that receive
    them, such as `root`.
-3. Call `close()` on each handler that was created.
+3. Remove each handler that was created from its loggers, then call `close()`
+   on it. A closed handler that is still attached fails every later flush, so
+   running the shutdown a second time, as `atexit` does below, would report a
+   failure that is not there.
 
 <!-- tested-example: guide-shutdown -->
 ```python
@@ -1777,6 +1780,7 @@ root.add_handler(handler)
 def shut_down_logging() -> None:
     if not root.flush_handlers():
         print("logging flush did not finish; records may be lost", file=sys.stderr)
+    root.remove_handler(handler)
     handler.close()
 
 
