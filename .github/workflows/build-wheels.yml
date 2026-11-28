@@ -309,6 +309,7 @@ jobs:
           from pathlib import PurePosixPath
 
           required_members = {
+              "PKG-INFO",
               "README.md",
               "pyproject.toml",
               "femtologging/__init__.py",
@@ -331,6 +332,25 @@ jobs:
                   raise SystemExit(
                       "Source distribution is missing required members: "
                       + ", ".join(missing)
+                  )
+
+              # PyPI rejects an sdist whose PKG-INFO names a License-File the
+              # archive does not contain, so check every one the headers name.
+              # PKG-INFO is a required member, so it is present by now.
+              pkg_info = source.extractfile(f"{root}/PKG-INFO")
+              if pkg_info is None:
+                  raise SystemExit("Source distribution PKG-INFO is not a file")
+              headers = pkg_info.read().decode("utf-8").split("\n\n", 1)[0]
+              declared = {
+                  line.partition(":")[2].strip()
+                  for line in headers.splitlines()
+                  if line.startswith("License-File:")
+              }
+              absent = sorted(declared - relative_members)
+              if absent:
+                  raise SystemExit(
+                      "Source distribution names License-File entries it does "
+                      "not contain: " + ", ".join(absent)
                   )
 
               project_member = source.extractfile(f"{root}/pyproject.toml")
