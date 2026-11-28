@@ -189,3 +189,76 @@ fn a_refusing_writer_does_not_fail_the_logging_call() {
         );
     });
 }
+
+/// Drive the drop through the production entry point in a child process.
+///
+/// The writer-seam tests above prove the helper writes the right bytes; this
+/// proves the production path actually calls it with stderr. It has to run in a
+/// child: `log_prebuilt` writes to the process's stderr descriptor, which cannot
+/// be observed without redirecting fd 2 for every thread in the binary.
+///
+/// The child asserts the behaviour it can see (record withheld from handlers,
+/// drop counted) and the parent asserts the bytes that reached stderr. Split
+/// that way, a removed `report_context_drop` call fails the parent's assertion
+/// even if the child's own checks still pass.
+#[test]
+#[ignore = "re-executed as an isolated child by the parent test below"]
+fn invalid_context_drop_child() {
+    Python::attach(|py| {
+        let logger = logger_named(py, "log_prebuilt.drop.child");
+        let handler = Arc::new(CollectingHandler::default()) as Arc<dyn FemtoHandlerTrait>;
+        logger
+            .borrow(py)
+            .add_handler(handler.clone())
+            .expect("handler");
+
+        let record = FemtoLogRecord::with_metadata(
+            "log_prebuilt.drop.child",
+            FemtoLevel::Info,
+            "dropped",
+            oversize_metadata(),
+        );
+
+        assert!(
+            logger.borrow(py).log_prebuilt(record).is_none(),
+            "an invalid context must drop the record on the production path",
+        );
+        assert_eq!(
+            logger.borrow(py).get_context_dropped(),
+            1,
+            "the production path must count the drop",
+        );
+        assert!(
+            handler
+                .as_any()
+                .downcast_ref::<CollectingHandler>()
+                .expect("handler downcast")
+                .collected()
+                .is_empty(),
+            "a dropped record must never reach a handler",
+        );
+    });
+}
+
+/// The production path writes the diagnostic to the process's stderr.
+#[cfg(any(
+    all(feature = "python", feature = "log-compat"),
+    all(feature = "python", feature = "tracing-compat")
+))]
+#[test]
+fn the_production_path_writes_the_diagnostic_to_stderr() {
+    let output = crate::test_utils::isolated_child::run_isolated_test("invalid_context_drop_child")
+        .expect("the isolated child must run");
+
+    assert!(
+        output.status.success(),
+        "the child's own assertions failed: {}",
+        String::from_utf8_lossy(&output.stderr),
+    );
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("FemtoLogger: dropping record due to invalid context payload"),
+        "the production path must write the drop diagnostic to stderr, got {stderr:?}",
+    );
+}
