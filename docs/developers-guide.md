@@ -1458,9 +1458,10 @@ trait. `SchemaVersionError` is `#[non_exhaustive]`; the
 wildcard-arm contract that downstream matches need. Root mismatches keep the
 `VersionTooNew` and `VersionTooOld` variants unchanged.
 
-The [users guide](users-guide.md#exception-schema-versioning) documents the
-public contract, and the [v0.2.0 migration guide](v0-2-0-migration-guide.md)
-records the `#[non_exhaustive]` migration for Rust consumers.
+The [users guide](users-guide.md#validate-exception-schema-versions) documents
+the public contract, and the
+[v0.2.0 migration guide](v0-2-0-migration-guide.md) records the
+`#[non_exhaustive]` migration for Rust consumers.
 
 ## Publishing a release
 
@@ -2648,7 +2649,7 @@ filter section. Declarative-only mode also rejects those entries in Python
 before the builder is created. When factories are enabled and processing
 reaches such an entry, its resolution and invocation happen before this
 transaction boundary and are not undone by a rejection. See the
-[filter factory trust boundary](users-guide.md#filter-factory-trust-boundary).
+[filter factory trust boundary](users-guide.md#filter-factories-run-code).
 
 ### Configuration module layout
 

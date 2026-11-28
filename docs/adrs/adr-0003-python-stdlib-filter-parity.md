@@ -251,7 +251,7 @@ resolved callable; a direct callable object is invoked without that resolution
 step. Callers that accept lower-trust configuration must reject `"()"` entries
 or use `dictConfig(config, allow_factories=False)`. An allowlist applied after
 resolution or invocation is too late. See the
-[filter factory trust boundary](../users-guide.md#filter-factory-trust-boundary).
+[filter factory trust boundary](../users-guide.md#filter-factories-run-code).
 
 ## Addendum: bounded exception capture and filter order (2026-10-24)
 
