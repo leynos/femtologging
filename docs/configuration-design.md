@@ -879,7 +879,7 @@ factory entries or call ``dictConfig(config, allow_factories=False)``, which
 rejects any top-level filter entry carrying a ``"()"`` key, by presence alone,
 before resolution or invocation. That check does not scan nested values. An
 allowlist applied after resolution or invocation is too late. See the
-[filter factory trust boundary](users-guide.md#filter-factory-trust-boundary).
+[filter factory trust boundary](users-guide.md#filter-factories-run-code).
 
 When a Python callback filter accepts a record, any new or modified attributes
 it adds to the mutable ``logging.LogRecord`` view are copied into
@@ -976,9 +976,8 @@ trusted-code-equivalent during reconfiguration: every bootstrap-shaped reload
 that enables factories and reaches factory construction resolves and invokes
 those factories again. Use ``allow_factories=False`` for lower-trust reloads,
 which rejects the entries before any of them runs; see the
-[filter factory trust boundary](users-guide.md#filter-factory-trust-boundary)
-and
-[runtime reconfiguration](users-guide.md#runtime-reconfiguration-and-reloads).
+[filter factory trust boundary](users-guide.md#filter-factories-run-code) and
+[runtime reconfiguration](users-guide.md#change-configuration-at-runtime).
 
 ### 3.1. Bootstrap transaction boundary
 
@@ -1138,7 +1137,7 @@ dotted ``"()"`` targets and invokes both dotted and direct callables before
 live logger state, but a rejected transaction applies none of its staged logger
 changes; it does not restore logger state that a factory changed directly, nor
 undo the effects of handler construction or factory resolution. See
-[Filter factory trust boundary](users-guide.md#filter-factory-trust-boundary).
+[Filter factory trust boundary](users-guide.md#filter-factories-run-code).
 
 ### 3.2. Runtime mutation control plane
 

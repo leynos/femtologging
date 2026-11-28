@@ -9,7 +9,7 @@ Factory entries are trusted-code-equivalent input: a dotted string imports a
 module and invokes the resolved callable, and a direct callable is invoked as
 given. Lower-trust configuration must exclude them with
 ``allow_factories=False``; see
-``docs/users-guide.md#filter-factory-trust-boundary``.
+``docs/users-guide.md#filter-factories-run-code``.
 
 Example:
 -------
@@ -350,7 +350,7 @@ def dictConfig(
     trust policy to the rest of the document, so callers must validate
     permitted handler classes and destinations separately. It is not a sandbox:
     permitted handlers still write files and open network connections. See
-    ``docs/users-guide.md#filter-factory-trust-boundary``.
+    ``docs/users-guide.md#filter-factories-run-code``.
 
     Examples
     --------

@@ -1272,7 +1272,7 @@ potential future enhancement.
   imported and resolved before invocation, and a direct callable is invoked
   without resolution. Reject them before `dictConfig` for lower-trust
   configuration, or use `allow_factories=False`. See the
-  [filter factory trust boundary](users-guide.md#filter-factory-trust-boundary).
+  [filter factory trust boundary](users-guide.md#filter-factories-run-code).
 
   ```python
   from femtologging import Config, FileHandler, Formatter
@@ -2125,9 +2125,8 @@ Reloads that accept factory-bearing configuration remain inside the
 trusted-code boundary: ``"()"`` filter entries stay trusted-code-equivalent and
 are resolved and invoked again when a bootstrap-shaped reload enables factories
 and reaches factory construction. See
-[Filter factory trust boundary](users-guide.md#filter-factory-trust-boundary)
-and
-[Runtime reconfiguration](users-guide.md#runtime-reconfiguration-and-reloads).
+[Filter factory trust boundary](users-guide.md#filter-factories-run-code) and
+[Runtime reconfiguration](users-guide.md#change-configuration-at-runtime).
 
 ### 7.3. Integration with Application Configuration
 
@@ -2161,7 +2160,7 @@ entries (``"()"``), which are trusted-code-equivalent. A dotted target imports
 modules during resolution and is then invoked; a direct callable object is
 invoked without resolution. Endpoint validation must reject factory entries
 before calling `dictConfig`, or use `allow_factories=False`. See
-[Filter factory trust boundary](users-guide.md#filter-factory-trust-boundary).
+[Filter factory trust boundary](users-guide.md#filter-factories-run-code).
 
 ## 8. Key Recommendations and Future Directions
 

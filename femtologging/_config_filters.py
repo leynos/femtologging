@@ -140,7 +140,7 @@ def build_filter_from_dict(
     arguments. A direct callable object is invoked without resolution. Both
     forms run code chosen by the configuration author, so the entry is
     trusted-code-equivalent; see
-    ``docs/users-guide.md#filter-factory-trust-boundary``. A non-string
+    ``docs/users-guide.md#filter-factories-run-code``. A non-string
     ``level`` or ``name``, or a factory target that is not callable, raises
     ``TypeError`` from the builder helpers.
 

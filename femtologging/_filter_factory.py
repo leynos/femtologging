@@ -5,7 +5,7 @@ build_filter_from_dict` when a ``"()"`` entry names a dotted string. Resolution
 imports modules and reads attributes, so importing the target module already
 runs its import-time code before any factory call. That makes the path
 trusted-code-equivalent and is why lower-trust callers reject ``"()"`` entries
-outright. See ``docs/users-guide.md#filter-factory-trust-boundary``.
+outright. See ``docs/users-guide.md#filter-factories-run-code``.
 """
 
 from __future__ import annotations
@@ -73,7 +73,7 @@ def resolve_factory(dotted_path: str) -> object:
     after it, and prefer rejecting ``"()"`` entries outright for lower-trust
     configuration. Factories invoked
     by :func:`femtologging.dictConfig` run with the remaining entry keys as
-    keyword arguments; see ``docs/users-guide.md#filter-factory-trust-boundary``.
+    keyword arguments; see ``docs/users-guide.md#filter-factories-run-code``.
 
     """
     if not dotted_path or "." not in dotted_path:
