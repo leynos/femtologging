@@ -64,16 +64,17 @@ thread's `flush()` or `close()` on a socket or HTTP handler raises
   ([#428](https://github.com/leynos/femtologging/pull/428)).
 - **Breaking:** apply `ConfigBuilder.build_and_init()`, `dictConfig()`, and
   `fileConfig()` all or nothing, leaving the previous configuration in place
-  when a call raises; changes made by code a `dictConfig()` filter factory runs
-  are not undone ([#428](https://github.com/leynos/femtologging/pull/428)).
+  when a call raises; changes made by code that runs while a `dictConfig()`
+  filter factory is resolved or called, module imports included, are not undone
+  ([#428](https://github.com/leynos/femtologging/pull/428)).
 - **Breaking:** run Python handlers, including `StdlibHandlerAdapter`, inside a
   copy of the caller's `contextvars` context
   ([#425](https://github.com/leynos/femtologging/pull/425)).
 - **Breaking:** bound how long `FemtoSocketHandler.close()` and
-  `FemtoHTTPHandler.close()` wait for their worker by the handler's write
-  timeout, giving each queued record one attempt and discarding, with a
-  warning, any still queued at the deadline; the warnings themselves are
-  outside the deadline
+  `FemtoHTTPHandler.close()` wait for their worker to acknowledge shutdown by
+  the handler's write timeout, giving each queued record one attempt and
+  discarding, with a warning, any still queued at the deadline; joining an
+  acknowledged worker and the warnings themselves are outside the deadline
   ([#484](https://github.com/leynos/femtologging/pull/484), [#549](https://github.com/leynos/femtologging/pull/549)).
 - Bound `FemtoSocketHandler.flush()` by one write timeout instead of two
   ([#549](https://github.com/leynos/femtologging/pull/549)).

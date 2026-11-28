@@ -787,9 +787,10 @@ handler.close()
 - `flush()` returns `True` once the worker confirms that the socket is flushed.
   One write timeout covers the whole flush, waiting for queue space included,
   so a stalled collector makes it return `False` after that one timeout.
-- `close()` waits for the worker for at most the write timeout. Until then,
-  each queued record gets one attempt, without retries. Records still queued at
-  the deadline are discarded, and a warning says how many, such as
+- `close()` waits at most the write timeout for the worker to acknowledge
+  shutdown. Until then, each queued record gets one attempt, without retries.
+  Records still queued at the deadline are discarded, and a warning says how
+  many, such as
   `FemtoSocketHandler discarded 12 queued records at its shutdown deadline`. A
   frame cut off by the deadline arrives truncated, and the connection is not
   reused. Dropping the handler without calling `close()` behaves the same way.
@@ -867,9 +868,10 @@ handler.close()
   ignored.
 - `flush()` returns `True` once the worker confirms that everything queued has
   been handled, and `False` if that takes longer than the write timeout.
-- `close()` waits for the worker for at most the write timeout. Until then,
-  each queued record gets one attempt, without retries. Records still queued at
-  the deadline are discarded, and a warning says how many, such as
+- `close()` waits at most the write timeout for the worker to acknowledge
+  shutdown. Until then, each queued record gets one attempt, without retries.
+  Records still queued at the deadline are discarded, and a warning says how
+  many, such as
   `FemtoHTTPHandler discarded 12 queued records at its shutdown deadline`. A
   request already in flight when the deadline passes may finish after `close()`
   has returned. Dropping the handler without calling `close()` behaves the same
@@ -881,7 +883,8 @@ handler.close()
   `close()`, and dropping the handler report any count still held back.
   `close()` makes that report before its deadline starts, and warns again after
   the deadline if it has to abandon the worker. Neither warning is covered by
-  the deadline, so a slow destination for femtologging's own warnings can hold
+  the deadline, and nor is joining a worker that did acknowledge, so worker
+  cleanup or a slow destination for femtologging's own warnings can hold
   `close()` up.
 - Both `flush()` and `close()` release the GIL while they wait, so other
   Python threads keep running.
@@ -1610,7 +1613,8 @@ released, which closes their handlers once in-flight records have drained.
 `dictConfig()` accepts the standard library's dictionary schema, restricted to
 what femtologging supports, and applies it through `ConfigBuilder`, so a failed
 call applies none of its logger changes and leaves existing loggers as they
-were. Code that a filter factory runs is outside that guarantee; see
+were. Code that runs while a filter factory is resolved or called, module
+imports included, is outside that guarantee; see
 [Filter factories run code](#filter-factories-run-code):
 
 <!-- tested-example: guide-dict-config -->
@@ -1874,10 +1878,11 @@ finally:
     handler.close()
 ```
 
-Socket and HTTP handlers put a deadline on shutdown: `close()` waits for the
-worker for at most the handler's write timeout and discards, with a warning,
-whatever it could not send by then. The warnings it writes before and after
-that wait are not covered by the deadline, so a slow destination for
+Socket and HTTP handlers put a deadline on shutdown: `close()` waits at most
+the handler's write timeout for the worker to acknowledge shutdown and
+discards, with a warning, whatever it could not send by then. The warnings it
+writes before and after that wait, and joining a worker that did acknowledge,
+are not covered by the deadline, so worker cleanup or a slow destination for
 femtologging's own warnings can hold `close()` up. See
 [Send records over a socket](#send-records-over-a-socket) and
 [Send records over HTTP](#send-records-over-http).

@@ -391,11 +391,12 @@ configuration.
 
 ## 11. Flush network handlers before closing them
 
-`FemtoSocketHandler.close()` and `FemtoHTTPHandler.close()` now wait for their
-worker for at most the handler's write timeout, and so does dropping either
-handler. The drop and timeout warnings they write are outside that deadline, so
-a slow destination for femtologging's own warnings can still delay them. In
-0.1, a worker stuck on an unresponsive collector or endpoint could hold
+`FemtoSocketHandler.close()` and `FemtoHTTPHandler.close()` now wait at most
+the handler's write timeout for their worker to acknowledge shutdown, and so
+does dropping either handler. Joining a worker that did acknowledge, and the
+drop and timeout warnings they write, are outside that deadline, so worker
+cleanup or a slow destination for femtologging's own warnings can still delay
+them. In 0.1, a worker stuck on an unresponsive collector or endpoint could hold
 `close()` for much longer. The deadline changes what reaches the other end:
 
 - **Each queued record gets one attempt.** Shutdown does not retry or back off.
