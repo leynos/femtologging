@@ -266,6 +266,50 @@ where applicable.
   technical debt (see
   [ExecPlan 3.4.2 — Risks](./execplans/3-4-2-improve-structured-logging-in-macros.md#risks)).
 
+### 3.5. Message arguments and independent layout styles
+
+Deliver familiar Python message arguments while retaining owned worker records.
+Measure the caller-side cost before considering deferred conversion. The
+[message formatting design](./message-interpolation-and-layout-design.md) and
+[ADR 0012](./adrs/adr-0012-message-interpolation-and-layout-styles.md) define
+the proposed contract; these tasks do not describe released functionality.
+
+- [ ] 3.5.1. Implement the bounded Python message interpolation boundary with
+  percent positional/mapping arguments, non-string messages, and explicit brace
+  messages. Extend logger methods, aliases, the exception wrapper, module-level
+  functions, and stubs together. Success: differential percent tests and all
+  entry-point tests pass; disabled calls invoke no conversion; fixed
+  failure/truncation counters and retained-text bounds match the
+  [call contract](./message-interpolation-and-layout-design.md#python-call-contract)
+  and
+  [failure model](./message-interpolation-and-layout-design.md#bounds-and-failure-model).
+- [ ] 3.5.2. Verify interpolation through filters, handler snapshots,
+  propagation, stdlib adapters, and bounded exception capture. Requires 3.5.1.
+  Success: each observer sees final text once, adapter `args` stays empty,
+  mutation after return cannot change output, and weak-reference tests prove
+  queues retain no message arguments on acceptance, saturation, disconnection,
+  or shutdown. See the
+  [data flow](./message-interpolation-and-layout-design.md#caller-to-worker-data-flow).
+- [ ] 3.5.3. Add the compiled brace layout parser and renderer with a Rust style
+  enum and Python `FormatterBuilder.with_style()`. Preserve the percent
+  renderer. Success: pure Rust tests cover the supported named-field grammar,
+  escaped braces, missing fields, rejected syntax, and one-time compilation;
+  unsupported styles fail construction. See
+  [layout styles](./message-interpolation-and-layout-design.md#independent-record-layout-styles).
+- [ ] 3.5.4. Wire formatter style through `dictConfig()`, `basicConfig()`, and
+  `BasicConfig` fields. Requires 3.5.3. Success: defaults and existing percent
+  configurations stay unchanged, invalid configurations preserve live handlers,
+  explicit-handler option conflicts are tested, and both configuration paths
+  render the selected brace layout. See
+  [configuration semantics](./message-interpolation-and-layout-design.md#independent-record-layout-styles).
+- [ ] 3.5.5. Enable capability-probed argument benchmark cases and publish
+  migration examples after implementation. Requires 3.5.2, 3.5.4, 6.2.5.
+  Success: old releases remain explicit unsupported rows; percent and brace
+  cases report caller and drained costs separately; literal regression gates,
+  saturation/lifetime checks, and the full behavioural matrix pass. Update the
+  README, users' guide, and release notes only for shipped capabilities. See
+  [validation and performance acceptance](./message-interpolation-and-layout-design.md#validation-and-performance-acceptance).
+
 ## 4. Verification, performance, and release readiness
 
 ### 4.1. Testing and benchmarking
