@@ -177,3 +177,26 @@ def write_argument_recorder(directory: Path, name: str, body: str) -> Path:
     executable.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
     executable.chmod(0o755)
     return executable
+
+
+def with_interpreter_shim(
+    tmp_path: Path, environment: cabc.Mapping[str, str]
+) -> dict[str, str]:
+    """Route ``python3.12`` to this interpreter in a subprocess environment.
+
+    Checked-in workflow steps name ``python3.12``, which only one CI lane
+    installs. The shim lives on a PATH built for one subprocess, so the lane's
+    own interpreter runs the step without touching the test process.
+
+    Returns
+    -------
+    dict[str, str]
+        *environment* with ``PATH`` prefixed by the shim directory.
+    """
+    shim_dir = tmp_path / "interpreter-shim"
+    shim_dir.mkdir()
+    shim = shim_dir / "python3.12"
+    shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+    shim.chmod(0o755)
+    path = f"{shim_dir}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
+    return {**environment, "PATH": path}
