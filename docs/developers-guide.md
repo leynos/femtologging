@@ -1793,6 +1793,13 @@ shard apart from the rest, so an empty pool is not representable:
 slot lookup past the end falls back to that first shard, so round-robin
 assignment always answers with one.
 
+That module is compiled only when `loom` is not set, as are its `shards_tests`
+and `shards_property_tests` siblings. `dispatcher/mod.rs` declares `mod shards`
+under `#[cfg(not(loom))]` because a Loom model owns a single shard and has no
+pool to hold a list of them; compiling the module in that build would leave it
+with no caller, and the Loom Clippy lane denies warnings, so it would fail on
+dead code it structurally cannot reach.
+
 `flush_handlers()` queues a flush marker when the logger has handlers. With no
 handlers it skips that marker, but when the logger still has records in flight
 it queues a shard-wide drain marker on the same dispatch queue. That marker is
@@ -2710,6 +2717,34 @@ absent from production builds, so compilation there carries no instrumentation
 and no synchronization.
 
 ## Shared Rust test helpers and fixtures
+
+### The compile-time pins for crate-private `const fn`s
+
+Several crate-private functions are `const` so a caller can fold them
+(`Shards::len`, `DispatcherError::new`, `DispatcherError::invalid_pool`,
+`LoggerBudget::new`, `level_from_raw`, `ContextMethodCall::new`,
+`FilterChainOutcome::as_str`). A `const fn` that quietly loses its qualifier
+still passes every behavioural test, so each is pinned — but not with a
+`trybuild` fixture.
+
+A `trybuild` fixture compiles as its own crate and therefore cannot name a
+private item. The alternative the repository rejected is publishing a
+`#[doc(hidden)]` seam for each one: `#[doc(hidden)]` hides an item from
+rendered documentation, it does not make it less public. It would still be
+nameable, still semver-visible, and still compiled into the published crate.
+That is public API added solely for a test, which is the thing the seam was
+supposed to avoid.
+
+The accepted substitute is an in-crate const-context check in the module that
+owns the function: either a `const` item that calls it, or a `const fn` wrapper
+that calls it (used where the arguments cannot be constructed in a `const`
+item, because a `const fn` body is checked for const-evaluability at definition
+time). Deleting `const` from `Shards::len` fails the build with E0015; a
+function-pointer binding would not.
+
+Items that are reachable from outside the crate keep their `trybuild` coverage
+in `tests/ui/pass/builder_const_setters.rs` and
+`tests/ui/pass/promoted_const_fns.rs`.
 
 Crate unit-test support is owned by `rust_extension/src/test_utils/` and is
 compiled only under `cfg(test)`. Its focused modules keep test arrangement and
