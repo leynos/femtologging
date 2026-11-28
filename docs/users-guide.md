@@ -1352,9 +1352,11 @@ with open("requests.log", encoding="utf-8") as log_file:
     assert log_file.read() == "shop.api accepted req-1\nshop.worker processed req-1\n"
 ```
 
-All the handler builders accept `with_filters()`, and every handler gets its
-own snapshot of the record, so what a filter adds for one handler does not
-reach another.
+All the handler builders accept `with_filters()`. Each handler's filters run in
+turn on the same record, so a field one handler's filters add is also seen by
+the handlers after it. Every handler receives its own snapshot of the record as
+its filters left it, so enrichment that comes later never changes what an
+earlier handler received.
 
 ### Trim frames from exception and stack payloads
 
@@ -1607,7 +1609,9 @@ released, which closes their handlers once in-flight records have drained.
 
 `dictConfig()` accepts the standard library's dictionary schema, restricted to
 what femtologging supports, and applies it through `ConfigBuilder`, so a failed
-call leaves existing loggers as they were:
+call applies none of its logger changes and leaves existing loggers as they
+were. Code that a filter factory runs is outside that guarantee; see
+[Filter factories run code](#filter-factories-run-code):
 
 <!-- tested-example: guide-dict-config -->
 ```python

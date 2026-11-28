@@ -24,8 +24,10 @@ If you have ever watched a busy service slow down because it was logging, you
 know the trade-off: more detail, more waiting. Femtologging moves the waiting
 somewhere else.
 
-- **Calls return immediately**: Records go onto a bounded queue, and Rust
-  worker threads handle formatting and I/O.
+- **Calls stay cheap**: Records go onto a bounded queue, and Rust worker
+  threads handle formatting and I/O. Only level checks, filters, and context
+  and exception capture run in the calling thread, so a slow Python filter can
+  still delay the call.
 - **Familiar from the first line**: `get_logger()` (or `getLogger()`),
   `info()`, `exception()`, `basicConfig()`, `dictConfig()`, and `fileConfig()`
   work much as they do in the standard library.
@@ -36,7 +38,8 @@ somewhere else.
 - **Bring your own handlers**: Plain Python objects can be handlers, and
   `StdlibHandlerAdapter` reuses standard `logging` handlers as they are.
 - **Honest under pressure**: Full queues drop and count records instead of
-  growing without limit or stalling your threads.
+  growing without limit or stalling your threads, unless a file handler is set
+  to block or wait for a timeout instead.
 
 ______________________________________________________________________
 

@@ -391,10 +391,12 @@ configuration.
 
 ## 11. Flush network handlers before closing them
 
-`FemtoSocketHandler.close()` and `FemtoHTTPHandler.close()` now return within
-the handler's write timeout, and so does dropping either handler. In 0.1, a
-worker stuck on an unresponsive collector or endpoint could hold `close()` for
-much longer. The deadline changes what reaches the other end:
+`FemtoSocketHandler.close()` and `FemtoHTTPHandler.close()` now wait for their
+worker for at most the handler's write timeout, and so does dropping either
+handler. The drop and timeout warnings they write are outside that deadline, so
+a slow destination for femtologging's own warnings can still delay them. In
+0.1, a worker stuck on an unresponsive collector or endpoint could hold
+`close()` for much longer. The deadline changes what reaches the other end:
 
 - **Each queued record gets one attempt.** Shutdown does not retry or back off.
 - **Records still queued at the deadline are discarded.** A warning reports
@@ -408,7 +410,9 @@ much longer. The deadline changes what reaches the other end:
   stalled collector makes `flush()` return `False` sooner.
 
 If shutdown relied on `close()` waiting until every record was delivered, call
-`flush()` first and check its result:
+`flush()` first and check its result. A `True` result means the worker handled
+every record queued before the call, not that the collector accepted each one,
+so confirm delivery at the destination when every record matters:
 
 <!-- tested-example: migration-network-shutdown -->
 ```python
