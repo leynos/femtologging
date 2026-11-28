@@ -226,10 +226,12 @@ Disabled logs require special care. In Python, function arguments evaluate
 before the logging call, so `logger.debug("x=%s", expensive())` pays for
 `expensive()` even when the level disables the record. A logging framework can
 defer formatting; it cannot un-evaluate a Python argument. The suite therefore
-splits the disabled case into three: a literal, cheap deferred arguments, and
-an eager expensive expression. The eager case is labelled "user expression
-cost", not framework cost, so no reader mistakes a user's eagerness for a
-framework weakness.
+separates a literal, cheap message arguments, and an eager expensive
+expression. The eager case is labelled "user expression cost", not framework
+cost. Femtologging 0.2.0-beta1 rejects message arguments with `TypeError`, so
+argument cases must be reported as unsupported for that version; the harness
+must not time the exception or pre-format arguments as though the API accepted
+them. A separate preformatted-string case can compare the supported call path.
 
 ### 5.3. Measurement boundaries
 
@@ -317,22 +319,23 @@ measurement into noise.
 
 Workloads cover the cases below.
 
-| Workload                | Example                                                  | Purpose                                                    |
-| ----------------------- | -------------------------------------------------------- | ---------------------------------------------------------- |
-| Disabled literal        | `debug("constant")` at level `INFO`                      | Fast level check, no record creation.                      |
-| Disabled args           | `debug("x=%s", x)`                                       | Lazy formatting and argument retention.                    |
-| Disabled eager f-string | `debug(f"x={expensive()}")`                              | User-side eagerness, not framework cost. Labelled as such. |
-| Enabled literal         | `info("constant")`                                       | Record-creation baseline.                                  |
-| Enabled args            | `info("x=%s y=%s", x, y)` or loguru `{}` equivalent      | Formatter and argument handling.                           |
-| Structured fields       | Request id, user id, path, status                        | Key-value metadata.                                        |
-| Context stack           | Scoped context plus inline override                      | Producer-side context merge.                               |
-| Filtered                | Accepted and rejected by logger/root filter              | Filter hot-path cost.                                      |
-| Exception logging       | `exc_info=True`, chained exceptions                      | Expensive but operationally vital.                         |
-| Stack info              | `stack_info=True` equivalent                             | Frame capture and serialization.                           |
-| Socket serialization    | Local Transmission Control Protocol (TCP) or Unix socket | MessagePack framing versus pickle.                         |
-| Burst logging           | Short burst, then idle                                   | Queue wake-up, batch shrinkage, tail latency.              |
-| Sustained logging       | Millions of records                                      | Throughput, batching, memory, drops.                       |
-| Slow consumer           | Artificial sink delay                                    | Backpressure, drops, caller blocking, shutdown drain.      |
+| Workload                | Example                                                  | Purpose                                                                        |
+| ----------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Disabled literal        | `debug("constant")` at level `INFO`                      | Fast level check, no record creation.                                          |
+| Disabled args           | `debug("x=%s", x)`                                       | Deferred formatting where supported; capability-skip femtologging 0.2.0-beta1. |
+| Disabled eager f-string | `debug(f"x={expensive()}")`                              | User-side eagerness, not framework cost. Labelled as such.                     |
+| Enabled literal         | `info("constant")`                                       | Record-creation baseline.                                                      |
+| Enabled args            | `info("x=%s y=%s", x, y)` or loguru `{}` equivalent      | Formatter and argument handling; capability-skip femtologging 0.2.0-beta1.     |
+| Enabled preformatted    | `info(f"x={x} y={y}")`                                   | Supported literal-message path; excludes deferred argument handling.           |
+| Structured fields       | Request id, user id, path, status                        | Key-value metadata.                                                            |
+| Context stack           | Scoped context plus inline override                      | Producer-side context merge.                                                   |
+| Filtered                | Accepted and rejected by logger/root filter              | Filter hot-path cost.                                                          |
+| Exception logging       | `exc_info=True`, chained exceptions                      | Expensive but operationally vital.                                             |
+| Stack info              | `stack_info=True` equivalent                             | Frame capture and serialization.                                               |
+| Socket serialization    | Local Transmission Control Protocol (TCP) or Unix socket | MessagePack framing versus pickle.                                             |
+| Burst logging           | Short burst, then idle                                   | Queue wake-up, batch shrinkage, tail latency.                                  |
+| Sustained logging       | Millions of records                                      | Throughput, batching, memory, drops.                                           |
+| Slow consumer           | Artificial sink delay                                    | Backpressure, drops, caller blocking, shutdown drain.                          |
 
 _Table 2: Canonical workloads and what each one exercises._
 
@@ -427,20 +430,26 @@ flamegraphs to selected representative cases rather than every matrix point.
 
 Group A proves that disabled logging costs almost nothing. Its cases are
 `disabled_literal`, `disabled_args`, `disabled_guarded_expensive_args`, and
-`disabled_eager_fstring`. It measures caller nanoseconds per call and
-allocations. The optimization target is a level check first, with no record, no
-timestamp, no thread name, no metadata map, and no formatter. The design
-document already requires the level check to stop processing immediately when
-the level is insufficient.[^1]
+`disabled_eager_fstring`. For femtologging 0.2.0-beta1, `disabled_args` is
+unsupported and must be reported as a capability skip because the call raises
+`TypeError`; keep it for libraries which accept deferred arguments. Measure
+caller nanoseconds per call and allocations for supported cases. The
+optimization target is a level check first, with no record, no timestamp, no
+thread name, no metadata map, and no formatter. The design document already
+requires the level check to stop processing immediately when the level is
+insufficient.[^1]
 
 ### 9.2. Group B: enabled no-output path
 
 Group B isolates record creation without I/O, using a `NullHandler` or
 equivalent.[^3] Its cases are `enabled_literal_null`, `enabled_args_null`,
-`enabled_structured_null`, `enabled_context_null`,
+`enabled_preformatted_null`, `enabled_structured_null`, `enabled_context_null`,
 `enabled_filter_accept_null`, and `enabled_filter_reject_null`. For
-`femtologging`, this group reveals whether PyO3 conversion, metadata
-allocation, timestamp acquisition, thread-id capture, or channel send dominates.
+femtologging 0.2.0-beta1, report `enabled_args_null` as unsupported because it
+raises `TypeError`; `enabled_preformatted_null` measures the supported
+string-message path. For femtologging, the supported cases reveal whether PyO3
+conversion, metadata allocation, timestamp acquisition, thread-id capture, or
+channel send dominates.
 
 ### 9.3. Group C: direct versus queued I/O
 

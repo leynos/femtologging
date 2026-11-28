@@ -421,9 +421,12 @@ cost and end-to-end completion across the core comparators. Requires 6.1.
   `enabled_literal_null`, `enabled_args_null`, file with one, eight, and
   thirty-two threads in synchronous and queue modes, `burst_then_flush`,
   `slow_consumer_saturation`, and the `basicConfig`, `dictConfig`, and builder
-  configuration cases. Success: v0 produces caller-latency and
-  drained-throughput tables for every v0 comparator, with zero drops outside
-  the saturation case. Requires 6.2.1, 6.2.2, 6.2.3, 6.2.4. See
+  configuration cases. Argument cases must report an explicit unsupported
+  capability skip for current femtologging, whose methods reject message
+  arguments with `TypeError`; preformatted-string baselines remain separate.
+  Success: v0 produces caller-latency and drained-throughput tables for every
+  v0 comparator, with zero drops outside the saturation case. Requires 6.2.1,
+  6.2.2, 6.2.3, 6.2.4. See
   [benchmarking design §9](./benchmarking-and-optimization-design.md#9-concrete-benchmark-groups).
 
 ### 6.3. Public comparison suite: full workload matrix

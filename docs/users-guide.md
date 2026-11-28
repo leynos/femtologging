@@ -225,8 +225,9 @@ A few details are worth knowing early:
   when it is filtered out or the logger is
   [disabled](#disable-loggers-a-configuration-omits). The standard library
   always returns `None`.
-- Messages are final strings. There is no `%`-style lazy formatting, so build
-  the text first, for example with an f-string.
+- Logger methods accept one string message. Passing message arguments, a
+  mapping argument, or a non-string message raises `TypeError`; build the text
+  first, for example with an f-string. Formatter layouts support `%` style only.
 - The default rendering keeps each message on one line. Line breaks in the
   message are written as escapes such as `\n`, so a message cannot forge a line
   that looks like another record. See [Multiline messages](#multiline-messages).

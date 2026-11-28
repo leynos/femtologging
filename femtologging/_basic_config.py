@@ -128,8 +128,8 @@ def basicConfig(config: BasicConfig | None = None, /, **kwargs: object) -> None:
 
     Notes
     -----
-    ``format`` and ``datefmt`` are intentionally unsupported until formatter
-    customisation is implemented.
+    ``format`` and ``datefmt`` are not supported by ``basicConfig()`` yet.
+    Configure a handler with a formatter directly when custom output is needed.
 
     Examples
     --------
