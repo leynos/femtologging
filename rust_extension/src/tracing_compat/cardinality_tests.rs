@@ -95,9 +95,6 @@ fn dispatch_overflow_targets(dispatch: &Dispatch) -> PyResult<()> {
 
 fn create_root_logger() -> PyResult<(Py<crate::FemtoLogger>, Arc<CollectingHandler>, usize)> {
     Python::attach(|py| {
-        // Start from a clean registry so this child measures its own budget
-        // rather than one a sibling has already spent.
-        manager::reset_manager();
         let root = manager::get_logger(py, "root")?;
         let handler = Arc::new(CollectingHandler::default());
         root.borrow(py)
@@ -196,6 +193,9 @@ fn tracing_target_resolution_keeps_cardinality_bounded() {
 #[test]
 #[ignore = "run in a fresh process because the manager is process-global"]
 fn tracing_target_saturation_child() {
+    // A direct `--ignored` run shares this process with its siblings; the
+    // fresh-process parent already starts with an empty registry.
+    manager::reset_manager();
     let subscriber = tracing_subscriber::registry().with(FemtoTracingLayer);
     let dispatch = Dispatch::new(subscriber);
     let (root, handler, initial_worker_count) =

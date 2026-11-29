@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use pyo3::prelude::*;
+use serial_test::serial;
 
 use super::FemtoLogger;
 use crate::handler::FemtoHandlerTrait;
@@ -201,9 +202,13 @@ fn a_refusing_writer_does_not_fail_the_logging_call() {
 /// drop counted) and the parent asserts the bytes that reached stderr. Split
 /// that way, a removed `report_context_drop` call fails the parent's assertion
 /// even if the child's own checks still pass.
+#[serial]
 #[test]
 #[ignore = "re-executed as an isolated child by the parent test below"]
 fn invalid_context_drop_child() {
+    // A direct `--ignored` run shares this process with its siblings; the
+    // fresh-process parent already starts with an empty registry.
+    manager::reset_manager();
     Python::attach(|py| {
         let logger = logger_named(py, "log_prebuilt.drop.child");
         let handler = Arc::new(CollectingHandler::default()) as Arc<dyn FemtoHandlerTrait>;
