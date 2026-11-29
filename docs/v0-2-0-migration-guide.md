@@ -41,6 +41,7 @@ raises `RuntimeError` while the first `close()` is waiting. The
 | Required if called | [Test hooks](#5-stop-using-the-test-only-hooks)                                   | Build with `test-util` if any test-only hook is used                                     |
 | Required if called | [Rust API](#6-handle-the-fallible-rust-apis)                                      | Handle the new `Result` values, `flush_until()`, and `SchemaVersionError` variants       |
 | Required if called | [Handler parameter limit](#23-handler-parameter-values-are-size-limited)          | Shorten raw handler `args` or `kwargs` values that exceed 65,536 characters              |
+| Required if called | [Timed-rotating handler errors](#25-catch-runtimeerror-from-the-timed-rotating-handler) | Catch `RuntimeError` from the timed-rotating `handle()` after 0.2.0b1; the beta raises `ValueError` |
 | Review if enabled  | [`disable_existing_loggers`](#7-name-the-loggers-that-must-keep-emitting)         | Name every logger that must keep emitting                                                |
 | Review if enabled  | [Thread-local state](#8-move-handler-state-off-threadinglocal)                    | Move handler state from `threading.local` to `contextvars`                               |
 | Review if enabled  | [Standard library handler levels](#9-check-wrapped-handler-levels)                | Check the `level` of handlers wrapped in `StdlibHandlerAdapter`                          |
@@ -580,8 +581,9 @@ that, add a lock.
 Two related changes:
 
 - Once a `close()` has started, other threads see a closed handler: `handle()`
-  raises `RuntimeError` (`ValueError` from the timed-rotating handler),
-  `flush()` returns `False`, and a second `close()` waits for the first.
+  raises `RuntimeError`, `flush()` returns `False`, and a second `close()`
+  waits for the first. The timed-rotating handler now raises the same class; see
+  [task 25](#25-catch-runtimeerror-from-the-timed-rotating-handler).
 - `close()` now waits at most one second for the worker, then logs a warning
   and returns. Call it explicitly at shutdown: the destructor holds the GIL
   while it waits.
@@ -886,13 +888,82 @@ rate-limited warning on standard error. The warning counts tracing captures,
 not whole records, and counts event field capture and span merge separately, so
 it is separate from `get_context_dropped()`.
 
+## 25. Catch `RuntimeError` from the timed-rotating handler
+
+`FemtoTimedRotatingFileHandler.handle()` now reports a handler failure as
+`RuntimeError`, the class every other file-family wrapper raises. Previously
+the same `HandlerError` surfaced as `ValueError`, so one `except` clause could
+not cover both rotating wrappers.
+
+This affects code that catches `ValueError` from a timed-rotating `handle()`
+call. The message text is unchanged: `Handler error:` followed by `queue full`,
+`handler send timed out after …`, or `handler is closed`.
+
+### Before: the old clause only covered the timed-rotating class
+
+<!-- tested-example: migration-timed-rotating-error-before -->
+```python
+from femtologging import FemtoTimedRotatingFileHandler
+
+
+def old_style_guard(call) -> str:
+    """Report a handler failure using the pre-0.2.0 timed-rotating class."""
+    try:
+        call()
+    except ValueError:
+        return "handled"
+    return "unhandled"
+
+
+handler = FemtoTimedRotatingFileHandler("timed.log")
+handler.close()
+try:
+    old_style_guard(lambda: handler.handle("app", "INFO", "after close"))
+except RuntimeError as error:
+    escaped = str(error)
+else:
+    raise AssertionError("the old clause unexpectedly caught RuntimeError")
+assert escaped == "Handler error: handler is closed"
+```
+
+### After: one clause covers both rotating wrappers
+
+<!-- tested-example: migration-timed-rotating-error-after -->
+```python
+from femtologging import FemtoRotatingFileHandler, FemtoTimedRotatingFileHandler
+
+failures = []
+for handler in (
+    FemtoRotatingFileHandler("rotating.log"),
+    FemtoTimedRotatingFileHandler("timed.log"),
+):
+    handler.close()
+    try:
+        handler.handle("app", "INFO", "after close")
+    except RuntimeError as error:
+        failures.append(str(error))
+    else:
+        raise AssertionError("a closed handler must refuse the record")
+
+assert failures == ["Handler error: handler is closed"] * 2
+```
+
+An invalid level still raises `ValueError("invalid log level: …")` before the
+record reaches the queue, and loggers dispatching records on the caller's
+behalf still swallow handler failures rather than raising them.
+
 ## What does not need to change
 
 Valid logger names and the hierarchy, levels, the `basicConfig()` signature,
 the built-in handlers' constructors, and the Python handler protocol
 (`handle()` and `handle_record()`) are unchanged. Configuration that worked in
-0.1 keeps working, apart from the rows in Table 1. Code written before 0.1.0
-should first follow the [0.1.0 migration guide](v0-1-0-migration-guide.md).
+0.1 keeps working, apart from the rows in Table 1. An invalid level still raises
+`ValueError` before a record is enqueued, the handler constructors still raise
+`ValueError` for invalid options and `OSError` for a file they cannot open, and
+the builders still raise `HandlerConfigError` or `HandlerIOError`. `flush()`
+still returns a boolean, and logger-path dispatch still swallows handler
+failures instead of raising them. Code written before 0.1.0 should first follow
+the [0.1.0 migration guide](v0-1-0-migration-guide.md).
 
 ## Migration checklist
 
@@ -923,6 +994,8 @@ should first follow the [0.1.0 migration guide](v0-1-0-migration-guide.md).
   when they succeed, and do not rely on the calling thread.
 - [ ] Add a lock wherever a file handler call was relied on to keep other
   threads out.
+- [ ] Catch `RuntimeError` from every file-family `handle()` call, including
+  the timed-rotating handler.
 - [ ] Check that shutdown does not assume a stream handler's worker has
   finished when `close()` returns.
 - [ ] Update tests, parsers, and `max_bytes` settings that expect raw line
@@ -984,6 +1057,13 @@ should first follow the [0.1.0 migration guide](v0-1-0-migration-guide.md).
   - **Fix:** Replace the factory with a `level` or `name` filter, or register
     the filter in code. See
     [task 20](#20-refuse-filter-factories-in-untrusted-configuration).
+- **Error:** `RuntimeError: Handler error: queue full`,
+  `RuntimeError: Handler error: handler send timed out after …`, or
+  `RuntimeError: Handler error: handler is closed`, from
+  `FemtoTimedRotatingFileHandler.handle()`
+  - **Fix:** Catch `RuntimeError`; the timed-rotating handler no longer raises
+    `ValueError` for an enqueue failure. See
+    [task 25](#25-catch-runtimeerror-from-the-timed-rotating-handler).
 - **Error:** `basicConfig() got an unexpected keyword argument 'format'`
   - **Fix:** Build a handler with a `FormatterBuilder` and pass it through
     `handlers`. See [Format output](users-guide.md#format-output).

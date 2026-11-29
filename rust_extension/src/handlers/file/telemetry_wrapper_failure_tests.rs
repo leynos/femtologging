@@ -21,6 +21,7 @@ use tracing_subscriber::prelude::*;
 use super::OverflowPolicy;
 use super::scripted_writer::{ScriptedWriter, Stage};
 use super::telemetry_binding_tests::{fill_queue, flush_fails, public_count};
+use super::telemetry_error_assertions::assert_handler_error;
 use super::telemetry_event_tests::{CapturedEvent, EventCollector};
 use super::telemetry_wrapper_binding_tests::{rotating_over_writer, timed_rotating_over_writer};
 
@@ -140,11 +141,12 @@ impl Failure {
                 flush_fails(handler);
             }
             Self::HandleTimedOut => {
-                assert!(
-                    handler
-                        .call_method1("handle", ("core", "INFO", "third"))
-                        .is_err(),
-                    "a full queue under a timed policy must raise",
+                let error = handler
+                    .call_method1("handle", ("core", "INFO", "third"))
+                    .expect_err("a full queue under a timed policy must raise");
+                assert_handler_error(
+                    &error,
+                    "a full queue under a timed policy must raise the handler error",
                 );
             }
             Self::ClosePanics | Self::CloseTimedOut => {

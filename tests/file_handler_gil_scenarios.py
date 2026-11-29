@@ -263,15 +263,13 @@ _BUILDERS = {
     ),
 }
 
-#: The exception each handler raises when a ``"timeout:N"`` wait expires. The
-#: file and rotating bindings use ``RuntimeError``; the timed-rotating binding
-#: maps the same underlying error to ``ValueError``. Naming the difference here
-#: keeps the scenario honest about the contract it is pinning, and documents the
-#: inconsistency rather than hiding it behind a broad catch.
+#: The exception each handler raises when a ``"timeout:N"`` wait expires. Every
+#: file-family binding, including the timed-rotating wrapper, reports the same
+#: handler failure as ``RuntimeError``, so one clause covers them all.
 _ERROR_TYPES = {
     "file": "RuntimeError",
     "rotating": "RuntimeError",
-    "timed-rotating": "ValueError",
+    "timed-rotating": "RuntimeError",
 }
 
 #: The scenario bodies, keyed by the label their failures report. The waits

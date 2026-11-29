@@ -1501,12 +1501,13 @@ wait that can block on their worker. `handle()` parses the level and builds the
 record while the interpreter lock is held, then detaches around the enqueue, so
 a `"block"` or `"timeout:N"` policy parks only the calling thread; the enqueue
 result becomes a Python exception after the detached region returns. The file,
-rotating-file, and timed-rotating-file bindings share that shape, mapping the
-failure to `RuntimeError` and, for the timed-rotating binding, `ValueError`.
-The stream binding enqueues with `try_send`, which never blocks: its `handle()`
-drops under pressure instead of waiting, so it has no lock-holding wait to
-release and stays attached. `flush()` detaches around the acknowledgement wait,
-and `close()` copies the shared shutdown state under a scoped borrow that ends
+rotating-file, and timed-rotating-file bindings share that shape and map a
+delivery failure to `RuntimeError("Handler error: …")`; an invalid level is
+refused with `ValueError` before the detached enqueue. The stream binding
+enqueues with `try_send`, which never blocks: its `handle()` drops under
+pressure instead of waiting, so it has no lock-holding wait to release and
+stays attached. `flush()` detaches around the acknowledgement wait, and
+`close()` copies the shared shutdown state under a scoped borrow that ends
 before the detached wait. This keeps caller-side lifecycle waits distinct from
 worker-side I/O and lets both a queued Python callable formatter and a callback
 that re-enters the handler in its closed state make progress. Because the

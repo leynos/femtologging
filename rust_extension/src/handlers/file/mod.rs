@@ -330,6 +330,8 @@ mod telemetry_binding_tests;
 #[cfg(all(test, feature = "tracing-compat"))]
 mod telemetry_close_binding_tests;
 #[cfg(all(test, feature = "tracing-compat"))]
+mod telemetry_error_assertions;
+#[cfg(all(test, feature = "tracing-compat"))]
 mod telemetry_event_tests;
 #[cfg(all(test, feature = "tracing-compat"))]
 mod telemetry_interleaving_schedules;
