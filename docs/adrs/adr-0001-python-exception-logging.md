@@ -224,10 +224,15 @@ notes; omitted arguments, notes, frames, links, or group members; failed
 elements; and aggregate-budget exhaustion. A walk that stops before the end of
 its chain — a live stack at the frame ceiling, or a traceback whose visit
 allowance expires before the throw site — sets `frames_omitted_is_lower_bound`,
-so its frame count is rendered as a minimum rather than an exact total.
-Identifiers that are shortened already carry a visible `...` suffix. The schema
-remains version 1 because the marker is optional and defaults to absent. Absent
-markers leave existing formatter output unchanged.
+so its frame count is rendered as a minimum rather than an exact total. Note
+counts and exception-group child counts follow the same rule when the scan
+could not classify every entry: `notes_omitted` is always rendered as "at
+least", and `exceptions_omitted_is_lower_bound` marks a group count taken from
+a generic member iterable whose tail could not be measured or from a child
+collection that could not be read. Identifiers that are shortened already carry
+a visible `...` suffix. The schema remains version 1 because the marker is
+optional and defaults to absent. Absent markers leave existing formatter output
+unchanged.
 
 Built-in strings, bytes, and bytearrays are sliced or escaped from bounded
 prefixes before capture retains them. `KeyError` is handled without invoking

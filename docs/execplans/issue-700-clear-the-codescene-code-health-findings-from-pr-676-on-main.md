@@ -24,10 +24,13 @@ cleared on the trunk.
 
 This plan does three things:
 
-1. Restore main-branch CodeScene publication by making the release-verification
-   test independent of an installed CPython 3.12, while leaving the production
-   CPython 3.12 wheel contract untouched. This closes issue #699's test-lane
-   half without editing any workflow file.
+1. Record the restored trunk publication path. Main's #706 makes the
+   release-verification test independent of an installed CPython 3.12 by
+   rewriting the checked-in step's interpreter command, and that change is the
+   prerequisite this branch is rebased onto. Restoring the actual CodeScene
+   upload still needs the `codescene` environment's `CS_ACCESS_TOKEN`, which is
+   an operator action recorded in `EP-M10`; this branch does not carry a
+   test-side publication fix.
 2. Refactor the five methods that CodeScene flags with "Bumpy Road Ahead" (and
    the associated complex, large and argument-count findings) into small,
    ordered helpers that preserve the captured-payload semantics exactly.
@@ -170,7 +173,18 @@ ExecPlan files are excluded from every size count.
 - [x] (2026-11-29) Hosted CI on `4bd6afd8` passes 3.12-3.14, every wheel
   platform, `verify-wheel-install`, CodeScene and Gecko; the experimental 3.15
   lane is the allowed failure that also fails on recent merged PRs.
-- [ ] `EP-M10` PR readiness and merge.
+- [x] (2026-11-29) Hosted CodeRabbit review completed on `43efd36a` with
+  eight minor inline findings and one failed pre-merge check (Developer Guide).
+  All eight are fixed: the plan's superseded-shim wording, the equivalence and
+  interpreter scenarios, the users-guide group qualifier, the Python and schema
+  marker descriptions, the argument-storage reservation, and the lower-bound
+  flag for a failed unknown-length scan. The developer guide gains a
+  capture-module layout section and ADR-0001 records the note and group
+  lower-bound rules.
+- [x] (2026-11-29) The review's two non-blocking test gaps are addressed: a
+  focused Python module pins the "at least" wording for notes and groups, and
+  the audit-hook end-to-end test is deliberately not added (D16).
+- [ ] `EP-M10` final gate re-run on the review-fix head, PR merge.
 - [ ] Post-merge: verify `Coverage (main)` publishes and uploads the report.
   Blocked on the `codescene` environment: its run on the base commit produced
   the artefact but skipped the upload because `CS_ACCESS_TOKEN` was absent
@@ -399,9 +413,9 @@ command to the running interpreter through
 `tests/release_workflow_helpers.with_running_interpreter`, so the test runs on
 the 3.12, 3.13 and 3.14 lanes. `Coverage (main)` failed on 3.13 and 3.14 before
 that change, so the trunk report could not publish.
-`tests/build_tools_support.py` already provides `fake_executable`, and the
-rebuild test already creates a `python3.12` shim; only the verification test
-lacks one.
+`tests/release_workflow_helpers.py` now owns that rewrite, and the rebuild test
+reads the interpreter command name from the checked-in step rather than
+hard-coding it.
 
 Budget survey: the affected production files total about 1600 lines, and the
 existing execplans in `docs/execplans/` show refactors of comparable modules
@@ -451,9 +465,11 @@ REQ-advisory -> GAP-duplication -> EP-M9 -> cs delta origin/main
 
 A capture is a traversal of an exception graph under `CaptureLimits`, spending
 one shared `CaptureBudget` in a fixed field order and recording omissions in a
-per-node `PayloadTruncation`. The refactor must be observationally identical:
-for every input and limit set, the resulting payload and marker must equal the
-pre-refactor output.
+per-node `PayloadTruncation`. Outside the review-driven corrections listed in
+`Decision log`, the refactor must be observationally identical: for every input
+and limit set, the resulting payload and marker must equal the pre-refactor
+output. The corrections deliberately change output in the specific cases they
+fix.
 
 ### Invariants and lemmas
 
@@ -527,10 +543,10 @@ Feature: Bounded exception capture stays observable after refactoring
     Given an exception group holding five members and a width ceiling of two
     When the payload is captured
     Then two members are retained and three are reported omitted
-  Scenario: A release step that calls python3.12
-    Given no python3.12 executable on PATH
-    When the sdist verification step runs
-    Then it fails with a command-not-found diagnostic
+  Scenario: A release step that names python3.12
+    Given the test runs on a lane without a python3.12 executable
+    When the sdist verification step runs through the test helper
+    Then the step uses the running interpreter and its archive checks pass
 ```
 
 ## Plan of work
@@ -612,9 +628,9 @@ CodeScene: cs delta origin/main --output-format json
 
 ## Idempotence and recovery
 
-Every step is re-runnable. The shim lives in `tmp_path` and disappears with the
-test. Refactors are committed one method at a time so a failed milestone can be
-reverted without losing earlier work.
+Every step is re-runnable. Test fixtures live in `tmp_path` and disappear with
+their tests. Refactors are committed one method at a time so a failed milestone
+can be reverted without losing earlier work.
 
 ## Artefacts and notes
 
@@ -677,3 +693,18 @@ plus duplication in five other test modules
   split module, recorded the final twelve-step gate run on `4bd6afd8`, and
   escalated the missing `CS_ACCESS_TOKEN` as the remaining publication blocker
   for `EP-M10`.
+- 2026-11-29: Addressed the hosted review's eight inline findings and its
+  Developer Guide check, added the focused Python wording tests, and recorded
+  the deliberate omission of an end-to-end audit-hook test (D16).
+- D15. Reserve the argument-rendering vectors only when `should_render` is set.
+  The earlier code allocated two empty vectors for every descendant captured
+  after the aggregate budget was spent; moving the reservations inside the
+  branch keeps the same output and removes the wasted allocation. Date/Author:
+  2026-11-29, agent.
+- D16. Do not add an end-to-end audit-hook test. `sys.addaudithook` cannot be
+  removed once installed, so a test that installs one would apply to every
+  later test in the same interpreter and could fail them for unrelated reasons.
+  The classifier is unit-tested for both origins (a Python-raised error and the
+  interpreter's own error), and the collector branch that consumes it is
+  unchanged from the base. The residual gap is recorded here rather than
+  claimed as covered. Date/Author: 2026-11-29, agent.

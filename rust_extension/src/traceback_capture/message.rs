@@ -171,13 +171,15 @@ pub(super) fn render_args(
     // `max_args` and `should_render`.
     let first_arg = args.get_item(0).ok().map(Bound::unbind);
     let mut rendered = RenderedArgs {
-        texts: Vec::with_capacity(total.min(limits.max_args)),
-        shortened: Vec::with_capacity(total.min(limits.max_args)),
         total,
         ..RenderedArgs::none()
     };
     rendered.first_arg = first_arg;
     if should_render {
+        // The vectors hold only text this call renders; reserving them for a
+        // capture whose budget is already spent would allocate for nothing.
+        rendered.texts.reserve(total.min(limits.max_args));
+        rendered.shortened.reserve(total.min(limits.max_args));
         rendered.render_texts(&args, exception, limits);
     }
     rendered

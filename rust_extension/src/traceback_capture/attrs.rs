@@ -202,8 +202,10 @@ pub(super) struct BoundedSequence<'py> {
     pub omitted: usize,
     /// Whether [`Self::omitted`] is a confirmed minimum rather than a total.
     ///
-    /// A generic iterable exposes no length, so the scan can only prove that a
-    /// tail exists; a built-in list or tuple reports its exact length.
+    /// A generic iterable exposes no length, so a scan that stops at a tail or
+    /// at an iteration failure has not measured what remains. A built-in list
+    /// or tuple reports its exact length and a scan that ends normally has
+    /// nothing left, so neither is a lower bound.
     pub is_lower_bound: bool,
     /// Whether iteration failed after the iterable had been accepted.
     pub failed: bool,
@@ -255,7 +257,7 @@ pub(super) fn bounded_sequence<'py>(
     BoundedSequence {
         items,
         omitted,
-        is_lower_bound: known_len.is_none() && extra_found,
+        is_lower_bound: known_len.is_none() && (extra_found || failed),
         failed,
     }
 }

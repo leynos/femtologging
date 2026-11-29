@@ -113,13 +113,19 @@ pub struct PayloadTruncation {
     /// Number of exception-group children proven dropped.
     ///
     /// The count is a lower bound when the group exposed a generic iterable
-    /// rather than a built-in list or tuple: the scan can prove a tail exists
-    /// but cannot measure it without draining the iterator. In that case
+    /// whose tail the scan could not measure, or when the child collection
+    /// could not be read at all. In those cases
     /// [`Self::exceptions_omitted_is_lower_bound`] is set and consumers should
-    /// render the count as "at least".
+    /// render the count as "at least"; a generic iterable that ends before the
+    /// width ceiling leaves an exact count.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub exceptions_omitted: u32,
     /// `exceptions_omitted` is a lower bound rather than an exact count.
+    ///
+    /// Set when a generic member iterable either proves an unmeasured tail
+    /// exists or raises mid-scan, and when the `exceptions` attribute cannot
+    /// be read or returns `None`. A generic iterable that ends normally before
+    /// the width ceiling leaves the count exact.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub exceptions_omitted_is_lower_bound: bool,
     /// One or more retained group members were themselves truncated.

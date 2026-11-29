@@ -1485,6 +1485,34 @@ bytes flow past, so no descendant rendering is materialized as an intermediate
 string. The [users guide](users-guide.md#bounded-traceback-text) documents the
 observable contract.
 
+### Capture module layout
+
+Each capture concern has its own module and its own tests:
+
+- `walker.rs` traverses exception nodes. `TracebackSource` pairs a traceback
+  with whether reading it failed, and `LinkEdge` carries one cause or context
+  edge.
+- `walker/group.rs` owns exception-group children: width and depth ceilings,
+  cycle and node-allowance checks, and `MemberOutcome`, which distinguishes a
+  retained member from a failed or dropped one.
+- `frames.rs` walks a traceback or live-stack chain and keeps the innermost
+  window. `FrameCapture` carries the interpreter, limits, budget and marker
+  through one pass, and `frames/caller.rs` is the only module that reads
+  `sys._getframe`. `frame_build.rs` converts one kept frame and reads its
+  `SourceLocation` — the original `co_filename` and resolved line — before
+  bounding the display text.
+- `message.rs` reads and retains argument representations, `message/build.rs`
+  assembles the message, and `message/group.rs` renders a group's member
+  sequence through `MemberScan`.
+- `notes.rs` scans `__notes__` through `NoteScan`, which holds the budget and
+  marker for the scan.
+- `values/container.rs` renders built-in containers, and
+  `values/container/body.rs` accumulates the body and reclaims entries when the
+  truncation marker must fit.
+
+CodeScene scores these files individually, so a change to one module should
+leave its whole-file health at 10.00.
+
 ### Capture and filter order
 
 `FemtoFilter::inspects_traceback()` states whether a filter reads exception or
