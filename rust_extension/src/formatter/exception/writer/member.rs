@@ -2,8 +2,10 @@
 //!
 //! Every line receives the prefix, including the first. The adapter holds a
 //! carriage return across fragments so split CRLF pairs are handled exactly as
-//! `str::lines()` handles them, and it scans the input in bounded chunks so a
-//! long newline-free message does not multiply scan work by nesting depth.
+//! `str::lines()` handles them. It scans the input in bounded chunks, so once
+//! the sink's budget stops the output an enclosing adapter stops without
+//! scanning the remaining suffix of the message. Each enclosing adapter still
+//! scans the chunks it receives while the sink accepts them.
 
 use super::{ExceptionWrite, Stopped};
 
@@ -16,8 +18,8 @@ pub(in crate::formatter::exception) const MEMBER_PREFIX: &str = "  |     ";
 /// Number of bytes scanned and forwarded by one member-adapter chunk.
 ///
 /// A long newline-free message is offered to the destination in chunks of this
-/// size, so a nested adapter stops scanning when the sink's budget stops rather
-/// than scanning the whole message at every level.
+/// size, so once the sink's budget stops the output, an enclosing adapter stops
+/// without scanning the message's remaining suffix.
 pub(in crate::formatter::exception) const CONTENT_CHUNK_BYTES: usize = 1_024;
 
 /// A group-member adapter that prefixes every line of a member's rendering.

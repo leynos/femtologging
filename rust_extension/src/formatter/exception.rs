@@ -143,9 +143,12 @@ pub trait ExceptionFormat {
     /// Format this value into a human-readable string following Python's
     /// traceback formatting style.
     ///
-    /// Each call starts a fresh [`MAX_EXCEPTION_FORMAT_BYTES`] byte budget and
-    /// a fresh [`MAX_EXCEPTION_FORMAT_DEPTH`] nesting budget. The marker texts
-    /// and boundary behaviour are described on the trait.
+    /// For the crate's built-in implementations, each call starts a fresh
+    /// [`MAX_EXCEPTION_FORMAT_BYTES`] byte budget and a fresh
+    /// [`MAX_EXCEPTION_FORMAT_DEPTH`] nesting budget. The marker texts and
+    /// boundary behaviour are described on the trait. A downstream
+    /// implementation of this required method is outside the crate's control
+    /// and can return more than these limits.
     fn format_exception(&self) -> String;
 }
 
