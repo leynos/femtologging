@@ -66,7 +66,7 @@ impl Dispatcher {
             // pool a child replaces stays alive for loggers inherited from the
             // parent.
             let candidate: &'static Self = Box::leak(Box::new(start_pool()?));
-            *POOL.write() = Some(candidate);
+            POOL.store(Some(std::sync::Arc::new(candidate)));
         }
         Ok(())
     }

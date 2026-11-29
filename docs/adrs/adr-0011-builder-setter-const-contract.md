@@ -117,5 +117,8 @@ warn-level lint into a build failure exactly as a denial would. Recording it as
 Test code is covered by two `cfg_attr` expectations on the library crate root
 (`all(test, not(loom))` and `all(test, loom)`) plus one reasoned expectation
 per affected integration-test crate root. `clippy.toml` sets
-`allow-expect-in-tests = true`, which covers `#[test]` bodies but not the
-helper functions and test-only modules where most of the findings sit.
+`allow-expect-in-tests = true`, but Clippy applies that option only to
+`#[cfg(test)]` code; it does not extend to integration-test crates, not even to
+their `#[test]` bodies. Crate scope is used only for those test-only crates,
+where every item is test code; production code keeps item-scoped expectations
+with a reason.

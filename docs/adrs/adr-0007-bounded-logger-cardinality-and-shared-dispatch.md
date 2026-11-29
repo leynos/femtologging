@@ -298,25 +298,34 @@ values and read with `unsafe { &*pointer }`. Issue #698 rewrites both so the
 crate can forbid `unsafe_code`:
 
 - a published pool is a `Box::leak`ed `&'static Dispatcher`, stored in
-  `static POOL: RwLock<Option<&'static Dispatcher>>`; a lookup copies the
-  reference out under a read lock and publication takes the write lock;
-- a logger's shard is a `RwLock<&'static Shard>`; a post-fork rebind is a
-  write-lock swap, and `handles()` copies the reference out under a read lock.
+  `static POOL: ArcSwapOption<&'static Dispatcher>`; a lookup copies the
+  reference out of a lock-free load and publication stores a new `Arc`;
+- a logger's shard is an `ArcSwap<&'static Shard>`; a post-fork rebind stores a
+  new `Arc`, and `handles()` copies the reference out of a lock-free load.
+
+The first draft used a read/write lock for each slot. A review finding showed
+why that is unsound across `fork`: the child copies the lock word but not the
+parent thread that holds it, so a lock held at fork time strands the child in
+its first lookup or rebind, and no `fork` hook exists to clear it. `ArcSwap`
+keeps the same leaked-reference shape while using only compare-and-swap and
+atomic loads, so no lock state is inherited. A child's load observes either the
+parent's pool (whose PID check rejects it) or the child's replacement; neither
+blocks. `POOL_STARTING_PROCESS` remains a separate lock-free `AtomicU32` for
+the same reason: it is an admission reservation held across worker starts, not
+a pointer, and a lock there would strand a fork child.
 
 The lifetime contract is unchanged: published pools are never reclaimed,
 because a logger inherited from a parent can still dispatch through a shard
-that belongs to the parent's pool. Replacing the slot in a child leaks the
-parent's pool rather than freeing it. `POOL_STARTING_PROCESS` remains a
-lock-free `AtomicU32`: it is an admission reservation, not a pointer, and it is
-held across worker starts, where a lock left held by a vanished thread would
-strand a fork child. The new locks are held for one reference copy or one
-store, never across a worker start.
+that belongs to the parent's pool. Replacing the slot in a child drops only the
+`Arc` wrapper and leaks the parent's pool itself rather than freeing it.
 
-Measured cost of the per-record lookup: an uncontended `parking_lot` read lock
-plus the reference copy is about 8.4 ns, against about 0.6 ns for the atomic
-load and dereference it replaces. For scale, the same machine measures a
-crossbeam `try_send` into an empty bounded queue at about 6.6 ns and an
-`Arc::clone` at about 9.1 ns, both of which every dispatched record already
-pays; the added lookup is therefore one more atomic read-modify-write on a path
-that already has several, and was accepted rather than replaced with another
-unsafe encoding.
+Measured cost of the per-record lookup: an uncontended `ArcSwap` load plus the
+reference copy is about 9.8 ns, against about 0.6 ns for the atomic load and
+dereference it replaces. For scale, the same machine measures a crossbeam
+`try_send` into an empty bounded queue at about 5.8–6.6 ns and an `Arc::clone`
+at about 8.9–9.1 ns, both of which every dispatched record already pays; the
+added lookup is therefore about one more `Arc::clone` on a path that already
+performs a channel send and Arc traffic. That cost was accepted because the
+alternative that is both safe and fork-proof is a lock-free swap; the
+read/write lock that was measured slightly faster (about 8.4 ns) cannot be made
+fork-safe.

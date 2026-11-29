@@ -46,7 +46,7 @@ fn a_flush_reuses_state_published_before_its_reservation() {
     let delayed_reservation =
         PidReservation::try_reserve(&logger.dispatch.starting_process, process_id)
             .expect("the delayed caller should claim the released reservation");
-    let shard_before = *logger.dispatch.shard.read();
+    let shard_before = **logger.dispatch.shard.load();
     let deadline = FlushDeadline::system(Duration::from_secs(1));
 
     let handles = logger

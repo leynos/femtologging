@@ -60,7 +60,7 @@ pub(crate) use shard::{AdmissionRefusal, LoggerBudget, Shard};
 // ungated import is an unresolved path in the Loom build, which CI lints with
 // `-D warnings`.
 #[cfg(not(loom))]
-use crate::sync::RwLock;
+use arc_swap::ArcSwapOption;
 #[cfg(not(loom))]
 use shards::Shards;
 #[cfg(not(loom))]
@@ -135,14 +135,15 @@ pub(crate) struct Dispatcher {
 /// exits. A leaked pool is therefore never reclaimed; a pool replaces its
 /// predecessor rather than freeing it.
 ///
-/// The lock is held for one reference copy on the lookup path and one store on
-/// the publication path, never across a worker start, which is why the
-/// reservation that serialises startup stays lock-free: a fork can copy a lock
-/// held by a vanished thread, and a reservation held for the length of a
-/// worker start would be the dangerous one. The window here is a handful of
-/// instructions, matching the atomic load it replaces.
+/// Publication is lock-free. A read/write lock was the first design, but a
+/// child inherits a lock held by a vanished parent thread at `fork` time and
+/// would block forever in its first lookup or publication. `ArcSwap` keeps the
+/// same "leaked reference behind interior mutability" shape while using only
+/// atomics, so no lock state can survive a fork. The reservation that
+/// serialises startup remains a separate lock-free `AtomicU32` for the same
+/// reason.
 #[cfg(not(loom))]
-static POOL: RwLock<Option<&'static Dispatcher>> = RwLock::new(None);
+static POOL: ArcSwapOption<&'static Dispatcher> = ArcSwapOption::const_empty();
 
 /// Process ID holding the lock-free pool-start reservation, or zero when free.
 ///
@@ -161,11 +162,12 @@ impl Dispatcher {
     /// safely inspect the owner PID of a pool they cannot use.
     #[cfg(not(loom))]
     fn pool_for_process(process_id: u32) -> Option<&'static Self> {
-        // Copy the `'static` reference out before releasing the guard: the
-        // pool it names is leaked for process lifetime, so the reference
-        // cannot be invalidated once the lock is free.
-        let current = *POOL.read();
-        current.filter(|dispatcher| dispatcher.process_id == process_id)
+        // Copy the `'static` reference out of the guard: the pool it names is
+        // leaked for process lifetime, so the reference stays valid after the
+        // guard is dropped.
+        let current = POOL.load();
+        let dispatcher = *current.as_deref()?;
+        (dispatcher.process_id == process_id).then_some(dispatcher)
     }
 
     /// Return the process-wide pool, starting it if it is not running.

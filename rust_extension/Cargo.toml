@@ -90,6 +90,12 @@ unescaped_backticks = "deny"
 delegate = "0.13.4"
 pyo3 = { version = "0.30.1", default-features = false, features = ["macros", "auto-initialize", "multiple-pymethods"] }
 crossbeam-channel = "0.5.15"
+# The dispatch pool and each logger's shard are published lock-free as
+# `ArcSwap` values. A read/write lock was the starting design, but a child
+# inherits a lock held by a vanished thread across `fork` and would deadlock on
+# its first lookup. `ArcSwap` swaps and loads with atomics only, so no lock
+# state survives a fork.
+arc-swap = "1.9.5"
 log = "0.4"
 tracing = { version = "0.1", optional = true }
 tracing-subscriber = { version = "0.3", optional = true }

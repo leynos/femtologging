@@ -443,13 +443,15 @@ baseline: `unwrap_used`, `expect_used`, `indexing_slicing`, `string_slice`,
 `str_to_string`, the endian-byte lints, and `unsafe_code = "forbid"`.
 `missing_const_for_fn` is deliberately not enabled; ADR-0011 records why the
 builder macro cannot satisfy it. `clippy.toml` sets
-`allow-expect-in-tests = true`, which covers `#[test]` bodies but not helper
-functions or integration-test crates. Those carry one reasoned `#[expect]` at
-the crate root (or, for the library's two test configurations, one
+`allow-expect-in-tests = true`, but Clippy applies that option only to
+`#[cfg(test)]` code: it does not extend to integration-test crates, not even to
+their `#[test]` bodies. Those crates therefore carry one reasoned `#[expect]`
+at the crate root (or, for the library's two test configurations, one
 `cfg_attr(test, ...)` on `src/lib.rs`) instead of a suppression per call site.
-A new suppression must name the lint and a reason; the shared baseline's
-`allow_attributes` rule is not adopted, so prefer `#[expect]` because it
-reports itself once the finding is fixed.
+Crate scope is used only for test-only crates, where every item is test code;
+production code keeps item-scoped expectations. A new suppression must name the
+lint and a reason. The shared baseline's `allow_attributes` rule is not
+adopted; prefer `#[expect]` because it reports itself once the finding is fixed.
 
 When updating either dependency, change the pin in the source manifest,
 regenerate `uv.lock` as described in

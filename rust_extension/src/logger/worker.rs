@@ -36,6 +36,8 @@ use super::dispatcher::LOOM_RECORDS_PER_LOGGER;
 use super::flush_clock::FlushDeadline;
 #[cfg(not(loom))]
 use super::pid_reservation::PidReservation;
+#[cfg(not(loom))]
+use arc_swap::ArcSwap;
 
 #[cfg(all(test, not(loom)))]
 #[path = "worker_test_constructors.rs"]
@@ -71,7 +73,7 @@ pub(super) struct DispatchState {
     /// rebind replaces the reference rather than reclaiming the old shard: a
     /// shard inherited from the parent may still be in use by another
     /// inherited logger.
-    shard: RwLock<&'static Shard>,
+    shard: ArcSwap<&'static Shard>,
     /// This logger's admission budget on `shard`.
     budget: std::sync::Arc<LoggerBudget>,
 }
@@ -83,19 +85,18 @@ impl DispatchState {
         Self {
             process_id: std::sync::atomic::AtomicU32::new(std::process::id()),
             starting_process: std::sync::atomic::AtomicU32::new(0),
-            shard: RwLock::new(shard),
+            shard: ArcSwap::from_pointee(shard),
             budget: shard.budget(),
         }
     }
 
     /// Return the shard and budget after the process ID has been checked.
     ///
-    /// The read lock is held only long enough to copy the `'static`
-    /// reference, which borrows a pool leaked for the process lifetime. The
-    /// publication path swaps that reference under the write lock, so this is
-    /// the whole synchronisation cost of the per-record dispatch path.
+    /// The load is lock-free: `ArcSwap` uses atomics only, so a child cannot
+    /// inherit a held lock and block its first dispatch. The copied `'static`
+    /// reference borrows a pool leaked for the process lifetime.
     fn handles(&self) -> (&Shard, &std::sync::Arc<LoggerBudget>) {
-        let shard = *self.shard.read();
+        let shard = **self.shard.load();
         (shard, &self.budget)
     }
 }
@@ -252,7 +253,7 @@ impl FemtoLogger {
     ) -> (&Shard, &std::sync::Arc<LoggerBudget>) {
         let shard = dispatcher.assign_shard();
         self.dispatch.budget.reset_after_fork();
-        *self.dispatch.shard.write() = shard;
+        self.dispatch.shard.store(std::sync::Arc::new(shard));
         self.dispatch
             .process_id
             .store(process_id, std::sync::atomic::Ordering::Release);
