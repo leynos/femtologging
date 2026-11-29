@@ -1471,6 +1471,20 @@ carries `budget_exhausted`. `CaptureBudget` charges exception nodes and
 traceback visits separately, so a very long traceback cannot consume the
 payload's node allowance.
 
+### Bounded traceback text
+
+`rust_extension/src/formatter/exception/` renders a payload through one
+`BoundedWriter`. The sink accepts content up to a per-payload ceiling of
+`MAX_EXCEPTION_FORMAT_BYTES` (1,048,576 UTF-8 bytes); on overflow it shortens
+the retained text to leave room for the `... exception output truncated ...`
+marker, cutting at a UTF-8 boundary. `MAX_EXCEPTION_FORMAT_DEPTH` (128 edges)
+bounds the `cause`, `context`, and `exceptions` edges followed; an over-depth
+subtree becomes `... exception nesting truncated ...`. A stack of
+`MemberWriter` adapters applies each exception-group member's line prefix as
+bytes flow past, so no descendant rendering is materialized as an intermediate
+string. The [users guide](users-guide.md#bounded-traceback-text) documents the
+observable contract.
+
 ### Capture and filter order
 
 `FemtoFilter::inspects_traceback()` states whether a filter reads exception or
