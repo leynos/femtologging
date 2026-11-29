@@ -946,9 +946,12 @@ level is active.
 Once a `FemtoLogRecord` reaches a consumer thread, efficient processing remains
 important:
 
-- **Deferred Formatting:** The default strategy is that actual string formatting
-  of the log message and its arguments occurs in the consumer thread. This
-  offloads significant work from the application threads.
+- **Deferred record layout:** Handler workers combine the owned message text
+  with record fields and perform output formatting. Message interpolation is
+  distinct: the proposed Python argument API in §6.6 materializes messages on
+  the caller after the level check, before workers receive the final text. Rust
+  macros and bridges retain their existing caller-side message rendering; the
+  synchronous default return rendering also remains on the caller.
 
 - **Optimized** `FemtoFormatter`**:** The default string formatter (and any
   custom implementations) should use efficient string building techniques.
@@ -2010,6 +2013,25 @@ sequenceDiagram
 ```
 
 **Figure: Wrapped standard-library handler level and filter dispatch.**
+
+### 6.6. Message arguments and layout styles (proposed)
+
+[ADR 0012](adrs/adr-0012-message-interpolation-and-layout-styles.md) and the
+[message interpolation design](message-interpolation-and-layout-design.md)
+specify Python percent arguments, explicit brace message syntax, and separate
+compiled brace record layouts. They are a proposal, not current functionality.
+
+Interpolation runs on the caller after level admission and before filters;
+workers receive owned final text. This Python-specific contract qualifies the
+macro-oriented lazy-evaluation discussion in §5.1: Python evaluates argument
+expressions before the call, and later filter or queue rejection cannot undo
+interpolation. Native Rust formatting semantics remain unchanged.
+
+The dedicated design defines GIL attachment, lifetime and mutation semantics,
+retained-data bounds, failure containment, filter/adapter views, configuration
+migration, and measurable implementation acceptance criteria. Follow
+[roadmap step 3.5](roadmap.md#35-message-arguments-and-independent-layout-styles)
+for delivery sequencing.
 
 ## 7. Configuration and Runtime Control
 

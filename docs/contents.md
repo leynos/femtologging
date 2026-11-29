@@ -39,7 +39,17 @@ libraries. Use the links below to explore each topic.
   - Sorts every 0.2.0 change by what it asks of an existing application, with
     the exact errors and their fixes.
 
+## Message formatting design
+
+- [message-interpolation-and-layout-design.md][message-design]
+  - Specifies proposed message arguments, ownership, failure containment,
+    independent record layouts, and implementation acceptance criteria.
+
 ## Architecture decision records
+
+- [adrs/adr-0012-message-interpolation-and-layout-styles.md][adr0012]
+  - Proposes caller-side interpolation after level admission and independent
+    brace record layouts, with explicit compatibility boundaries.
 
 - [adrs/adr-0001-python-exception-logging.md](./adrs/adr-0001-python-exception-logging.md)
   - Proposes support for `exc_info` and `stack_info` in the Python logging API.
@@ -121,3 +131,6 @@ libraries. Use the links below to explore each topic.
     safety.
 - [rust-testing-with-rstest-fixtures.md](./rust-testing-with-rstest-fixtures.md)
   - Explains how to use the `rstest` crate for fixture-based tests.
+
+[message-design]: ./message-interpolation-and-layout-design.md
+[adr0012]: ./adrs/adr-0012-message-interpolation-and-layout-styles.md

@@ -266,6 +266,102 @@ where applicable.
   technical debt (see
   [ExecPlan 3.4.2 — Risks](./execplans/3-4-2-improve-structured-logging-in-macros.md#risks)).
 
+### 3.5. Message arguments and independent layout styles
+
+Deliver familiar Python message arguments while retaining owned worker records.
+Measure the caller-side cost before considering deferred conversion. The
+[message formatting design](./message-interpolation-and-layout-design.md) and
+[ADR 0012](./adrs/adr-0012-message-interpolation-and-layout-styles.md) define
+the proposed contract; these tasks do not describe released functionality.
+
+- [ ] 3.5.1. Implement the bounded Python message interpolation boundary with
+  percent positional/mapping arguments, non-string messages, and explicit brace
+  messages. Extend logger methods, aliases, the exception wrapper, module-level
+  functions, and stubs together. Success: differential percent tests and all
+  entry-point tests pass; disabled calls invoke no conversion. Require the
+  pre-approved `bytebudget` dependency for checked template/output byte
+  accounting and admission, with no duplicate ad hoc byte counters. Success
+  also requires exact-limit, overflow, multibyte-prefix, suffix-budget, and
+  failed-reservation invariants. Exercise them with generated Unicode and
+  length cases in Hypothesis and generated accounting sequences in Rust
+  proptest alongside fixed boundary cases. Fixed failure/truncation counters
+  and retained-text bounds match the
+  [call contract](./message-interpolation-and-layout-design.md#python-call-contract)
+  and
+  [failure model](./message-interpolation-and-layout-design.md#bounds-and-failure-model).
+- [ ] 3.5.2. Verify interpolation through filters, handler snapshots,
+  propagation, stdlib adapters, and bounded exception capture. Requires 3.5.1.
+  Success: each observer sees final text once, adapter `args` stays empty,
+  mutation after return cannot change output, and fixed and Hypothesis state
+  machine weak-reference tests prove queues retain no message arguments on
+  acceptance, saturation, disconnection, or shutdown. See the
+  [data flow](./message-interpolation-and-layout-design.md#caller-to-worker-data-flow).
+- [ ] 3.5.3. Add the compiled brace layout parser and renderer with a Rust style
+  enum and Python `FormatterBuilder.with_style()`. Requires 3.5.6. Preserve the
+  percent renderer. Success: pure Rust tests cover the supported named-field
+  grammar, escaped braces, missing fields, rejected syntax, and one-time
+  compilation. Rust proptest checks generated layouts, escaped braces, shared
+  field resolution, and typed errors without panics. Unsupported styles fail
+  construction, and rendered-output pytest-bdd scenarios exercise brace layouts
+  through direct and registered builders. See
+  [layout styles](./message-interpolation-and-layout-design.md#independent-record-layout-styles).
+- [ ] 3.5.4. Wire formatter style through `dictConfig()`, `basicConfig()`, and
+  `BasicConfig` fields. Requires 3.5.3, 3.5.6. Success: percent layouts with
+  omitted or explicit `style="%"` and brace layouts render through both paths;
+  `format` and `datefmt` work for percent `basicConfig` too. Rendered-output
+  pytest-bdd scenarios cover percent and brace `dictConfig()` wiring. Defaults
+  stay unchanged, invalid configurations preserve live handlers,
+  explicit-handler conflicts are tested, and the baseline
+  `basicConfig(format=...)` rejection test becomes a support test when this
+  implementation lands. See [configuration semantics][layout-python].
+- [ ] 3.5.5. Enable capability-probed argument benchmark cases and publish
+  migration examples after implementation. Requires 3.5.2, 3.5.4, 3.5.7, 3.5.8,
+  3.5.9, 6.2.5. Success: old releases remain explicit unsupported rows; percent
+  and brace cases report caller and drained costs separately; literal
+  regression gates, saturation/lifetime checks, and the full behavioural matrix
+  pass. Update the README, users' guide, and release notes only for shipped
+  capabilities. See
+  [validation and performance acceptance](./message-interpolation-and-layout-design.md#validation-and-performance-acceptance).
+- [ ] 3.5.6. Establish current percent-layout end-to-end pytest and pytest-bdd
+  coverage independently of new message or brace features. Success: real output
+  assertions after drain cover `datefmt`/`asctime` and invalid-date fallback,
+  `d`/`f` conversions, unknown fields, stack-then-exception suffixes, `%%`,
+  malformed syntax, and literal width/precision via `dictConfig()`. Exercise
+  `FormatterBuilder` with stream, file, rotating, and timed-rotating handlers.
+  Cover percent parser recovery with generated malformed directives and valid
+  suffixes in Rust proptest. Assert reserved-name rejection at normal Python
+  admission and rendering from directly constructed Rust metadata, with
+  built-in fields taking precedence. Replace the brace-looking
+  registration-only BDD scenario with percent rendering through
+  `FormatterBuilder`, `ConfigBuilder`, and `dictConfig()`. Pin current
+  `basicConfig(format=...)` rejection as `TypeError`; no new-feature
+  prerequisite or runtime change belongs to this task. See
+  [existing-layout baseline][layout-baseline].
+- [ ] 3.5.7. Wire INI formatter definitions and handler references through
+  `fileConfig()` to `dictConfig()` and `ConfigBuilder.with_formatter`. Requires
+  3.5.3, 3.5.4, 3.5.6. Remove the guards that disable the existing parser.
+  Success: percent and brace INI configurations emit the same text as their
+  dict equivalents; percent/date tokens survive parsing; missing definitions,
+  unsupported options/styles, and invalid brace syntax raise `ValueError`
+  without replacing live configuration. See
+  [configuration reachability][layout-config].
+- [ ] 3.5.8. Expose compiled percent and brace layouts to Rust-only consumers.
+  Requires 3.5.3, 3.5.6. Make formatter building and the compiled formatter map
+  independent of the Python feature, with public result/error types; preserve
+  feature gating for Python runtime application. Success: external-consumer
+  tests with Python disabled build both styles directly and by registered ID,
+  render records, attach layouts to native text handlers, and verify typed
+  invalid-layout errors. Test retained declaration getters and equivalent
+  output through the Python build path. See [Rust boundary][layout-rust].
+- [ ] 3.5.9. Reject record-layout options on configured socket handlers.
+  Requires 3.5.6, 3.5.7. Success: supported socket classes work via dict/INI
+  with no layout. A `formatter` option raises `ValueError` naming the handler
+  and option before construction or live replacement. HTTP class names raise
+  the unsupported-class `ValueError` via both paths with and without a
+  formatter option. Wire-payload tests confirm MessagePack for socket handlers
+  and existing serialization for directly constructed HTTP handlers. See
+  [network handlers][layout-network].
+
 ## 4. Verification, performance, and release readiness
 
 ### 4.1. Testing and benchmarking
@@ -421,9 +517,12 @@ cost and end-to-end completion across the core comparators. Requires 6.1.
   `enabled_literal_null`, `enabled_args_null`, file with one, eight, and
   thirty-two threads in synchronous and queue modes, `burst_then_flush`,
   `slow_consumer_saturation`, and the `basicConfig`, `dictConfig`, and builder
-  configuration cases. Success: v0 produces caller-latency and
-  drained-throughput tables for every v0 comparator, with zero drops outside
-  the saturation case. Requires 6.2.1, 6.2.2, 6.2.3, 6.2.4. See
+  configuration cases. Argument cases must report an explicit unsupported
+  capability skip for current femtologging, whose methods reject message
+  arguments with `TypeError`; preformatted-string baselines remain separate.
+  Success: v0 produces caller-latency and drained-throughput tables for every
+  v0 comparator, with zero drops outside the saturation case. Requires 6.2.1,
+  6.2.2, 6.2.3, 6.2.4. See
   [benchmarking design §9](./benchmarking-and-optimization-design.md#9-concrete-benchmark-groups).
 
 ### 6.3. Public comparison suite: full workload matrix
@@ -545,3 +644,13 @@ measure-hypothesize-change-rerun loop. Requires 6.4 and 6.6.
   [benchmarking design §2.1](./benchmarking-and-optimization-design.md#21-goals)
   and
   [ADR 0004](./adrs/adr-0004-batching-optimizations-in-consumer-threads.md).
+
+[layout-baseline]: ./message-interpolation-and-layout-design.md#existing-layout-baseline-before-new-features
+
+[layout-config]: ./message-interpolation-and-layout-design.md#configuration-reachability
+
+[layout-rust]: ./message-interpolation-and-layout-design.md#rust-boundary-and-migration
+
+[layout-network]: ./message-interpolation-and-layout-design.md#network-handlers
+
+[layout-python]: ./message-interpolation-and-layout-design.md#text-handlers-and-python-configuration
