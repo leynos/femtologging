@@ -4,21 +4,8 @@
 //! independent string-building reference. These literals are the contract the
 //! bounded writer must preserve while it removes the intermediate copies.
 
-use super::super::{format_exception_payload, format_stack_payload};
-use super::reference::{reference_exception, reference_stack};
+use super::{assert_exception_layout, assert_stack_layout};
 use crate::exception_schema::{ExceptionPayload, StackFrame, StackTracePayload};
-
-/// Assert that production and reference output both match `expected`.
-fn assert_exception_layout(payload: &ExceptionPayload, expected: &str) {
-    assert_eq!(format_exception_payload(payload), expected);
-    assert_eq!(reference_exception(payload), expected);
-}
-
-/// Assert that production and reference stack output both match `expected`.
-fn assert_stack_layout(payload: &StackTracePayload, expected: &str) {
-    assert_eq!(format_stack_payload(payload), expected);
-    assert_eq!(reference_stack(payload), expected);
-}
 
 #[test]
 fn nested_groups_render_one_prefix_per_level() {

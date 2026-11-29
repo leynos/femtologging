@@ -156,3 +156,35 @@ fn default_formatter_budgets_stack_and_exception_separately() {
     );
     assert_eq!(output.matches(OUTPUT_TRUNCATED_MARKER).count(), 2);
 }
+
+#[test]
+fn public_wide_multiline_nested_group_is_bounded() {
+    let mut group = ExceptionPayload::new("ExceptionGroup", "wide multiline group");
+    for index in 0..20 {
+        let mut member = ExceptionPayload::new(
+            format!("Member{index}"),
+            format!("first line\nsecond line\n{}", "x".repeat(80_000)),
+        );
+        let mut nested = ExceptionPayload::new(
+            format!("Nested{index}"),
+            format!("nested first\n{}", "y".repeat(80_000)),
+        );
+        nested.exceptions = vec![ExceptionPayload::new(
+            "Leaf",
+            format!("leaf first\n{}", "z".repeat(80_000)),
+        )];
+        member.exceptions = vec![nested];
+        group.exceptions.push(member);
+    }
+
+    let output = group.format_exception();
+
+    assert!(output.len() <= MAX_EXCEPTION_FORMAT_BYTES);
+    assert!(output.ends_with(OUTPUT_TRUNCATED_MARKER));
+    assert!(output.starts_with("Traceback (most recent call last):\n"));
+    assert!(output.contains("Member0: first line\n"));
+
+    let record = FemtoLogRecord::new("core", FemtoLevel::Error, "wide").with_exception(group);
+    let rendered = DefaultFormatter.format(&record);
+    assert_eq!(rendered, format!("core [ERROR] wide\n{output}"));
+}

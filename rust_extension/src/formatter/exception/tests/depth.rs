@@ -14,12 +14,24 @@ use super::super::{
 use super::limits_with;
 use crate::exception_schema::ExceptionPayload;
 
-/// Build a cause chain with `edges` links and uniquely named nodes.
-fn cause_chain(edges: usize) -> ExceptionPayload {
+/// Which link a chain builder follows.
+#[derive(Clone, Copy, Debug)]
+enum ChainKind {
+    /// An explicit `raise ... from ...` cause.
+    Cause,
+    /// An implicit `__context__` link.
+    Context,
+}
+
+/// Build a chain with `edges` links of `kind` and uniquely named nodes.
+fn chain(edges: usize, kind: ChainKind) -> ExceptionPayload {
     let mut current = ExceptionPayload::new("Level0", "leaf");
     for level in 1..=edges {
         let mut wrapper = ExceptionPayload::new(format!("Level{level}"), format!("group {level}"));
-        wrapper.cause = Some(Box::new(current));
+        match kind {
+            ChainKind::Cause => wrapper.cause = Some(Box::new(current)),
+            ChainKind::Context => wrapper.context = Some(Box::new(current)),
+        }
         current = wrapper;
     }
     current
@@ -44,42 +56,65 @@ fn render_at_depth(payload: &ExceptionPayload, max_depth: usize) -> String {
     format_exception_with_limits(payload, limits_with(MAX_EXCEPTION_FORMAT_BYTES, max_depth))
 }
 
+/// The retained names and scenario description used by a depth assertion.
+struct NameExpectation<'a> {
+    /// The scenario description used in assertion messages.
+    description: &'a str,
+    /// The substrings that must be present.
+    names: &'a [&'a str],
+}
+
 /// Assert that every retained name is present and no nesting marker was written.
-fn assert_all_names_present(output: &str, names: &[&str], description: &str) {
-    for name in names {
+fn assert_all_names_present(output: &str, expectation: &NameExpectation<'_>) {
+    for name in expectation.names {
         assert!(
             output.contains(name),
-            "{description}: missing {name}: {output}"
+            "{}: missing {name}: {output}",
+            expectation.description
         );
     }
     assert!(
         !output.contains(DEPTH_TRUNCATED_MARKER),
-        "{description}: unexpected nesting marker: {output}"
+        "{}: unexpected nesting marker: {output}",
+        expectation.description
     );
 }
 
 #[rstest]
-#[case(2, "at the limit")]
-#[case(3, "below the limit")]
-fn cause_chain_within_the_limit_renders_every_link(
+#[case(ChainKind::Cause, 2, "cause at the limit")]
+#[case(ChainKind::Cause, 3, "cause below the limit")]
+#[case(ChainKind::Context, 2, "context at the limit")]
+#[case(ChainKind::Context, 3, "context below the limit")]
+fn chain_within_the_limit_renders_every_link(
+    #[case] kind: ChainKind,
     #[case] max_depth: usize,
     #[case] description: &str,
 ) {
-    let output = render_at_depth(&cause_chain(2), max_depth);
+    let output = render_at_depth(&chain(2, kind), max_depth);
 
     assert_all_names_present(
         &output,
-        &["Level0: leaf", "Level1: group 1", "Level2: group 2"],
-        description,
+        &NameExpectation {
+            description,
+            names: &["Level0: leaf", "Level1: group 1", "Level2: group 2"],
+        },
     );
 }
 
-#[test]
-fn cause_chain_beyond_the_limit_replaces_the_whole_excess_subtree() {
-    let output = render_at_depth(&cause_chain(4), 2);
+#[rstest]
+#[case(ChainKind::Cause, "cause")]
+#[case(ChainKind::Context, "context")]
+fn chain_beyond_the_limit_replaces_the_whole_excess_subtree(
+    #[case] kind: ChainKind,
+    #[case] description: &str,
+) {
+    let output = render_at_depth(&chain(4, kind), 2);
 
     for retained in ["Level4: group 4", "Level3: group 3", "Level2: group 2"] {
-        assert!(output.contains(retained), "missing {retained}: {output}");
+        assert!(
+            output.contains(retained),
+            "{description}: missing {retained}: {output}"
+        );
     }
     assert!(!output.contains("Level1: group 1"));
     assert!(!output.contains("Level0: leaf"));
@@ -93,7 +128,7 @@ fn cause_chain_beyond_the_limit_replaces_the_whole_excess_subtree() {
         .expect("the last permitted node should be present");
     assert!(
         marker < retained,
-        "the marker stands where the excess cause belonged, before the retained body: {output}"
+        "{description}: the marker stands where the excess link belonged, before the retained body: {output}"
     );
 }
 
@@ -108,14 +143,16 @@ fn nested_groups_within_the_limit_render_every_member(
 
     assert_all_names_present(
         &output,
-        &[
-            "Level0: leaf",
-            "Level1: group 1",
-            "Level2: group 2",
-            "Sibling1: sibling 1",
-            "Sibling2: sibling 2",
-        ],
-        description,
+        &NameExpectation {
+            description,
+            names: &[
+                "Level0: leaf",
+                "Level1: group 1",
+                "Level2: group 2",
+                "Sibling1: sibling 1",
+                "Sibling2: sibling 2",
+            ],
+        },
     );
 }
 
@@ -139,7 +176,7 @@ fn nested_groups_beyond_the_limit_mark_each_excess_member() {
 
 #[test]
 fn the_default_nesting_budget_allows_128_edges() {
-    let payload = cause_chain(MAX_EXCEPTION_FORMAT_DEPTH);
+    let payload = chain(MAX_EXCEPTION_FORMAT_DEPTH, ChainKind::Cause);
 
     let output = render_at_depth(&payload, MAX_EXCEPTION_FORMAT_DEPTH);
 
@@ -152,7 +189,7 @@ fn the_default_nesting_budget_allows_128_edges() {
 
 #[test]
 fn one_edge_beyond_the_default_budget_is_marked() {
-    let payload = cause_chain(MAX_EXCEPTION_FORMAT_DEPTH + 1);
+    let payload = chain(MAX_EXCEPTION_FORMAT_DEPTH + 1, ChainKind::Cause);
 
     let output = render_at_depth(&payload, MAX_EXCEPTION_FORMAT_DEPTH);
 

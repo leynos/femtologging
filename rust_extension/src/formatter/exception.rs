@@ -90,7 +90,7 @@ impl Default for ExceptionFormatLimits {
 ///
 /// # Output bounds
 ///
-/// Every implementation renders through one bounded writer:
+/// The crate's implementations render through one bounded writer:
 ///
 /// - At most [`MAX_EXCEPTION_FORMAT_BYTES`] UTF-8 bytes per payload, including
 ///   the marker `... exception output truncated ...` when the ceiling is
@@ -108,6 +108,13 @@ impl Default for ExceptionFormatLimits {
 /// percent-format expansion are outside both. A group member's indentation is
 /// applied in the same pass, so nesting does not create an extra copy of the
 /// member's text beyond the indentation the output itself contains.
+///
+/// # Scope exclusions
+///
+/// These budgets bound the text rendered by this crate. They do not bound the
+/// structured fields of a payload, text produced by a callable Python
+/// formatter, or an HTTP handler's serialization of a record. A downstream
+/// implementation of this public trait is also outside the crate's control.
 ///
 /// # Payloads built in Rust
 ///

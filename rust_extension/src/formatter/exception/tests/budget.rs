@@ -6,7 +6,8 @@
 //! appended without exceeding the ceiling.
 
 use super::super::writer::{
-    BoundedWriter, ExceptionWrite, OUTPUT_TRUNCATED_MARKER, Stopped, TRUNCATION_RESERVE,
+    BoundedWriter, CONTENT_CHUNK_BYTES, ExceptionWrite, MEMBER_PREFIX, MemberWriter,
+    OUTPUT_TRUNCATED_MARKER, Stopped, TRUNCATION_RESERVE,
 };
 use super::super::{
     ExceptionFormat, MAX_EXCEPTION_FORMAT_BYTES, MAX_EXCEPTION_FORMAT_DEPTH,
@@ -131,6 +132,33 @@ fn repeated_writes_stop_at_the_budget() {
 
     let output = writer.into_string();
     assert_truncated_output(&output, &"^".repeat(10), max_bytes);
+}
+
+#[test]
+fn nested_members_stop_scanning_when_the_sink_stops() {
+    let max_bytes = TRUNCATION_RESERVE + 8;
+    let mut sink = BoundedWriter::new(limits_with_bytes(max_bytes));
+    let mut outer = MemberWriter::new(&mut sink);
+    let input = "x".repeat(1_000_000);
+
+    let (result, inner_scanned) = {
+        let mut inner = MemberWriter::new(&mut outer);
+        let result = inner.write_text(&input);
+        (result, inner.scanned_bytes())
+    };
+
+    assert_eq!(result, Err(Stopped));
+    assert!(
+        inner_scanned <= CONTENT_CHUNK_BYTES,
+        "inner adapter scanned {inner_scanned} bytes"
+    );
+    // The outer adapter also scans the fixed member prefix written before
+    // the content chunk.
+    assert!(
+        outer.scanned_bytes() <= CONTENT_CHUNK_BYTES + MEMBER_PREFIX.len(),
+        "outer adapter scanned {} bytes",
+        outer.scanned_bytes()
+    );
 }
 
 #[test]
