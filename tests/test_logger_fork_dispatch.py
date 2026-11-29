@@ -142,53 +142,119 @@ def test_a_child_process_rebinds_inherited_and_new_loggers() -> None:
     assert b"flush:True:True\n" in output, "the child's workers must answer flush"
 
 
+class _ActiveDispatcher:
+    """Parent threads that keep the process dispatch path busy."""
+
+    def __init__(self, logger: _Loggable) -> None:
+        """Create one logging thread per readiness signal."""
+        self._logger = logger
+        self._stop = threading.Event()
+        self._entered = [threading.Event(), threading.Event()]
+        self._threads = [
+            threading.Thread(target=self._log_until_stopped, args=(ready,), daemon=True)
+            for ready in self._entered
+        ]
+
+    def start(self) -> None:
+        """Start both threads and require each to enter its dispatch loop."""
+        for thread in self._threads:
+            thread.start()
+        for ready in self._entered:
+            assert ready.wait(timeout=5), (
+                "a logging thread must enter its dispatch loop before the fork"
+            )
+
+    def stop(self) -> None:
+        """Ask both threads to finish and wait for them."""
+        self._stop.set()
+        for thread in self._threads:
+            thread.join(timeout=5)
+
+    def _log_until_stopped(self, ready: threading.Event) -> None:
+        """Keep dispatching until stopped, signalling after the first record."""
+        first_iteration = True
+        while not self._stop.is_set():
+            self._logger.info("active")
+            self._logger.flush_handlers()
+            if first_iteration:
+                ready.set()
+                first_iteration = False
+
+
+def _run_active_child(logger: _Loggable, attempt: int, write_fd: int) -> None:
+    """Rebind the inherited logger and deliver one record from the child."""
+    signal.alarm(10)
+    logger.info(f"inherited {attempt}")
+    child_logger = get_logger("fork.active.child")
+    child_logger.add_handler(_PipeHandler(write_fd))
+    child_logger.info(f"child {attempt} delivered")
+    flushed = child_logger.flush_handlers()
+    os._exit(0 if flushed else 1)
+
+
+def _fork_until_children_progress(logger: _Loggable, write_fd: int) -> None:
+    """Fork repeatedly while the parent dispatches, requiring child progress."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        for attempt in range(10):
+            child_pid = os.fork()
+            if child_pid == 0:
+                try:
+                    _run_active_child(logger, attempt, write_fd)
+                except BaseException:  # ruff: ignore[blind-except] - the child must exit, not unwind
+                    os._exit(1)
+            _, status = os.waitpid(child_pid, 0)
+            exit_code = os.waitstatus_to_exitcode(status)
+            assert exit_code == 0, (
+                f"child {attempt} did not log and flush after the fork: "
+                f"exit {exit_code}"
+            )
+
+
+def _read_until_writers_close(read_fd: int) -> bytes:
+    """Read the pipe until every child's descriptor has closed."""
+    output = bytearray()
+    while chunk := os.read(read_fd, 4096):
+        output.extend(chunk)
+    return bytes(output)
+
+
+def _assert_every_child_delivered(delivered: bytes) -> None:
+    """Require one delivered record from each forked child."""
+    output = delivered.decode(errors="replace")
+    for attempt in range(10):
+        assert f"fork.active.child:child {attempt} delivered" in output, (
+            f"child {attempt} must deliver its record to its own handler"
+        )
+
+
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="fork is only available on POSIX")
 def test_a_child_progresses_while_the_parent_is_dispatching() -> None:
     """A fork during active dispatch must not strand the child's lookup path.
 
     The pool and each logger's shard are published with a lock-free `ArcSwap`.
     A read/write lock could be inherited in a locked state when another thread
-    held it at ``fork``; this test keeps the parent's dispatch path busy across
-    repeated forks and requires every child to log and flush within its alarm
-    window. A child that blocks in the inherited publication state fails the
-    test by timing out rather than by asserting.
+    held it at ``fork``; this test waits for two parent logging threads to
+    enter their dispatch loops, forks ten times while they keep dispatching,
+    and requires every child to rebind, deliver its own record, and flush
+    inside an alarm window. CPython's GIL serialises a Python caller against
+    ``fork``, so the child-side progress and delivery checks are the
+    observable part; Rust callers are covered by the publication design.
     """
     logger = get_logger("fork.active")
-    handler = _DiscardHandler()
-    logger.add_handler(handler)
-    stop = threading.Event()
-
-    def log_until_stopped() -> None:
-        """Keep the parent's dispatch path active until the test finishes."""
-        while not stop.is_set():
-            logger.info("active")
-            logger.flush_handlers()
-
-    threads = [
-        threading.Thread(target=log_until_stopped, daemon=True) for _ in range(2)
-    ]
-    for thread in threads:
-        thread.start()
+    logger.add_handler(_DiscardHandler())
+    dispatcher = _ActiveDispatcher(logger)
+    dispatcher.start()
+    read_fd, write_fd = os.pipe()
+    delivered = b""
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", DeprecationWarning)
-            for attempt in range(10):
-                child_pid = os.fork()
-                if child_pid == 0:
-                    try:
-                        signal.alarm(10)
-                        logger.info(f"child {attempt}")
-                        flushed = logger.flush_handlers()
-                        os._exit(0 if flushed else 1)
-                    except BaseException:  # ruff: ignore[blind-except] - the child must exit, not unwind
-                        os._exit(1)
-                _, status = os.waitpid(child_pid, 0)
-                exit_code = os.waitstatus_to_exitcode(status)
-                assert exit_code == 0, (
-                    f"child {attempt} did not log and flush after the fork: "
-                    f"exit {exit_code}"
-                )
+        _fork_until_children_progress(logger, write_fd)
+        os.close(write_fd)
+        write_fd = -1
+        delivered = _read_until_writers_close(read_fd)
     finally:
-        stop.set()
-        for thread in threads:
-            thread.join(timeout=5)
+        dispatcher.stop()
+        if write_fd >= 0:
+            os.close(write_fd)
+        os.close(read_fd)
+    _assert_every_child_delivered(delivered)

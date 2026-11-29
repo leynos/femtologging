@@ -352,6 +352,11 @@ fn enqueue_failure_is_traced_on_the_caller_side() {
     let events = events
         .lock()
         .expect("the thread-local event list must not be poisoned");
+    assert_refused_flush_caller_event(&events);
+}
+
+/// Assert the single caller event a refused flush leaves and its field set.
+fn assert_refused_flush_caller_event(events: &[CapturedEvent]) {
     let flush_events = events
         .iter()
         .filter(|event| event.fields.get("operation").map(String::as_str) == Some("flush_handlers"))
@@ -362,11 +367,17 @@ fn enqueue_failure_is_traced_on_the_caller_side() {
         "the refused flush must leave exactly one caller event: {events:?}"
     );
     let caller_event = flush_events[0];
-    assert_eq!(caller_event.fields["event"], "caller_complete");
-    assert_eq!(caller_event.fields["outcome"], "unconfirmed");
     assert_eq!(
-        caller_event.fields["failure_stage"],
-        "marker_enqueue_timed_out"
+        caller_event.fields["event"], "caller_complete",
+        "the caller event must name the caller side"
+    );
+    assert_eq!(
+        caller_event.fields["outcome"], "unconfirmed",
+        "the caller event must report the unconfirmed outcome"
+    );
+    assert_eq!(
+        caller_event.fields["failure_stage"], "marker_enqueue_timed_out",
+        "the caller event must name the enqueue timeout"
     );
     assert_flush_event_fields(
         caller_event,

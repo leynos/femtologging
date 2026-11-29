@@ -84,11 +84,20 @@ impl FemtoLevel {
     /// diagnostic rather than panicking on a path that may run while a logger
     /// is being configured.
     pub fn parse_or_warn(s: &str) -> Self {
+        Self::parse_or_warn_with(s, &mut std::io::stderr())
+    }
+
+    /// Parse a string, reporting an invalid value to `writer`.
+    ///
+    /// The writer seam makes both the warning text and the failed-write
+    /// behaviour testable without installing a logger or replacing the
+    /// process's stderr.
+    fn parse_or_warn_with(s: &str, writer: &mut impl Write) -> Self {
         match s.parse() {
-            Ok(lvl) => lvl,
+            Ok(level) => level,
             Err(_) => {
                 let _ = writeln!(
-                    std::io::stderr(),
+                    writer,
                     "Warning: unrecognized log level '{s}', defaulting to INFO"
                 );
                 Self::Info
@@ -138,5 +147,65 @@ impl<'a, 'py> FromPyObject<'a, 'py> for FemtoLevel {
     fn extract(obj: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
         let s: &str = obj.extract()?;
         Self::parse_py(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Tests for level parsing and its warning writer seam.
+
+    use super::FemtoLevel;
+    use std::io::{self, Write};
+
+    /// A writer whose every write fails, standing in for a closed stderr.
+    struct FailingWriter;
+
+    impl Write for FailingWriter {
+        fn write(&mut self, _buffer: &[u8]) -> io::Result<usize> {
+            Err(io::Error::other("diagnostic stream is closed"))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::other("diagnostic stream is closed"))
+        }
+    }
+
+    /// An invalid level falls back to INFO and reports the warning.
+    #[test]
+    fn an_invalid_level_warns_and_falls_back() {
+        let mut warning = Vec::new();
+        let level = FemtoLevel::parse_or_warn_with("bogus", &mut warning);
+        assert_eq!(
+            level,
+            FemtoLevel::Info,
+            "an invalid level must fall back to INFO"
+        );
+        assert_eq!(
+            String::from_utf8(warning).expect("the warning should be UTF-8"),
+            "Warning: unrecognized log level 'bogus', defaulting to INFO\n",
+            "the warning must name the invalid level and the fallback"
+        );
+    }
+
+    /// A valid level parses without writing a warning.
+    #[test]
+    fn a_valid_level_writes_nothing() {
+        let mut warning = Vec::new();
+        assert_eq!(
+            FemtoLevel::parse_or_warn_with("warn", &mut warning),
+            FemtoLevel::Warn,
+            "a valid level must parse"
+        );
+        assert!(warning.is_empty(), "a valid level must not warn");
+    }
+
+    /// A failed diagnostic write does not panic and still falls back.
+    #[test]
+    fn a_failed_warning_write_still_falls_back() {
+        assert_eq!(
+            FemtoLevel::parse_or_warn_with("bogus", &mut FailingWriter),
+            FemtoLevel::Info,
+            "a closed diagnostic stream must not change the fallback"
+        );
     }
 }

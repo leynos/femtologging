@@ -139,10 +139,10 @@ pub(crate) struct Dispatcher {
 /// child inherits a lock held by a vanished parent thread at `fork` time and
 /// would block forever in its first lookup or publication. `ArcSwap` keeps the
 /// same "leaked reference behind interior mutability" shape with a lock-free
-/// writer and wait-free reader strategy, so a fork inherits no lock: only
-/// atomic counters and stale debt slots, which can delay reclamation but never
-/// block. The reservation that serialises startup remains a separate lock-free
-/// `AtomicU32` for the same reason.
+/// writer and lock-free readers (wait-free in the common case), so a fork
+/// inherits no lock: only atomic counters and stale debt slots, which can
+/// delay reclamation but never block. The reservation that serialises startup
+/// remains a separate lock-free `AtomicU32` for the same reason.
 #[cfg(not(loom))]
 static POOL: ArcSwapOption<&'static Dispatcher> = ArcSwapOption::const_empty();
 
