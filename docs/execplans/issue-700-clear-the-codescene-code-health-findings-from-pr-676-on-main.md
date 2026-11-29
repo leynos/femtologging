@@ -69,9 +69,9 @@ run publish the `codescene-report` artefact and upload it.
 ## Tolerances (exception triggers)
 
 - Files: 24 non-ExecPlan files initially; revised to 40 after the review rounds
-  (D14). The delivered change touches 35.
+  (D14). The delivered change touches 33.
 - Code: 1200 net lines of code initially; revised to 1600 after the review
-  rounds (D14). The delivered change adds 1403 net lines across
+  rounds (D14). The delivered change adds 1289 net lines across
   `rust_extension/**` and `tests/**`.
 - Configuration: no configuration change is expected. If one exceeds 20 net
   lines, stop and escalate.
@@ -100,8 +100,9 @@ ExecPlan files are excluded from every size count.
   CLI. Severity: low. Likelihood: medium. Mitigation: compare against
   `origin/main`, record the CLI version, and reconcile on the PR.
 - Risk: the `Coverage (main)` 3.13/3.14 lanes fail for another reason after the
-  test fix. Severity: medium. Likelihood: medium. Mitigation: validate the
-  sdist tests under a 3.13 or 3.14 interpreter before pushing.
+  publication fix. Severity: medium. Likelihood: medium. Mitigation: main's
+  #706 covers the interpreter rewrite; verify the merged commit's coverage run
+  after this PR lands (EP-M10).
 - Risk: the compile pool is shared and busy, making gate runs slow.
   Severity: low. Likelihood: high. Mitigation: start each gate once and let it
   queue; do not retry or duplicate builds.
@@ -113,9 +114,9 @@ ExecPlan files are excluded from every size count.
   module and test.
 - [x] (2026-11-29) Renamed the branch, set the Lody session title, and posted
   the session link on issue #700.
-- [x] (2026-11-29) `EP-M1` interpreter-independent release-verification test
-  and regression test; committed as `cbb795b1`. Runtime validation in the 3.12
-  venv is pending the rebuild.
+- [x] (2026-11-29) `EP-M1` was first delivered as a PATH shim (`cbb795b1`),
+  then dropped during the final rebase: main's #706 landed the canonical
+  interpreter rewrite for #699. See `EP-M1` under `Plan of work`.
 - [x] (2026-11-29) `EP-M2` characterization tests for group, note,
   shortened-tuple and group-member behaviour.
 - [x] (2026-11-29) `EP-M3` refactor `Walker::retain_group`, moved to
@@ -138,9 +139,10 @@ ExecPlan files are excluded from every size count.
   (walker.rs 8.37 → 10.00, frames.rs 8.82 → 10.00).
 - [x] (2026-11-29) CodeRabbit review round one found three pre-existing edge
   cases; all three are fixed with regression tests (`38d092c8`).
-- [x] (2026-11-29) The Python lint pipeline caught the new test module at 484
-  lines; the sdist tests moved to `tests/test_release_sdist_verification.py`
-  (`16c7fa08`). `make lint-python` now passes.
+- [x] (2026-11-29) The Python lint pipeline caught the then-new test module at
+  484 lines, so the sdist tests briefly moved to
+  `tests/test_release_sdist_verification.py` (`16c7fa08`). The final rebase
+  dropped that module with the superseded shim.
 - [x] (2026-11-29) CodeRabbit review round two found that `notes_omitted` was
   documented and rendered as an exact count while the scan can only prove a
   minimum. The schema doc, both formatters, the users guide and the marker test
@@ -157,7 +159,10 @@ ExecPlan files are excluded from every size count.
 - [x] (2026-11-29) CodeRabbit review round six found that an audit hook raising
   the shallow-stack message was read as a missing stack. The classifier now
   requires the interpreter's own error, which carries no traceback.
-- [ ] `EP-M10` full gates, execplan closure and PR readiness.
+- [x] (2026-11-29) Final rebase onto main `c27b6695` (the #699 fix), dropping
+  the superseded shim and split commits; the branch now carries the code-health
+  work and this ExecPlan only.
+- [ ] `EP-M10` final gate run on the rebased head, PR readiness and merge.
 - [ ] Post-merge: verify `Coverage (main)` publishes and uploads the report.
 
 ## Surprises & discoveries
@@ -293,36 +298,31 @@ ExecPlan files are excluded from every size count.
   reason") and the user's instruction to clear every review concern before
   proceeding. The alternative — declaring the excess out of scope — would ship
   markers that misreport losses. The schema addition is explicitly permitted by
-  the revised Constraints above. Date/Author: 2026-11-29, agent.
+  the revised Constraints above. The final rebase reduced the delivered change
+  to 33 files and 1,289 net code lines, inside both budgets. Date/Author:
+  2026-11-29, agent.
 
 ## Outcomes & retrospective
 
-Delivered (2026-11-29, EP-M1–EP-M10). The five Bumpy Road methods and every
+Delivered (2026-11-29, EP-M2–EP-M10). The five Bumpy Road methods and every
 complex, large and argument-count finding in the capture modules are gone. The
-local delta reports fourteen files improved from scores between 8.36 and 9.68
-to 10.00, with no new issue. The group, container-body, caller and group-member
-helpers live in child modules, so every file stays well under the 400-line
-ceiling.
+group, container-body, caller and group-member helpers live in child modules,
+so every file stays well under the 400-line ceiling. The publication half of
+issue #700 is delivered on main by PR #706, which rewrites the sdist step's
+interpreter command; this branch therefore carries only the code-health work
+and the ExecPlan.
 
-The final gate run on `e8c5a7e1` (after the rebase onto `619b9e31`) passed all
-nine steps: `make build`, `make check-fmt`, the four Cargo lanes (1298 tests in
-the main binary, 1565-1623 across all binaries), `pytest --doctest-modules`
-(2447 passed, 15 skipped), `make lint-rust` (including Whitaker) and
-`make typecheck`. The sdist tests also pass under CPython 3.12 and 3.14 with
-`env -u PYTHONPATH`. The hosted `CodeScene Code Health Review` reported
-"Quality Gate Passed", six gates passed and fourteen files at 10.00 on the
-pre-rebase head; the code content is unchanged by the rebase.
-
-The remaining `make test` recipe steps were run and recorded explicitly:
-`cargo fetch --locked --manifest-path rust_extension/Cargo.toml` exited 0,
-`make makeutil` reported nothing to do because the pinned parser is present,
-`make loom-runner-test` passed 14 tests, and the pytest step ran exactly as the
-recipe specifies —
-`FEMTOLOGGING_EXPECT_TEST_UTIL=1
-UV_CONFIG_FILE=$PWD/.github/uv-test-util.toml uv run --locked pytest -v
---doctest-modules`
-under CPython 3.12 — with 2447 passed and 15 skipped. Together with the
-nine-gate run, every step of the `make test` target has passed.
+Before the final rebase, the nine-gate run on `e8c5a7e1` passed `make build`,
+`make check-fmt`, the four Cargo lanes (1298 tests in the main binary),
+`pytest --doctest-modules` (2447 passed, 15 skipped), `make lint-rust`
+(including Whitaker) and `make typecheck`; `cargo fetch --locked`,
+`make makeutil`, `make loom-runner-test` and the exact pytest recipe were also
+recorded, as were the sdist tests passing under CPython 3.12 and 3.14. The
+hosted CodeScene check reported "Quality Gate Passed", six gates passed and
+fourteen files at 10.00. The final rebase onto main `c27b6695` dropped the
+superseded sdist-shim commits and brought in main's release changes, so those
+results are retained as pre-rebase evidence only; the gate run on the final
+head is recorded in `Progress` when it completes.
 
 The review-driven fixes have red-to-green evidence. Reverting all seven fixes
 in the working tree and running the Python-gated lib suite made exactly the
@@ -335,17 +335,16 @@ seven new regression tests fail —
 `failed_exception_group_children_are_reported` and
 `a_python_raised_shallow_stack_message_is_not_a_missing_stack` — with 1291
 other tests still passing. Restoring the fixes returned the suite to 1298
-passed, 0 failed. The seam test's positive case is proved by the shim
-invocation assertion and by the sdist tests passing on 3.12 and 3.14, while its
-regression case proves the real step fails with a command-not-found diagnostic
-when no shim is present.
+passed, 0 failed.
 
 The main lessons are that CodeScene's module-level rules are assessed per
 changed module — a test-only change to a file with pre-existing duplication
 reports that duplication as introduced — and that review rounds keep finding
 marker-contract edge cases long after the deterministic gates are green. Each
 such fix was small, local and covered by a test whose assertion failed against
-the previous behaviour.
+the previous behaviour. A third lesson is to rebase before the review loop
+bites: a parallel fix for #699 landed on main while this PR was in review, and
+the final rebase replaced this branch's shim with the canonical helper.
 
 ## Context and orientation
 
@@ -360,15 +359,17 @@ Python dicts.
 The tests that pin this behaviour live beside the modules
 (`traceback_capture_*_tests.rs`, `message_tests.rs`,
 `values/container_tests.rs`). The release workflow's sdist steps are covered by
-`tests/test_release_sdist_verification.py`, and the wheel probe by
-`tests/test_release_verification_behaviour.py`.
+`tests/test_release_verification_behaviour.py`, and the wheel probe by the same
+module.
 
-`tests/test_release_sdist_verification.py::test_checked_in_sdist_verification`
+`tests/test_release_verification_behaviour.py::test_checked_in_sdist_verification`
 replays the workflow step "Check source distribution members and release
-features" from `.github/workflows/build-wheels.yml`, which invokes `python3.12`
-directly. The step runs correctly only where an executable named `python3.12`
-is on `PATH`, which is true on the 3.12 lane and false on the 3.13/3.14 lanes,
-so `Coverage (main)` fails before the 3.14 lane can upload `codescene-report`.
+features" from `.github/workflows/build-wheels.yml`. The checked-in step names
+`python3.12`, which only the release job installs; main now rewrites that
+command to the running interpreter through
+`tests/release_workflow_helpers.with_running_interpreter`, so the test runs on
+the 3.12, 3.13 and 3.14 lanes. `Coverage (main)` failed on 3.13 and 3.14 before
+that change, so the trunk report could not publish.
 `tests/build_tools_support.py` already provides `fake_executable`, and the
 rebuild test already creates a `python3.12` shim; only the verification test
 lacks one.
@@ -399,8 +400,9 @@ Derived requirements and gaps:
 - `REQ-new-code`: no new file scores below 9.00.
 - `REQ-advisory`: advisory findings are fixed or explicitly suppressed with a
   recorded reason.
-- `GAP-hardcoded-interpreter`: the sdist verification test requires
-  `python3.12` on `PATH`.
+- `GAP-hardcoded-interpreter`: the sdist verification test required
+  `python3.12` on `PATH`. Addressed on main by #706, which rewrites the step's
+  interpreter command to `sys.executable`; this branch carries no fix for it.
 - `GAP-complexity`: five Bumpy Road methods and several complex, large and
   argument-heavy helpers.
 - `GAP-duplication`: six modules with flagged duplicated structure.
@@ -408,7 +410,7 @@ Derived requirements and gaps:
 Trace links:
 
 ```plaintext
-REQ-publication -> GAP-hardcoded-interpreter -> EP-M1 -> tests/test_release_sdist_verification.py
+REQ-publication -> GAP-hardcoded-interpreter -> main #706 -> tests/test_release_verification_behaviour.py
 REQ-bumpy-road -> GAP-complexity -> EP-M3..EP-M8 -> cs delta origin/main
 REQ-new-code -> GAP-complexity -> EP-M3, EP-M4 -> cs check walker.rs, frames.rs
 REQ-advisory -> GAP-duplication -> EP-M9 -> cs delta origin/main
@@ -466,18 +468,11 @@ pre-refactor output.
   tests, and the separate red-to-green run of the seven review-driven
   regression tests; no mechanical "new tests fail on the pre-refactor code" run
   was performed, and that residual gap is recorded here rather than claimed.
-- Obligation: `INV-seam`. Method: a Windows-skipped regression test that runs
-  the real step with no `python3.12` on `PATH` and asserts a nonzero exit and a
-  command-not-found diagnostic. Rationale: it proves the shim is what makes the
-  step pass. Artefact: `tests/test_release_sdist_verification.py`. Evidence:
-  the positive verification test passes with the shim and asserts that the shim
-  recorded an invocation, while the same checked-in step run with a `PATH` that
-  has no `python3.12` exits non-zero with the command-not-found diagnostic; the
-  regression test pins that second observation. Revised obligation: the
-  regression test passes when the step fails, so it does not itself fail
-  pre-fix; the red-to-green evidence is the positive test's shim assertion plus
-  the sdist tests passing under CPython 3.12 and 3.14 with `env -u PYTHONPATH`,
-  which is the lane configuration that failed before this change.
+- Obligation: `INV-seam` (superseded). Main's #706 delivers the interpreter
+  independence in `tests/release_workflow_helpers.py`, and its own tests cover
+  the rewrite's edge cases. This branch no longer changes the release workflow
+  tests, so the obligation is discharged by the merged prerequisite rather than
+  by this candidate.
 - Obligation: CodeScene thresholds. Method: local `cs check` and
   `cs delta origin/main`, then hosted checks on the PR. Rationale: the gate is
   the hosted result; the local CLI is the same engine. Evidence: zero findings
@@ -511,17 +506,16 @@ Feature: Bounded exception capture stays observable after refactoring
 
 ## Plan of work
 
-### `EP-M1` interpreter-independent release-verification test
+### `EP-M1` interpreter-independent release-verification test (superseded)
 
-In `tests/test_release_sdist_verification.py`, create `tmp_path/bin/python3.12`
-with `fake_executable` from `tests/build_tools_support.py`, forwarding stdin
-and all arguments to the shell-quoted absolute `sys.executable` and recording
-each invocation. Override `PATH` only for the relevant `run_bash` call, with
-the shim directory first and `os.defpath` after it. Keep the existing
-parametrized cases and exact assertions, and assert that the shim ran. Add a
-Windows-skipped regression test that runs the real extracted step without
-`python3.12` on `PATH` and asserts a nonzero exit and a command-not-found
-diagnostic. Leave `test_checked_in_sdist_rebuild_requires_one_wheel` unchanged.
+This plan first carried a PATH shim for the sdist verification test. While the
+PR was in review, main merged #706 ("Run the sdist verification with the lane's
+interpreter"), which resolves #699 by rewriting the step's interpreter command
+to `sys.executable` in `tests/release_workflow_helpers.py` and by making the
+rebuild test read the command name from the step. That is the canonical fix, so
+the rebase dropped this branch's shim, its regression test and the module
+split. The publication requirement is delivered by main; this branch keeps no
+test-side change for it.
 
 ### `EP-M2` characterization tests
 
@@ -569,12 +563,6 @@ equilibrium.
 Working directory: repository root.
 
 ```plaintext
-Red:  the checked-in step run with no python3.12 on PATH
-      -> exits non-zero with a command-not-found diagnostic
-Green: python -m pytest tests/test_release_sdist_verification.py -k sdist
-      -> every sdist case passes (the verification cases through the shim,
-         the regression case with an empty PATH, the rebuild case with its
-         own scripted interpreter)
 Focused Rust:
       PYO3_USE_ABI3_FORWARD_COMPATIBILITY=0 cargo test \
         --manifest-path rust_extension/Cargo.toml --no-default-features \
@@ -585,10 +573,6 @@ CodeScene: cs delta origin/main --output-format json
 
 ## Validation and acceptance
 
-- The sdist verification test passes under Python 3.13 or 3.14 with
-  `env -u PYTHONPATH`.
-- The checked-in step fails with a command-not-found diagnostic when no
-  `python3.12` is on `PATH`, as the regression test asserts.
 - The focused capture suite passes after each refactor.
 - `cs delta origin/main --output-format json` reports no findings.
 - `cs check` reports at least 9.00 for `walker.rs` and `frames.rs`.
