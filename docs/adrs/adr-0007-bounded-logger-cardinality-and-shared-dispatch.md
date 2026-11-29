@@ -290,3 +290,33 @@ own stable diagnostic (`operation=producer_queue_dispatch`,
 `refusal=unexpected_job`) rather than counted among capacity drops, because
 reusing the capacity wording would hide a logic error inside expected load.
 ADR-0007's decision on bounded cardinally is unchanged by either point.
+
+## Addendum — 2026-11-29: safe publication of the pool and shard references
+
+The shared pool and each logger's shard were published through `AtomicPtr`
+values and read with `unsafe { &*pointer }`. Issue #698 rewrites both so the
+crate can forbid `unsafe_code`:
+
+- a published pool is a `Box::leak`ed `&'static Dispatcher`, stored in
+  `static POOL: RwLock<Option<&'static Dispatcher>>`; a lookup copies the
+  reference out under a read lock and publication takes the write lock;
+- a logger's shard is a `RwLock<&'static Shard>`; a post-fork rebind is a
+  write-lock swap, and `handles()` copies the reference out under a read lock.
+
+The lifetime contract is unchanged: published pools are never reclaimed,
+because a logger inherited from a parent can still dispatch through a shard
+that belongs to the parent's pool. Replacing the slot in a child leaks the
+parent's pool rather than freeing it. `POOL_STARTING_PROCESS` remains a
+lock-free `AtomicU32`: it is an admission reservation, not a pointer, and it is
+held across worker starts, where a lock left held by a vanished thread would
+strand a fork child. The new locks are held for one reference copy or one
+store, never across a worker start.
+
+Measured cost of the per-record lookup: an uncontended `parking_lot` read lock
+plus the reference copy is about 8.4 ns, against about 0.6 ns for the atomic
+load and dereference it replaces. For scale, the same machine measures a
+crossbeam `try_send` into an empty bounded queue at about 6.6 ns and an
+`Arc::clone` at about 9.1 ns, both of which every dispatched record already
+pays; the added lookup is therefore one more atomic read-modify-write on a path
+that already has several, and was accepted rather than replaced with another
+unsafe encoding.

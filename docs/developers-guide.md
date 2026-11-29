@@ -435,6 +435,22 @@ parses test-support source and requires Rustdoc on helper types and their named
 fields. It is part of `lint-rust`; compiler UI fixtures remain intentionally
 minimal and are excluded from that source-level scan.
 
+The manifest also carries the panic-style half of the shared Netsuke Clippy
+baseline: `unwrap_used`, `expect_used`, `indexing_slicing`, `string_slice`,
+`integer_division`, `integer_division_remainder_used`, `panic_in_result_fn`,
+`unreachable`, `dbg_macro`, `print_stdout`, `print_stderr`,
+`needless_pass_by_value`, `missing_assert_message`, `use_self`,
+`str_to_string`, the endian-byte lints, and `unsafe_code = "forbid"`.
+`missing_const_for_fn` is deliberately not enabled; ADR-0011 records why the
+builder macro cannot satisfy it. `clippy.toml` sets
+`allow-expect-in-tests = true`, which covers `#[test]` bodies but not helper
+functions or integration-test crates. Those carry one reasoned `#[expect]` at
+the crate root (or, for the library's two test configurations, one
+`cfg_attr(test, ...)` on `src/lib.rs`) instead of a suppression per call site.
+A new suppression must name the lint and a reason; the shared baseline's
+`allow_attributes` rule is not adopted, so prefer `#[expect]` because it
+reports itself once the finding is fixed.
+
 When updating either dependency, change the pin in the source manifest,
 regenerate `uv.lock` as described in
 [Python lockfile policy](#python-lockfile-policy), and run the maturin/PyO3
@@ -462,7 +478,9 @@ generates is `#[must_use]` but cannot be `const`: its body binds `&mut self` to
 a by-value local, which rustc rejects in a `const fn` with E0493. That one
 finding is disclosed rather than suppressed, and
 [ADR 0011](adrs/adr-0011-builder-setter-const-contract.md) records the
-disposition and its deferral to the `harden-lint-config` layer.
+disposition: `missing_const_for_fn` is not enabled in the manifest at all.
+Declaring it `warn` would be fatal under the lanes' `-D warnings`, so the
+deferral is recorded rather than expressed as a lint level.
 
 The same contract covers the configuration builders. `ConfigBuilder`'s
 `with_version`, `with_disable_existing_loggers` and `with_default_level`

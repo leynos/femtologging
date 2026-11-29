@@ -95,3 +95,27 @@ builders, and on `FormatterBuilder` and `RuntimeConfigBuilder`, is
 
 The decision above, including the disclosed `missing_const_for_fn` deferral and
 the refusal of `#[expect]` and `#[allow]`, is unchanged.
+
+## Addendum — 2026-11-29: the lint baseline lands, `missing_const_for_fn` stays out
+
+Issue #698 adopted the panic-style half of the shared Clippy baseline in
+`rust_extension/Cargo.toml`: `unwrap_used`, `expect_used`, `indexing_slicing`,
+`string_slice`, `integer_division`, `integer_division_remainder_used`,
+`panic_in_result_fn`, `unreachable`, the direct-printing lints, the endian-byte
+lints, `needless_pass_by_value`, `missing_assert_message`, `use_self` and
+`str_to_string`. `unsafe_code = "forbid"` is enabled alongside them.
+
+`missing_const_for_fn` is the one rule from the shared table that is not
+enabled. The deferral recorded above still holds: the setter that
+`builder_methods!` generates cannot be `const`, `#[expect]` is instantiated
+once per expansion, and an expansion where the lint does not fire would report
+an unfulfilled expectation. The lint is therefore left unconfigured rather than
+declared `warn`: every `make lint` lane passes `-D warnings`, which turns a
+warn-level lint into a build failure exactly as a denial would. Recording it as
+`warn` would suggest a tolerance the lane cannot provide.
+
+Test code is covered by two `cfg_attr` expectations on the library crate root
+(`all(test, not(loom))` and `all(test, loom)`) plus one reasoned expectation
+per affected integration-test crate root. `clippy.toml` sets
+`allow-expect-in-tests = true`, which covers `#[test]` bodies but not the
+helper functions and test-only modules where most of the findings sit.
