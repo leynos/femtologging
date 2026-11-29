@@ -11,7 +11,6 @@ use crate::formatter::exception_markers::{
     format_exception_summary, format_omitted_links, push_frame_omission,
 };
 
-use super::super::render::displayed_context;
 use super::super::writer::DEPTH_TRUNCATED_MARKER;
 
 /// Render `payload` without an effective nesting limit.
@@ -66,7 +65,7 @@ fn reference_chain(payload: &ExceptionPayload, depth: usize, max_depth: usize) -
         output.push_str(&reference_predecessor(cause, depth, max_depth));
         output
             .push_str("\nThe above exception was the direct cause of the following exception:\n\n");
-    } else if let Some(context) = displayed_context(payload) {
+    } else if let Some(context) = reference_displayed_context(payload) {
         output.push_str(&reference_predecessor(context, depth, max_depth));
         output
             .push_str("\nDuring handling of the above exception, another exception occurred:\n\n");
@@ -74,9 +73,20 @@ fn reference_chain(payload: &ExceptionPayload, depth: usize, max_depth: usize) -
     output.push_str(&format_omitted_links(
         payload.truncation.as_ref(),
         payload.cause.is_some(),
-        displayed_context(payload).is_some(),
+        reference_displayed_context(payload).is_some(),
     ));
     output
+}
+
+/// Select the context the reference renderer displays, independently.
+///
+/// The reference keeps its own precedence rule so a regression in the
+/// production selector does not silently affect both sides of a comparison.
+fn reference_displayed_context(payload: &ExceptionPayload) -> Option<&ExceptionPayload> {
+    if payload.cause.is_some() || payload.suppress_context {
+        return None;
+    }
+    payload.context.as_deref()
 }
 
 /// Render a cause or context, or the nesting marker when too deep.

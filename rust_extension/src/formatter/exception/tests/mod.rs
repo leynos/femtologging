@@ -6,6 +6,7 @@
 //! - `depth`: Exception nesting-budget boundaries
 //! - `literal`: Exact byte layouts for structural cases
 //! - `literal_chains`: Exact layouts for nested CR/LF, frame and link members
+//! - `literal_plan`: The specific layouts prescribed by the coding plans
 //! - `properties`: Generated comparison with the reference renderer
 //! - `reference`: Independent string-building reference renderer
 //! - `writer`: Bounded-writer and member-adapter primitives
@@ -15,6 +16,7 @@ mod budget;
 mod depth;
 mod literal;
 mod literal_chains;
+mod literal_plan;
 mod properties;
 mod reference;
 mod writer;

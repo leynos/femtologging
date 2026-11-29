@@ -27,6 +27,14 @@ fn render_member(text: &str) -> String {
 
 #[rstest]
 #[case("", "", "an empty member produces no output")]
+#[case("\n", "  |     \n", "a standalone newline is one prefixed empty line")]
+#[case(
+    "x\n\n",
+    "  |     x\n  |     \n",
+    "a trailing blank line keeps its prefix"
+)]
+#[case("x\r", "  |     x\r\n", "a trailing carriage return is content")]
+#[case("x\r\n", "  |     x\n", "a final CRLF is one terminated line")]
 #[case("abc", "  |     abc\n", "an unterminated final line gains one")]
 #[case("abc\n", "  |     abc\n", "a terminated final line gains none")]
 #[case(

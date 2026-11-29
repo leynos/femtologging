@@ -33,6 +33,11 @@ use writer::BoundedWriter;
 /// cut lands on a UTF-8 character boundary and a partial final line is ended
 /// before the marker.
 ///
+/// The ceiling bounds the length of the returned text. It does not constrain
+/// the capacity a standard `String` growth strategy may reserve while
+/// assembling that text; capacity can exceed the final length by the growth
+/// strategy's slack.
+///
 /// The budget belongs to one payload. A [`StackTracePayload`] and an
 /// [`ExceptionPayload`] in the same record each have their own allowance, and
 /// the record's message and any percent-format processing are outside both.
