@@ -313,3 +313,37 @@ raise Unreadable('g', [ValueError('child')])
         assert!(!marker.budget_exhausted);
     });
 }
+
+#[rstest]
+fn unknown_length_group_children_report_a_lower_bound() {
+    Python::attach(|py| {
+        // A generator exposes no length, so the scan can prove that a tail
+        // exists but not how long it is. The marker must say the count is a
+        // minimum rather than an exact remainder.
+        let limits = crate::traceback_capture::CaptureLimits {
+            max_group_width: 2,
+            ..crate::traceback_capture::CaptureLimits::default()
+        };
+        let payload = capture_raised(
+            py,
+            c"
+class ManyChildren(ExceptionGroup):
+    @property
+    def exceptions(self):
+        return iter([ValueError(str(i)) for i in range(5)])
+
+raise ManyChildren('many', [ValueError('child')])
+",
+            &limits,
+        );
+
+        assert_eq!(payload.exceptions.len(), 2);
+        let marker = marker(&payload);
+        assert_eq!(marker.exceptions_omitted, 1);
+        assert!(
+            marker.exceptions_omitted_is_lower_bound,
+            "an unmeasured tail is a lower bound, not a remainder"
+        );
+        assert!(marker.members_truncated);
+    });
+}

@@ -111,7 +111,10 @@ class PayloadTruncation(typ.TypedDict, total=False):
     context_omitted : bool, optional
         Whether an exception context link was dropped.
     exceptions_omitted : int, optional
-        Number of exception-group members that were dropped.
+        Number of exception-group members proven dropped.
+    exceptions_omitted_is_lower_bound : bool, optional
+        Whether ``exceptions_omitted`` is a lower bound rather than an exact
+        count, because the members came from a generic iterable.
     members_truncated : bool, optional
         Whether any exception-group member was shortened or dropped.
     failed_elements : int, optional
@@ -131,6 +134,7 @@ class PayloadTruncation(typ.TypedDict, total=False):
     cause_omitted: bool
     context_omitted: bool
     exceptions_omitted: int
+    exceptions_omitted_is_lower_bound: bool
     members_truncated: bool
     failed_elements: int
     budget_exhausted: bool

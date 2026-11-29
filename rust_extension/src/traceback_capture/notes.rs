@@ -192,9 +192,9 @@ fn notes_attribute<'py>(
 ///
 /// Exact built-in lists and tuples expose their C-level length without invoking
 /// user code, so their omitted count is exact without scanning the tail. A
-/// subclass may override `__iter__`, so it is probed like any other iterable:
-/// through `max_notes + 1` items, reporting one omitted item when that probe
-/// shows a tail.
+/// subclass may override `__iter__`, so it is scanned through at most
+/// `max_notes + 1` items and then probed with one further item, reporting one
+/// omitted note when that probe shows a tail.
 ///
 /// Returns `(retained, exhausted)`.
 pub(super) fn retain_notes(

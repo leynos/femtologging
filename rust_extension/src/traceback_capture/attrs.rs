@@ -200,6 +200,11 @@ pub(super) struct BoundedSequence<'py> {
     /// Exact omitted item count for a built-in list or tuple; one means a
     /// generic iterable was found to have a tail.
     pub omitted: usize,
+    /// Whether [`Self::omitted`] is a confirmed minimum rather than a total.
+    ///
+    /// A generic iterable exposes no length, so the scan can only prove that a
+    /// tail exists; a built-in list or tuple reports its exact length.
+    pub is_lower_bound: bool,
     /// Whether iteration failed after the iterable had been accepted.
     pub failed: bool,
 }
@@ -223,6 +228,7 @@ pub(super) fn bounded_sequence<'py>(
             return BoundedSequence {
                 items,
                 omitted: 0,
+                is_lower_bound: false,
                 failed: true,
             };
         }
@@ -249,6 +255,7 @@ pub(super) fn bounded_sequence<'py>(
     BoundedSequence {
         items,
         omitted,
+        is_lower_bound: known_len.is_none() && extra_found,
         failed,
     }
 }

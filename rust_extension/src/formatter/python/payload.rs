@@ -196,6 +196,11 @@ fn truncation_to_py(py: Python<'_>, marker: &PayloadTruncation) -> PyResult<Py<P
     set_flag(&dict, "cause_omitted", marker.cause_omitted)?;
     set_flag(&dict, "context_omitted", marker.context_omitted)?;
     set_count(&dict, "exceptions_omitted", marker.exceptions_omitted)?;
+    set_flag(
+        &dict,
+        "exceptions_omitted_is_lower_bound",
+        marker.exceptions_omitted_is_lower_bound,
+    )?;
     set_flag(&dict, "members_truncated", marker.members_truncated)?;
     set_count(&dict, "failed_elements", marker.failed_elements)?;
     set_flag(&dict, "budget_exhausted", marker.budget_exhausted)?;

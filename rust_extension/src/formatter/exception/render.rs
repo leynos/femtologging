@@ -197,6 +197,9 @@ fn render_exception_group(
     let omitted = payload
         .truncation
         .map_or(0, |marker| marker.exceptions_omitted);
+    let is_lower_bound = payload
+        .truncation
+        .is_some_and(|marker| marker.exceptions_omitted_is_lower_bound);
     if payload.exceptions.is_empty() && omitted == 0 {
         return Ok(());
     }
@@ -216,7 +219,9 @@ fn render_exception_group(
         member_writer.finish()?;
     }
     if omitted > 0 {
-        writeln!(writer, "  ... and {omitted} more exceptions ...")?;
+        // An unmeasured tail proves a minimum, not a remainder.
+        let qualifier = if is_lower_bound { "at least " } else { "" };
+        writeln!(writer, "  ... and {qualifier}{omitted} more exceptions ...")?;
     }
     Ok(())
 }

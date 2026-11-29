@@ -72,9 +72,10 @@ pub struct PayloadTruncation {
     /// Number of notes proven dropped by the count or byte ceiling.
     ///
     /// The count is a lower bound. The scan classifies at most
-    /// `max_notes + 1` entries, so an entry it never reached is not evidence
-    /// that it was a note; consumers should render the count as "at least"
-    /// rather than as an exact total.
+    /// `max_notes + 1` entries and may read one further entry to prove a tail,
+    /// so an entry it never reached is not evidence that it was a note;
+    /// consumers should render the count as "at least" rather than as an exact
+    /// total.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub notes_omitted: u32,
     /// One or more retained notes were shortened.
@@ -109,9 +110,18 @@ pub struct PayloadTruncation {
     /// The exception context was dropped because a traversal ceiling was hit.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub context_omitted: bool,
-    /// Number of exception-group children dropped.
+    /// Number of exception-group children proven dropped.
+    ///
+    /// The count is a lower bound when the group exposed a generic iterable
+    /// rather than a built-in list or tuple: the scan can prove a tail exists
+    /// but cannot measure it without draining the iterator. In that case
+    /// [`Self::exceptions_omitted_is_lower_bound`] is set and consumers should
+    /// render the count as "at least".
     #[serde(default, skip_serializing_if = "is_zero")]
     pub exceptions_omitted: u32,
+    /// `exceptions_omitted` is a lower bound rather than an exact count.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exceptions_omitted_is_lower_bound: bool,
     /// One or more retained group members were themselves truncated.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub members_truncated: bool,
@@ -176,6 +186,7 @@ impl PayloadTruncation {
         self.exceptions_omitted = self
             .exceptions_omitted
             .saturating_add(other.exceptions_omitted);
+        self.exceptions_omitted_is_lower_bound |= other.exceptions_omitted_is_lower_bound;
         self.members_truncated |= other.members_truncated;
         self.failed_elements = self.failed_elements.saturating_add(other.failed_elements);
         self.budget_exhausted |= other.budget_exhausted;

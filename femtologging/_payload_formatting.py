@@ -134,11 +134,18 @@ def _format_group_omissions(truncation: cabc.Mapping[str, object]) -> list[str]:
     --------
     >>> _format_group_omissions({"exceptions_omitted": 3})
     ['  ... and 3 more exceptions ...']
+    >>> _format_group_omissions(
+    ...     {"exceptions_omitted": 2, "exceptions_omitted_is_lower_bound": True}
+    ... )
+    ['  ... and at least 2 more exceptions ...']
 
     """
     omitted = _positive_count(truncation, "exceptions_omitted")
     if omitted:
-        return [f"  ... and {omitted} more exceptions ..."]
+        qualifier = (
+            "at least " if truncation.get("exceptions_omitted_is_lower_bound") else ""
+        )
+        return [f"  ... and {qualifier}{omitted} more exceptions ..."]
     return []
 
 

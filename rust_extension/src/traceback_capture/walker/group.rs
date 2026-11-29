@@ -66,6 +66,7 @@ impl Walker<'_> {
         let bounded = bounded_sequence(children, 0);
         record_scan_failure(bounded.failed, marker);
         marker.exceptions_omitted = as_u32(bounded.omitted);
+        marker.exceptions_omitted_is_lower_bound |= bounded.is_lower_bound;
         marker.members_truncated = bounded.omitted > 0 || bounded.failed;
         self.exhausted |= bounded.omitted > 0;
     }
@@ -79,6 +80,7 @@ impl Walker<'_> {
     ) -> Vec<ExceptionPayload> {
         let bounded = bounded_sequence(children, self.limits.max_group_width);
         record_scan_failure(bounded.failed, marker);
+        marker.exceptions_omitted_is_lower_bound |= bounded.is_lower_bound;
         let mut retained = Vec::with_capacity(bounded.items.len());
         let mut tally = MemberTally {
             omitted: bounded.omitted,

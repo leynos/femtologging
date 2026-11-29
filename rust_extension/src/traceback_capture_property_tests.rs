@@ -68,8 +68,8 @@ proptest! {
     fn merging_markers_saturates_counts_and_ors_flags(
         counts_a in prop::array::uniform8(any::<u32>()),
         counts_b in prop::array::uniform8(any::<u32>()),
-        flags_a in prop::array::uniform8(any::<bool>()),
-        flags_b in prop::array::uniform8(any::<bool>()),
+        flags_a in prop::array::uniform16(any::<bool>()),
+        flags_b in prop::array::uniform16(any::<bool>()),
     ) {
         let a = marker_from(counts_a, flags_a);
         let b = marker_from(counts_b, flags_b);
@@ -91,6 +91,14 @@ proptest! {
             merged.message_truncated,
             a.message_truncated || b.message_truncated
         );
+        prop_assert_eq!(
+            merged.frames_omitted_is_lower_bound,
+            a.frames_omitted_is_lower_bound || b.frames_omitted_is_lower_bound
+        );
+        prop_assert_eq!(
+            merged.exceptions_omitted_is_lower_bound,
+            a.exceptions_omitted_is_lower_bound || b.exceptions_omitted_is_lower_bound
+        );
         prop_assert_eq!(merged.args_truncated, a.args_truncated || b.args_truncated);
         prop_assert_eq!(merged.notes_truncated, a.notes_truncated || b.notes_truncated);
         prop_assert_eq!(merged.cause_omitted, a.cause_omitted || b.cause_omitted);
@@ -107,7 +115,7 @@ proptest! {
 }
 
 /// Build a marker from the generated counts and flags.
-fn marker_from(counts: [u32; 8], flags: [bool; 8]) -> PayloadTruncation {
+fn marker_from(counts: [u32; 8], flags: [bool; 16]) -> PayloadTruncation {
     PayloadTruncation {
         message_truncated: flags[0],
         args_omitted: counts[0],
@@ -119,6 +127,7 @@ fn marker_from(counts: [u32; 8], flags: [bool; 8]) -> PayloadTruncation {
         cause_omitted: flags[4],
         context_omitted: flags[5],
         exceptions_omitted: counts[3],
+        exceptions_omitted_is_lower_bound: flags[8],
         members_truncated: flags[6],
         failed_elements: counts[4],
         budget_exhausted: flags[7],

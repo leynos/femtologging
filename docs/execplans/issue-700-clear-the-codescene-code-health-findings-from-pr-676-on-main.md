@@ -140,6 +140,10 @@ ExecPlan files are excluded from every size count.
   documented and rendered as an exact count while the scan can only prove a
   minimum. The schema doc, both formatters, the users guide and the marker test
   now use the frames-style lower-bound contract.
+- [x] (2026-11-29) CodeRabbit review round three found that
+  `exceptions_omitted` had the same problem for generic child iterables. The
+  marker gains `exceptions_omitted_is_lower_bound`, both formatters render "at
+  least", and the group scan sets the flag when a tail could not be measured.
 - [ ] `EP-M10` full gates, execplan closure and PR readiness.
 - [ ] Post-merge: verify `Coverage (main)` publishes and uploads the report.
 
@@ -194,6 +198,12 @@ ExecPlan files are excluded from every size count.
   Evidence: `coderabbit review --agent` findings; the new regression tests fail
   against the previous behaviour. Impact: the review loop caught real defects
   the deterministic gates cannot see, and each fix is small and covered.
+- Observation: CodeScene's "String Heavy Function Arguments" rule measures the
+  module-wide share of string arguments, not a single function. A test helper
+  with three `&str` parameters took `exception_marker_tests.rs` to 42% and
+  9.68. Evidence: `cs review --output-format json` reports the percentage.
+  Impact: positional values belong in a small struct, which also reads better
+  at the call site.
 
 ## Decision log
 
@@ -238,11 +248,17 @@ ExecPlan files are excluded from every size count.
   Date/Author: 2026-11-29, agent.
 - D9. Document `notes_omitted` as a lower bound and render it as "at least N
   notes omitted" in both formatters, matching the frames contract. Rationale:
-  an exact count is unreachable without classifying every entry, which the
-  work ceiling forbids; a boolean flag would widen the schema for one field
-  when the wording already distinguishes the frames count. The existing
-  substring assertions ("3 notes omitted") still match the new wording, and the
-  exact Rust summary assertion was updated. Date/Author: 2026-11-29, agent.
+  an exact count is unreachable without classifying every entry, which the work
+  ceiling forbids; a boolean flag would widen the schema for one field when the
+  wording already distinguishes the frames count. The existing substring
+  assertions ("3 notes omitted") still match the new wording, and the exact
+  Rust summary assertion was updated. Date/Author: 2026-11-29, agent.
+- D10. Add `exceptions_omitted_is_lower_bound` rather than document the group
+  count as always approximate. Rationale: unlike notes, a group usually exposes
+  an exact list or tuple, so always saying "at least" would overstate the loss
+  for the common case. The flag follows the existing
+  `frames_omitted_is_lower_bound` precedent and is a non-breaking optional
+  schema field under the documented policy. Date/Author: 2026-11-29, agent.
 
 ## Outcomes & retrospective
 
@@ -466,7 +482,7 @@ equilibrium.
 Working directory: repository root.
 
 ```plaintext
-Red:  python -m pytest tests/test_release_verification_behaviour.py -k sdist
+Red:  python -m pytest tests/test_release_sdist_verification.py -k sdist
       -> the new no-python3.12 regression test fails for the intended reason
 Green: same command with the shim in place -> all sdist cases pass
 Focused Rust:
@@ -527,3 +543,6 @@ plus duplication in five other test modules
 - 2026-11-29: Recorded EP-M1–EP-M9 completion, the child-module decision, the
   module-wide duplication discovery and the clean local delta. Remaining work
   is the full gate run, the hosted CodeScene confirmation and delivery.
+- 2026-11-29: Added the review rounds' corrections (tuple ceiling, group
+  shortening, notes and group lower bounds) and the schema field the last one
+  needed. Remaining work is unchanged.

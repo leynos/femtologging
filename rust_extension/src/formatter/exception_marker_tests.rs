@@ -18,17 +18,27 @@ fn single_frame_exception() -> ExceptionPayload {
         .with_frames(vec![StackFrame::new("demo.py", 7, "main")])
 }
 
-/// Assert that `marker_text` sits between `header_text` and the frame.
+/// The expected positions of a header, a marker and a retained frame.
+struct MarkerOrder {
+    /// Text that opens the rendered section.
+    header: &'static str,
+    /// Text that reports the omission.
+    marker: &'static str,
+    /// Text that identifies the retained frame.
+    frame: &'static str,
+}
+
+/// Assert that the marker sits between the header and the frame.
 ///
 /// The position is the contract: a marker rendered anywhere else would not
 /// explain the data a reader is missing at that point.
-fn assert_marker_between(output: &str, header_text: &str, marker_text: &str) {
-    let header = output.find(header_text).expect("header should be present");
+fn assert_marker_between(output: &str, order: MarkerOrder) {
+    let header = output.find(order.header).expect("header should be present");
     let marker = output
-        .find(marker_text)
+        .find(order.marker)
         .expect("omission marker should be present");
     let frame = output
-        .find("demo.py")
+        .find(order.frame)
         .expect("retained frame should be present");
     assert!(
         header < marker && marker < frame,
@@ -61,8 +71,11 @@ fn stack_frame_omission_marker_precedes_retained_frames() {
 
     assert_marker_between(
         &output,
-        "Stack (most recent call last):\n",
-        "... 2 earlier frames omitted ...\n",
+        MarkerOrder {
+            header: "Stack (most recent call last):\n",
+            marker: "... 2 earlier frames omitted ...\n",
+            frame: "demo.py",
+        },
     );
 }
 
@@ -97,8 +110,11 @@ fn exception_frame_omission_marker_precedes_retained_frames() {
 
     assert_marker_between(
         &output,
-        "Traceback (most recent call last):\n",
-        "... 5 earlier frames omitted ...\n",
+        MarkerOrder {
+            header: "Traceback (most recent call last):\n",
+            marker: "... 5 earlier frames omitted ...\n",
+            frame: "demo.py",
+        },
     );
 }
 
@@ -188,18 +204,27 @@ fn suppressed_displayed_context_still_reports_the_omission() {
     );
 }
 
-#[test]
-fn group_omission_marker_reports_dropped_members() {
+#[rstest::rstest]
+#[case::exact(4, false)]
+#[case::lower_bound(2, true)]
+fn group_omission_marker_reports_dropped_members(
+    #[case] omitted: u32,
+    #[case] is_lower_bound: bool,
+) {
     let payload =
         ExceptionPayload::new("ExceptionGroup", "several").with_truncation(PayloadTruncation {
-            exceptions_omitted: 4,
+            exceptions_omitted: omitted,
+            exceptions_omitted_is_lower_bound: is_lower_bound,
             ..Default::default()
         });
 
     let output = format_exception_payload(&payload);
+    let qualifier = if is_lower_bound { "at least " } else { "" };
 
     assert!(
-        output.contains("  ... and 4 more exceptions ...\n"),
+        output.contains(&format!(
+            "  ... and {qualifier}{omitted} more exceptions ...\n"
+        )),
         "group marker should report the dropped members: {output}"
     );
 }
