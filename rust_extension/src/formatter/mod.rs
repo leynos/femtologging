@@ -21,7 +21,10 @@ mod percent;
 pub mod python;
 
 use escape::escape_message_line_separators;
-pub use exception::{ExceptionFormat, format_exception_payload, format_stack_payload};
+pub use exception::{
+    ExceptionFormat, MAX_EXCEPTION_FORMAT_BYTES, MAX_EXCEPTION_FORMAT_DEPTH,
+    format_exception_payload, format_stack_payload,
+};
 #[cfg(feature = "python")]
 pub use percent::PercentFormatter;
 
@@ -89,6 +92,9 @@ impl fmt::Debug for SharedFormatter {
 /// so it can span lines. An exception message may include application data and
 /// is not a trusted single-line field: a separator inside it can still forge a
 /// line.
+///
+/// Each appended payload is bounded independently, as described by
+/// [`ExceptionFormat`]; the record's own message is outside those budgets.
 ///
 /// # Examples
 ///

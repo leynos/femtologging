@@ -366,6 +366,25 @@ _Table 1: Default exception and stack capture limits._
   after capture, so it can shorten the frames further but does not change the
   `truncation` mapping.
 
+#### Bounded traceback text
+
+When a captured payload is rendered as text, the Rust formatter applies a
+separate budget from capture. `DefaultFormatter`, `PercentFormatter`, and a
+direct Rust call to `ExceptionFormat` limit each payload to 1,048,576 UTF-8
+bytes and follow at most 128 `cause`, `context`, or exception-group edges on
+any path from the root. This is a per-path nesting limit, not a cap on the
+total edges or group members rendered. A payload that exceeds the byte budget
+ends with `... exception output truncated ...`. A subtree beyond the nesting
+budget is replaced by `... exception nesting truncated ...`, while the rest of
+the payload still renders. Output that fits is unchanged.
+
+- The byte budget is per payload, not per record. A record carrying both a
+  stack and an exception can therefore contain two truncated payloads, and the
+  record message and any percent-format processing are outside both budgets.
+- A Rust caller that builds `ExceptionPayload` or `StackTracePayload` directly
+  bypasses the capture, schema-validation, and `filter_frames` limits above.
+  The formatter limits are then the only bound on the rendered text.
+
 ______________________________________________________________________
 
 ## Add context to records
