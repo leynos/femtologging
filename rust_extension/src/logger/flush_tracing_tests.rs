@@ -120,29 +120,7 @@ pub(super) fn assert_unconfirmed_flush_trace(collector: &InternalEventCollector)
     let events = collector
         .captured()
         .expect("flush trace events should be captured");
-    let worker_event = events
-        .iter()
-        .find(|event| is_flush_worker_complete(event))
-        .expect("the worker should trace its flush result");
-    assert_eq!(
-        worker_event.fields["outcome"], "unconfirmed",
-        "the worker event must report the unconfirmed outcome"
-    );
-    assert_eq!(
-        worker_event.fields["failure_stage"], "handler_flush_unconfirmed",
-        "the worker event must name the unconfirmed handler stage"
-    );
-    assert_flush_event_fields(
-        worker_event,
-        &[
-            "elapsed_us",
-            "event",
-            "failure_stage",
-            "operation",
-            "outcome",
-            "queue_wait_us",
-        ],
-    );
+    assert_worker_unconfirmed_event(&events);
 
     // The caller's event reports the outcome the caller finally returned. It
     // is emitted inside the same span as the worker's but not necessarily
@@ -181,6 +159,33 @@ pub(super) fn assert_unconfirmed_flush_trace(collector: &InternalEventCollector)
             "failure_stage",
             "operation",
             "outcome",
+        ],
+    );
+}
+
+/// Assert the worker's unconfirmed flush event and its bounded field set.
+fn assert_worker_unconfirmed_event(events: &[CapturedEvent]) {
+    let worker_event = events
+        .iter()
+        .find(|event| is_flush_worker_complete(event))
+        .expect("the worker should trace its flush result");
+    assert_eq!(
+        worker_event.fields["outcome"], "unconfirmed",
+        "the worker event must report the unconfirmed outcome"
+    );
+    assert_eq!(
+        worker_event.fields["failure_stage"], "handler_flush_unconfirmed",
+        "the worker event must name the unconfirmed handler stage"
+    );
+    assert_flush_event_fields(
+        worker_event,
+        &[
+            "elapsed_us",
+            "event",
+            "failure_stage",
+            "operation",
+            "outcome",
+            "queue_wait_us",
         ],
     );
 }
