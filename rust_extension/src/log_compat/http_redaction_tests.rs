@@ -16,6 +16,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use serial_test::serial;
+
 use crate::handler::FemtoHandlerTrait;
 use crate::http_handler::{AuthConfig, FemtoHTTPHandler, HTTPHandlerConfig};
 use crate::level::FemtoLevel;
@@ -135,6 +137,7 @@ fn send_and_flush(handler: &FemtoHTTPHandler, message: &str) {
 /// The child owns the global Rust logger, so the worker's warnings travel
 /// through the bridge and are mirrored to stderr. The parent asserts that the
 /// captured output reports the failures without any synthetic secret.
+#[serial]
 #[test]
 #[ignore = "run in a fresh process because the global Rust logger is process-global"]
 fn http_transport_redaction_child() {

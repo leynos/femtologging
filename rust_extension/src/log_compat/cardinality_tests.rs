@@ -126,15 +126,15 @@ fn the_log_bridge_keeps_valid_target_cardinality_bounded() {
 #[test]
 #[ignore = "run in a fresh process because the manager is process-global"]
 fn log_bridge_saturation_child() {
+    // A direct `--ignored` run shares this process with its siblings; the
+    // fresh-process parent already starts with an empty registry.
+    manager::reset_manager();
     assert!(
         install_global_logger(),
         "the child should own the global logger"
     );
 
     Python::attach(|py| {
-        // Start from a clean registry so this child measures its own budget
-        // rather than one a sibling has already spent.
-        manager::reset_manager();
         let root = manager::get_logger(py, "root").expect("root should be available");
         let initial_worker_count = worker_count_for_test();
         assert!(initial_worker_count > 0, "resolving root starts the pool");
