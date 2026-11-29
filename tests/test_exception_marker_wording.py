@@ -18,19 +18,23 @@ def test_a_lower_bound_group_count_is_rendered_as_at_least() -> None:
     assert _format_group_omissions({
         "exceptions_omitted": 2,
         "exceptions_omitted_is_lower_bound": True,
-    }) == ["  ... and at least 2 more exceptions ..."]
+    }) == ["  ... and at least 2 more exceptions ..."], (
+        "a lower-bound group count must carry the qualifier"
+    )
 
 
 def test_an_exact_group_count_keeps_its_exact_wording() -> None:
     """A measured count should not gain the qualifier."""
     assert _format_group_omissions({"exceptions_omitted": 3}) == [
         "  ... and 3 more exceptions ..."
-    ]
+    ], "an exact group count must not claim a minimum"
 
 
 def test_note_omissions_are_rendered_as_a_minimum() -> None:
     """The note scan can prove a drop without measuring it."""
     summary = _format_exception_summary({"notes_omitted": 4})
 
-    assert summary is not None
-    assert "at least 4 notes omitted" in summary
+    assert summary is not None, "a note omission must produce a summary"
+    assert "at least 4 notes omitted" in summary, (
+        "note omissions are always a lower bound"
+    )

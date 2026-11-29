@@ -98,17 +98,15 @@ class PayloadTruncation(typ.TypedDict, total=False):
     args_truncated : bool, optional
         Whether any retained argument representation was shortened.
     notes_omitted : int, optional
-        Number of exception notes proven dropped. The scan can stop at its work
-        ceiling or when the aggregate byte budget refuses a note, without
-        classifying every entry, so the count is a lower bound rather than an
-        exact total.
+        Number of exception notes proven dropped; a lower bound when the scan
+        stops at its work ceiling or the byte budget refuses a note.
     notes_truncated : bool, optional
         Whether any retained note was shortened.
     frames_omitted : int, optional
         Number of stack frames that were dropped.
     frames_omitted_is_lower_bound : bool, optional
-        Whether ``frames_omitted`` is a lower bound rather than an exact
-        count, because the walk stopped before the end of the chain.
+        Whether ``frames_omitted`` is a lower bound, because the walk stopped
+        before the end of the chain.
     cause_omitted : bool, optional
         Whether an exception cause link was dropped.
     context_omitted : bool, optional
@@ -116,11 +114,10 @@ class PayloadTruncation(typ.TypedDict, total=False):
     exceptions_omitted : int, optional
         Number of exception-group members proven dropped.
     exceptions_omitted_is_lower_bound : bool, optional
-        Whether ``exceptions_omitted`` is a lower bound rather than an exact
-        count. Set when capture proves an unmeasured tail exists in a generic
-        member iterable, or when the ``exceptions`` attribute cannot be read or
-        returns ``None``. A generic iterable that ends before the width ceiling
-        is not a lower bound.
+        Whether ``exceptions_omitted`` is a lower bound. Set when a generic
+        member iterable proves an unmeasured tail, or when the ``exceptions``
+        attribute cannot be read or returns ``None``; a generic iterable that
+        ends before the width ceiling is not a lower bound.
     members_truncated : bool, optional
         Whether any exception-group member was shortened or dropped.
     failed_elements : int, optional
