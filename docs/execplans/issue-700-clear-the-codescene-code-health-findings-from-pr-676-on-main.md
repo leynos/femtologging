@@ -455,17 +455,17 @@ pre-refactor output.
   Artefact: `rust_extension/src/traceback_capture_*_tests.rs` and
   `message_tests.rs`. Evidence:
   `cargo test --manifest-path rust_extension/Cargo.toml --no-default-features
-  --features python --lib traceback_capture -- --test-threads=1`
-  passes before and after each refactor. Non-vacuity: each new test asserts a
-  marker or text the pre-refactor source also produced, so it pins existing
-  behaviour rather than the refactor's output. Revised obligation: the
-  characterization tests were derived from the pre-refactor source but first
-  compiled after the refactor, because the shared compile queue made a
-  per-method build impractical (D6). Their equivalence evidence is the
-  unchanged traversal and budget structure, the full suite green on 1298 tests,
-  and the separate red-to-green run of the seven review-driven regression
-  tests; no mechanical "new tests fail on the pre-refactor code" run was
-  performed, and that residual gap is recorded here rather than claimed.
+  --features python --lib traceback_capture -- --test-threads=1` —
+  the existing suite passes before and after each refactor. Non-vacuity: each
+  new test asserts a marker or text the pre-refactor source also produced, so
+  it pins existing behaviour rather than the refactor's output. Revised
+  obligation: the characterization tests were derived from the pre-refactor
+  source but first compiled after the refactor, because the shared compile
+  queue made a per-method build impractical (D6). Their equivalence evidence is
+  the unchanged traversal and budget structure, the full suite green on 1298
+  tests, and the separate red-to-green run of the seven review-driven
+  regression tests; no mechanical "new tests fail on the pre-refactor code" run
+  was performed, and that residual gap is recorded here rather than claimed.
 - Obligation: `INV-seam`. Method: a Windows-skipped regression test that runs
   the real step with no `python3.12` on `PATH` and asserts a nonzero exit and a
   command-not-found diagnostic. Rationale: it proves the shim is what makes the
@@ -572,7 +572,9 @@ Working directory: repository root.
 Red:  the checked-in step run with no python3.12 on PATH
       -> exits non-zero with a command-not-found diagnostic
 Green: python -m pytest tests/test_release_sdist_verification.py -k sdist
-      -> every sdist case passes through the recording shim
+      -> every sdist case passes (the verification cases through the shim,
+         the regression case with an empty PATH, the rebuild case with its
+         own scripted interpreter)
 Focused Rust:
       PYO3_USE_ABI3_FORWARD_COMPATIBILITY=0 cargo test \
         --manifest-path rust_extension/Cargo.toml --no-default-features \
@@ -585,8 +587,8 @@ CodeScene: cs delta origin/main --output-format json
 
 - The sdist verification test passes under Python 3.13 or 3.14 with
   `env -u PYTHONPATH`.
-- The checked-in step fails with a command-not-found diagnostic when no shim
-  is present, as the regression test asserts.
+- The checked-in step fails with a command-not-found diagnostic when no
+  `python3.12` is on `PATH`, as the regression test asserts.
 - The focused capture suite passes after each refactor.
 - `cs delta origin/main --output-format json` reports no findings.
 - `cs check` reports at least 9.00 for `walker.rs` and `frames.rs`.
