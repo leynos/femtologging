@@ -184,6 +184,13 @@ ExecPlan files are excluded from every size count.
 - [x] (2026-11-29) The review's two non-blocking test gaps are addressed: a
   focused Python module pins the "at least" wording for notes and groups, and
   the audit-hook end-to-end test is deliberately not added (D16).
+- [x] (2026-11-29) A second local `coderabbit review --agent` round found four
+  more issues, all fixed with tests: frames dropped by an exhausted budget now
+  set `frames_omitted_is_lower_bound`, a group collection that cannot start
+  iteration reports a lower bound, a nested container cut propagates `clipped`,
+  and `retain_member` returns `Option<ExceptionPayload>` instead of a boxed
+  enum. The scan-failure tests moved to `traceback_capture_group_scan_tests.rs`
+  to keep both group test modules under the line ceiling.
 - [ ] `EP-M10` final gate re-run on the review-fix head, PR merge.
 - [ ] Post-merge: verify `Coverage (main)` publishes and uploads the report.
   Blocked on the `codescene` environment: its run on the base commit produced
@@ -696,6 +703,10 @@ plus duplication in five other test modules
 - 2026-11-29: Addressed the hosted review's eight inline findings and its
   Developer Guide check, added the focused Python wording tests, and recorded
   the deliberate omission of an end-to-end audit-hook test (D16).
+- 2026-11-29: Cleared a second local review round (four code findings and the
+  marker documentation), fixed two module-length failures it exposed
+  (`_adapter_record.py`, the group tests), and recorded the trybuild
+  interference disposition (D18).
 - D15. Reserve the argument-rendering vectors only when `should_render` is set.
   The earlier code allocated two empty vectors for every descendant captured
   after the aggregate budget was spent; moving the reservations inside the
@@ -708,3 +719,16 @@ plus duplication in five other test modules
   interpreter's own error), and the collector branch that consumes it is
   unchanged from the base. The residual gap is recorded here rather than
   claimed as covered. Date/Author: 2026-11-29, agent.
+- D17. Return group members as `Option<ExceptionPayload>`, not a boxed
+  `MemberOutcome`. The caller handles both drop cases identically and the
+  failure count is recorded inside `retain_member`, so the enum existed only to
+  carry a heap allocation. The marker semantics are unchanged. Date/Author:
+  2026-11-29, agent.
+- D18. Treat the local trybuild failure observed during the final6 run as
+  interference, not a regression. The scrutineer's step 7 overlapped the edits
+  that became `41268a11` (its own report records the dirty tree), the four
+  `unused_must_use_*` fixtures and their `#[must_use]` attributes are untouched
+  by this branch, and the hosted 3.12-3.14 lanes on `51bb9c91` passed the same
+  compile-time harness. A clean local rerun was started but exceeded the
+  30-minute background limit under the shared compile pool; the hosted lane is
+  the deciding evidence. Date/Author: 2026-11-29, agent.
