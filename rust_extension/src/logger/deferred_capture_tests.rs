@@ -120,25 +120,44 @@ fn info_logger(name: &str) -> FemtoLogger {
     logger
 }
 
-#[rstest]
-fn native_prefix_rejection_skips_capture_and_later_filters(observations: Observations) {
-    let logger = info_logger("deferred-reject");
-    logger.add_filter(observations.filter("rejecting", false, false));
-    logger.add_filter(observations.filter("later", true, true));
-
+/// Run one record through a logger wired with `filters`.
+///
+/// Each entry is a filter's label, whether it inspects traceback data, and
+/// whether it accepts. Returns whether the record was formatted and how many
+/// times the capture hook ran.
+fn run_pipeline(
+    logger_name: &str,
+    filters: &[(&'static str, bool, bool)],
+    message: &str,
+    observations: &Observations,
+) -> (bool, usize) {
+    let logger = info_logger(logger_name);
+    for (label, inspects_traceback, accepts) in filters {
+        logger.add_filter(observations.filter(label, *inspects_traceback, *accepts));
+    }
     let captures = AtomicUsize::new(0);
     let result = logger.log_record_with_capture(
-        FemtoLogRecord::new("deferred-reject", FemtoLevel::Info, "ignored"),
+        FemtoLogRecord::new(logger_name, FemtoLevel::Info, message),
         |_| {
             captures.fetch_add(1, Ordering::SeqCst);
             observations.mark_captured();
         },
     );
+    (result.is_some(), captures.load(Ordering::SeqCst))
+}
 
-    assert!(result.is_none(), "a rejecting prefix must drop the record");
+#[rstest]
+fn native_prefix_rejection_skips_capture_and_later_filters(observations: Observations) {
+    let (formatted, captures) = run_pipeline(
+        "deferred-reject",
+        &[("rejecting", false, false), ("later", true, true)],
+        "ignored",
+        &observations,
+    );
+
+    assert!(!formatted, "a rejecting prefix must drop the record");
     assert_eq!(
-        captures.load(Ordering::SeqCst),
-        0,
+        captures, 0,
         "capture must not run for a record the prefix rejected"
     );
     assert_eq!(
@@ -150,24 +169,15 @@ fn native_prefix_rejection_skips_capture_and_later_filters(observations: Observa
 
 #[rstest]
 fn capture_runs_between_prefix_and_remaining_filters(observations: Observations) {
-    let logger = info_logger("deferred-accept");
-    logger.add_filter(observations.filter("prefix", false, true));
-    logger.add_filter(observations.filter("inspecting", true, true));
-
-    let captures = AtomicUsize::new(0);
-    let result = logger.log_record_with_capture(
-        FemtoLogRecord::new("deferred-accept", FemtoLevel::Info, "kept"),
-        |_| {
-            captures.fetch_add(1, Ordering::SeqCst);
-            observations.mark_captured();
-        },
+    let (formatted, captures) = run_pipeline(
+        "deferred-accept",
+        &[("prefix", false, true), ("inspecting", true, true)],
+        "kept",
+        &observations,
     );
 
-    assert!(
-        result.is_some(),
-        "an accepting pipeline should format the record"
-    );
-    assert_eq!(captures.load(Ordering::SeqCst), 1);
+    assert!(formatted, "an accepting pipeline should format the record");
+    assert_eq!(captures, 1);
     assert_eq!(
         observations.order(),
         vec![("prefix", false), ("inspecting", true)],
@@ -197,21 +207,15 @@ fn deferral_does_not_reorder_filters(observations: Observations) {
 
 #[rstest]
 fn rejection_after_capture_prevents_formatting(observations: Observations) {
-    let logger = info_logger("deferred-late-reject");
-    logger.add_filter(observations.filter("prefix", false, true));
-    logger.add_filter(observations.filter("rejecting", true, false));
-
-    let captures = AtomicUsize::new(0);
-    let result = logger.log_record_with_capture(
-        FemtoLogRecord::new("deferred-late-reject", FemtoLevel::Info, "ignored"),
-        |_| {
-            captures.fetch_add(1, Ordering::SeqCst);
-            observations.mark_captured();
-        },
+    let (formatted, captures) = run_pipeline(
+        "deferred-late-reject",
+        &[("prefix", false, true), ("rejecting", true, false)],
+        "ignored",
+        &observations,
     );
 
-    assert!(result.is_none(), "the later rejection must drop the record");
-    assert_eq!(captures.load(Ordering::SeqCst), 1);
+    assert!(!formatted, "the later rejection must drop the record");
+    assert_eq!(captures, 1);
     assert_eq!(
         observations.order(),
         vec![("prefix", false), ("rejecting", true)]

@@ -348,12 +348,21 @@ _Table 1: Default exception and stack capture limits._
   `truncation` mapping naming the loss: `message_truncated`, `args_omitted`,
   `args_truncated`, `notes_omitted`, `notes_truncated`, `frames_omitted`,
   `frames_omitted_is_lower_bound`, `cause_omitted`, `context_omitted`,
-  `exceptions_omitted`, `members_truncated`, `failed_elements`, and
-  `budget_exhausted`. The mapping is absent when nothing was lost. A field it
-  does not name, such as a kept frame's filename, can still be shortened.
+  `exceptions_omitted`, `exceptions_omitted_is_lower_bound`,
+  `members_truncated`, `failed_elements`, and `budget_exhausted`. The mapping
+  is absent when nothing was lost. A field it does not name, such as a kept
+  frame's filename, can still be shortened.
 - Text output shows omitted frames as `... 2 earlier frames omitted ...`. When
   capture stopped before the end of a chain, the count is a minimum and the
-  line reads `... at least 2 frames omitted ...`. Output is otherwise unchanged.
+  line reads `... at least 2 frames omitted ...`. Note omissions are always a
+  minimum for the same reason: the scan cannot classify every entry it did not
+  reach, so the summary reads `at least 3 notes omitted`. Exception-group
+  omissions use the same qualifier whenever the count is marked as a lower
+  bound — a member iterable whose tail could not be measured, or a child
+  collection that could not be read — and the marker then reads
+  `... and at least 2 more exceptions ...`. The structural marker is emitted
+  only for a positive count; a failed scan that proves no concrete omission is
+  reported by the truncation summary instead. Output is otherwise unchanged.
 - The logger's level is checked before anything is captured, and level and
   name filters at the front of the logger's filter list can also reject a
   record first. Once those accept it, capture runs before every other filter,

@@ -98,20 +98,27 @@ class PayloadTruncation(typ.TypedDict, total=False):
     args_truncated : bool, optional
         Whether any retained argument representation was shortened.
     notes_omitted : int, optional
-        Number of exception notes that were dropped.
+        Number of exception notes proven dropped; a lower bound when the scan
+        stops at its work ceiling or the byte budget refuses a note.
     notes_truncated : bool, optional
         Whether any retained note was shortened.
     frames_omitted : int, optional
         Number of stack frames that were dropped.
     frames_omitted_is_lower_bound : bool, optional
-        Whether ``frames_omitted`` is a lower bound rather than an exact
-        count, because the walk stopped before the end of the chain.
+        Whether ``frames_omitted`` is a lower bound, because the walk stopped
+        before the end of the chain.
     cause_omitted : bool, optional
         Whether an exception cause link was dropped.
     context_omitted : bool, optional
         Whether an exception context link was dropped.
     exceptions_omitted : int, optional
-        Number of exception-group members that were dropped.
+        Number of exception-group members proven dropped.
+    exceptions_omitted_is_lower_bound : bool, optional
+        Whether ``exceptions_omitted`` is a lower bound. Set when a generic
+        member iterable proves or fails with an unmeasured tail, when its
+        iterator cannot be created, or when the ``exceptions`` attribute cannot
+        be read or returns ``None``. A generic iterable that ends normally
+        before the width ceiling is not a lower bound.
     members_truncated : bool, optional
         Whether any exception-group member was shortened or dropped.
     failed_elements : int, optional
@@ -131,6 +138,7 @@ class PayloadTruncation(typ.TypedDict, total=False):
     cause_omitted: bool
     context_omitted: bool
     exceptions_omitted: int
+    exceptions_omitted_is_lower_bound: bool
     members_truncated: bool
     failed_elements: int
     budget_exhausted: bool

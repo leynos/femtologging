@@ -5,22 +5,24 @@
 //! container `strerror`, and summaries that must not claim more truncation than
 //! they caused.
 
+use std::ffi::CStr;
+
 use pyo3::prelude::*;
 
 use crate::test_utils::capture_limit_helpers::{capture_raised, marker};
 use crate::traceback_capture::CaptureLimits;
 
+/// Capture `source` and return its bounded message.
+fn captured_message(py: Python<'_>, source: &CStr) -> String {
+    capture_raised(py, source, &CaptureLimits::default()).message
+}
+
 #[test]
 fn an_os_error_with_a_container_strerror_stays_bounded() {
     Python::attach(|py| {
-        let payload = capture_raised(
-            py,
-            c"raise OSError(2, ['a', 'a'])",
-            &CaptureLimits::default(),
-        );
-
         assert_eq!(
-            payload.message, "[Errno 2] ['a', 'a']",
+            captured_message(py, c"raise OSError(2, ['a', 'a'])"),
+            "[Errno 2] ['a', 'a']",
             "the ordinary OSError form must be preserved"
         );
     });
@@ -139,14 +141,9 @@ raise ValueError(Named([1]))
 #[test]
 fn an_os_error_filename_survives_the_bounded_message() {
     Python::attach(|py| {
-        let payload = capture_raised(
-            py,
-            c"raise OSError(2, ['bad'], '/tmp/missing')",
-            &CaptureLimits::default(),
-        );
-
         assert_eq!(
-            payload.message, "[Errno 2] ['bad']: '/tmp/missing'",
+            captured_message(py, c"raise OSError(2, ['bad'], '/tmp/missing')"),
+            "[Errno 2] ['bad']: '/tmp/missing'",
             "the bounded form must keep the filename"
         );
     });

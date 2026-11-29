@@ -197,6 +197,9 @@ fn render_exception_group(
     let omitted = payload
         .truncation
         .map_or(0, |marker| marker.exceptions_omitted);
+    let is_lower_bound = payload
+        .truncation
+        .is_some_and(|marker| marker.exceptions_omitted_is_lower_bound);
     if payload.exceptions.is_empty() && omitted == 0 {
         return Ok(());
     }
@@ -215,10 +218,24 @@ fn render_exception_group(
         }
         member_writer.finish()?;
     }
-    if omitted > 0 {
-        writeln!(writer, "  ... and {omitted} more exceptions ...")?;
-    }
+    write_group_omission(writer, omitted, is_lower_bound)?;
     Ok(())
+}
+
+/// Write the tail marker for group members that were dropped.
+///
+/// An unmeasured tail proves a minimum rather than a remainder, so the
+/// qualifier is part of the marker whenever the count is a lower bound.
+fn write_group_omission(
+    writer: &mut dyn ExceptionWrite,
+    omitted: u32,
+    is_lower_bound: bool,
+) -> Result<(), Stopped> {
+    if omitted == 0 {
+        return Ok(());
+    }
+    let qualifier = if is_lower_bound { "at least " } else { "" };
+    writeln!(writer, "  ... and {qualifier}{omitted} more exceptions ...")
 }
 
 /// Render a standalone stack payload.

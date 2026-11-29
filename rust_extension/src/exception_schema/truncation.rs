@@ -69,7 +69,13 @@ pub struct PayloadTruncation {
     /// One or more retained argument representations were shortened.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub args_truncated: bool,
-    /// Number of notes dropped because the count ceiling was hit.
+    /// Number of notes proven dropped by the count or byte ceiling.
+    ///
+    /// The count is a lower bound. The scan classifies at most
+    /// `max_notes + 1` entries and may read one further entry to prove a tail,
+    /// so an entry it never reached is not evidence that it was a note;
+    /// consumers should render the count as "at least" rather than as an exact
+    /// total.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub notes_omitted: u32,
     /// One or more retained notes were shortened.
@@ -104,9 +110,24 @@ pub struct PayloadTruncation {
     /// The exception context was dropped because a traversal ceiling was hit.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub context_omitted: bool,
-    /// Number of exception-group children dropped.
+    /// Number of exception-group children proven dropped.
+    ///
+    /// The count is a lower bound when the group exposed a generic iterable
+    /// whose tail the scan could not measure, or when the child collection
+    /// could not be read at all. In those cases
+    /// [`Self::exceptions_omitted_is_lower_bound`] is set and consumers should
+    /// render the count as "at least"; a generic iterable that ends before the
+    /// width ceiling leaves an exact count.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub exceptions_omitted: u32,
+    /// `exceptions_omitted` is a lower bound rather than an exact count.
+    ///
+    /// Set when a generic member iterable either proves an unmeasured tail
+    /// exists or raises mid-scan, and when the `exceptions` attribute cannot
+    /// be read or returns `None`. A generic iterable that ends normally before
+    /// the width ceiling leaves the count exact.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exceptions_omitted_is_lower_bound: bool,
     /// One or more retained group members were themselves truncated.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub members_truncated: bool,
@@ -171,6 +192,7 @@ impl PayloadTruncation {
         self.exceptions_omitted = self
             .exceptions_omitted
             .saturating_add(other.exceptions_omitted);
+        self.exceptions_omitted_is_lower_bound |= other.exceptions_omitted_is_lower_bound;
         self.members_truncated |= other.members_truncated;
         self.failed_elements = self.failed_elements.saturating_add(other.failed_elements);
         self.budget_exhausted |= other.budget_exhausted;

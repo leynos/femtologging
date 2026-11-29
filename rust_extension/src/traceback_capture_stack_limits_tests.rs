@@ -30,12 +30,16 @@ use crate::traceback_capture::{CaptureLimits, capture_stack_with_limits};
 /// number of nested `def`s it wrote, and the ceiling has to be chosen with that
 /// count in hand.
 #[pyfunction]
+#[pyo3(signature = (max_frames, max_aggregate_bytes=None))]
 fn capture_stack_with_test_limits(
     py: Python<'_>,
     max_frames: usize,
+    max_aggregate_bytes: Option<usize>,
 ) -> PyResult<(Vec<String>, Option<u32>, bool)> {
     let limits = CaptureLimits {
         max_frames,
+        max_aggregate_bytes: max_aggregate_bytes
+            .unwrap_or_else(|| CaptureLimits::default().max_aggregate_bytes),
         ..CaptureLimits::default()
     };
     let payload = capture_stack_with_limits(py, &limits)?;
@@ -55,7 +59,16 @@ fn capture_stack_with_test_limits(
     Ok((functions, omitted, lower_bound))
 }
 
-/// Run `source` in a fresh namespace with the stack helper and `max_frames`
+/// The ceilings one stack-capture test applies.
+#[derive(Clone, Copy)]
+struct StackCeilings {
+    /// Maximum frames retained.
+    max_frames: usize,
+    /// Aggregate byte allowance, or `None` for the default.
+    max_aggregate_bytes: Option<usize>,
+}
+
+/// Run `source` in a fresh namespace with the stack helper and `ceilings`
 /// installed, then call the zero-argument `entry` and read back its result.
 ///
 /// The helper is deliberately absent from the real extension module, so the test
@@ -72,7 +85,7 @@ fn capture_stack_from(
     py: Python<'_>,
     source: &std::ffi::CStr,
     entry: &str,
-    max_frames: usize,
+    ceilings: StackCeilings,
 ) -> (Vec<String>, Option<u32>, bool) {
     let globals = PyDict::new(py);
     let module = PyModule::new(py, "_capture_limit_test_support")
@@ -85,8 +98,11 @@ fn capture_stack_from(
         .set_item("capture_stack_with_test_limits", helper)
         .expect("helper should be visible to the script");
     globals
-        .set_item("max_frames", max_frames)
+        .set_item("max_frames", ceilings.max_frames)
         .expect("the ceiling should be visible to the script");
+    globals
+        .set_item("max_aggregate_bytes", ceilings.max_aggregate_bytes)
+        .expect("the aggregate allowance should be visible to the script");
     py.run(source, Some(&globals), None)
         .expect("stack helper script should run");
     globals
@@ -121,10 +137,13 @@ def level_one():
     return capstack()
 
 def capstack():
-    return capture_stack_with_test_limits(max_frames)
+    return capture_stack_with_test_limits(max_frames, max_aggregate_bytes)
 ",
             "level_four",
-            3,
+            StackCeilings {
+                max_frames: 3,
+                max_aggregate_bytes: None,
+            },
         );
 
         assert_eq!(
@@ -165,10 +184,13 @@ def two():
     return one()
 
 def one():
-    return capture_stack_with_test_limits(max_frames)
+    return capture_stack_with_test_limits(max_frames, max_aggregate_bytes)
 ",
             "four",
-            2,
+            StackCeilings {
+                max_frames: 2,
+                max_aggregate_bytes: None,
+            },
         );
 
         assert_eq!(functions.len(), 2, "the ceiling should bound the payload");
@@ -188,10 +210,13 @@ def outer():
     return inner()
 
 def inner():
-    return capture_stack_with_test_limits(max_frames)
+    return capture_stack_with_test_limits(max_frames, max_aggregate_bytes)
 ",
             "outer",
-            8,
+            StackCeilings {
+                max_frames: 8,
+                max_aggregate_bytes: None,
+            },
         );
 
         assert_eq!(
@@ -206,6 +231,43 @@ def inner():
         assert!(
             !lower_bound,
             "a complete capture makes no lower-bound claim"
+        );
+    });
+}
+
+#[rstest]
+fn a_frame_refused_by_the_budget_is_a_lower_bound() {
+    Python::attach(|py| {
+        // One byte of aggregate allowance cannot hold a frame, so the
+        // innermost frame is refused before the loop sees an exhausted budget.
+        // The marker must not place that loss before the outer frames.
+        let (functions, omitted, lower_bound) = capture_stack_from(
+            py,
+            c"
+def inner():
+    return capture_stack_with_test_limits(max_frames, max_aggregate_bytes)
+
+def outer():
+    return inner()
+",
+            "outer",
+            StackCeilings {
+                max_frames: 8,
+                max_aggregate_bytes: Some(1),
+            },
+        );
+
+        assert!(
+            functions.is_empty(),
+            "a frame that cannot be charged is dropped"
+        );
+        assert!(
+            omitted.is_some_and(|count| count > 0),
+            "the refused frame and the unwalked tail are counted"
+        );
+        assert!(
+            lower_bound,
+            "a refused frame is not known to be an outer one"
         );
     });
 }

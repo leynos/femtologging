@@ -50,6 +50,7 @@ fn truncation_marker_json_round_trip() {
         cause_omitted: true,
         context_omitted: true,
         exceptions_omitted: 4,
+        exceptions_omitted_is_lower_bound: true,
         members_truncated: true,
         failed_elements: 3,
         budget_exhausted: true,

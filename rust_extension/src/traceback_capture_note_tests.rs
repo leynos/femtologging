@@ -5,13 +5,29 @@
 //! non-iterable value, mixed element types, and the extra iterator position that
 //! exists only to prove a tail was omitted.
 
+use std::ffi::CString;
+
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use rstest::rstest;
 
+use crate::exception_schema::ExceptionPayload;
 use crate::test_utils::capture_limit_helpers::{capture_raised, marker, tiny_limits};
 use crate::test_utils::traceback_test_helpers::create_value_error;
 use crate::traceback_capture::capture_exception;
+
+/// Capture an exception whose `__notes__` iterator follows `body`.
+///
+/// `body` is the code that decides what each `__next__` call returns, so each
+/// test keeps its own iteration shape visible while sharing the scaffolding
+/// that makes the iterator raise on a later call.
+fn capture_failing_notes(py: Python<'_>, body: &str) -> ExceptionPayload {
+    let source = format!(
+        "\nclass Noted:\n    def __init__(self):\n        self.step = 0\n\n    def __iter__(self):\n        return self\n\n    def __next__(self):\n        self.step += 1\n        {body}\n        raise RuntimeError('iterator failed')\n\nerror = ValueError('note')\nerror.__notes__ = Noted()\nraise error\n"
+    );
+    let source = CString::new(source).expect("source has no NUL bytes");
+    capture_raised(py, &source, &tiny_limits())
+}
 
 #[rstest]
 fn capture_exception_without_notes_returns_empty_notes() {
@@ -128,28 +144,8 @@ raise error
 #[rstest]
 fn a_failing_note_iterator_is_not_reported_as_a_ceiling_omission() {
     Python::attach(|py| {
-        let payload = capture_raised(
-            py,
-            c"
-class Noted:
-    def __init__(self):
-        self.step = 0
-
-    def __iter__(self):
-        return self
-
-    def __next__(self):
-        self.step += 1
-        if self.step == 1:
-            return 'first note'
-        raise RuntimeError('iterator failed')
-
-error = ValueError('note')
-error.__notes__ = Noted()
-raise error
-",
-            &tiny_limits(),
-        );
+        let payload =
+            capture_failing_notes(py, "if self.step == 1:\n            return 'first note'");
 
         assert_eq!(payload.notes, vec!["first note"]);
         let marker = marker(&payload);
@@ -189,28 +185,7 @@ raise error
 #[rstest]
 fn a_failing_final_probe_counts_as_a_failure() {
     Python::attach(|py| {
-        let payload = capture_raised(
-            py,
-            c"
-class Noted:
-    def __init__(self):
-        self.step = 0
-
-    def __iter__(self):
-        return self
-
-    def __next__(self):
-        self.step += 1
-        if self.step <= 2:
-            return 0
-        raise RuntimeError('iterator failed')
-
-error = ValueError('note')
-error.__notes__ = Noted()
-raise error
-",
-            &tiny_limits(),
-        );
+        let payload = capture_failing_notes(py, "if self.step <= 2:\n            return 0");
 
         let marker = marker(&payload);
         assert_eq!(marker.notes_omitted, 0, "no note was shown to be dropped");
@@ -255,5 +230,55 @@ raise error
 
         assert_eq!(payload.notes, vec!["a", "b"]);
         assert_eq!(marker(&payload).notes_omitted, 1);
+    });
+}
+
+#[rstest]
+fn a_notes_property_that_raises_is_reported_as_a_failed_read() {
+    Python::attach(|py| {
+        // A raised read is not a missing attribute: the loss must be reported
+        // rather than silently read as "no notes".
+        let payload = capture_raised(
+            py,
+            c"
+class Noted(ValueError):
+    @property
+    def __notes__(self):
+        raise RuntimeError('notes unavailable')
+
+raise Noted('note')
+",
+            &tiny_limits(),
+        );
+
+        assert!(payload.notes.is_empty());
+        assert_eq!(marker(&payload).failed_elements, 1);
+        assert_eq!(marker(&payload).notes_omitted, 0);
+    });
+}
+
+#[rstest]
+fn a_note_refused_by_the_budget_is_reported_as_omitted() {
+    Python::attach(|py| {
+        // The type, message and argument representation fit; the note does
+        // not, so the charge refuses it and the refusal is reported once.
+        let limits = crate::traceback_capture::CaptureLimits {
+            max_aggregate_bytes: 24,
+            ..tiny_limits()
+        };
+        let payload = capture_raised(
+            py,
+            c"
+error = ValueError('note')
+error.add_note('n' * 100)
+raise error
+",
+            &limits,
+        );
+
+        assert!(payload.notes.is_empty());
+        let marker = marker(&payload);
+        assert_eq!(marker.notes_omitted, 1);
+        assert!(marker.budget_exhausted);
     });
 }

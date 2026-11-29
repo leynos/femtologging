@@ -18,6 +18,44 @@ fn single_frame_exception() -> ExceptionPayload {
         .with_frames(vec![StackFrame::new("demo.py", 7, "main")])
 }
 
+/// The expected positions of a header, a marker and a retained frame.
+struct MarkerOrder {
+    /// Text that opens the rendered section.
+    header: &'static str,
+    /// Text that reports the omission.
+    marker: &'static str,
+    /// Text that identifies the retained frame.
+    frame: &'static str,
+}
+
+/// Assert that the marker sits between the header and the frame.
+///
+/// The position is the contract: a marker rendered anywhere else would not
+/// explain the data a reader is missing at that point.
+fn assert_marker_between(output: &str, order: MarkerOrder) {
+    let header = output.find(order.header).expect("header should be present");
+    let marker = output
+        .find(order.marker)
+        .expect("omission marker should be present");
+    let frame = output
+        .find(order.frame)
+        .expect("retained frame should be present");
+    assert!(
+        header < marker && marker < frame,
+        "marker must sit between the header and the retained frames: {output}"
+    );
+}
+
+/// Format a payload whose only nested exception is chained as cause or context.
+fn format_chained(nested: ExceptionPayload, is_cause: bool, marker: PayloadTruncation) -> String {
+    let payload = if is_cause {
+        ExceptionPayload::new("ValueError", "boom").with_cause(nested)
+    } else {
+        ExceptionPayload::new("ValueError", "boom").with_context(nested)
+    };
+    format_exception_payload(&payload.with_truncation(marker))
+}
+
 #[test]
 fn stack_frame_omission_marker_precedes_retained_frames() {
     let stack = StackTracePayload {
@@ -31,18 +69,13 @@ fn stack_frame_omission_marker_precedes_retained_frames() {
 
     let output = format_stack_payload(&stack);
 
-    let header = output
-        .find("Stack (most recent call last):\n")
-        .expect("stack header should be present");
-    let marker = output
-        .find("... 2 earlier frames omitted ...\n")
-        .expect("frame omission marker should be present");
-    let frame = output
-        .find("demo.py")
-        .expect("retained frame should be present");
-    assert!(
-        header < marker && marker < frame,
-        "marker must sit between the header and the retained frames: {output}"
+    assert_marker_between(
+        &output,
+        MarkerOrder {
+            header: "Stack (most recent call last):\n",
+            marker: "... 2 earlier frames omitted ...\n",
+            frame: "demo.py",
+        },
     );
 }
 
@@ -75,18 +108,13 @@ fn exception_frame_omission_marker_precedes_retained_frames() {
 
     let output = format_exception_payload(&payload);
 
-    let header = output
-        .find("Traceback (most recent call last):\n")
-        .expect("traceback header should be present");
-    let marker = output
-        .find("... 5 earlier frames omitted ...\n")
-        .expect("frame omission marker should be present");
-    let frame = output
-        .find("demo.py")
-        .expect("retained frame should be present");
-    assert!(
-        header < marker && marker < frame,
-        "marker must sit between the header and the retained frames: {output}"
+    assert_marker_between(
+        &output,
+        MarkerOrder {
+            header: "Traceback (most recent call last):\n",
+            marker: "... 5 earlier frames omitted ...\n",
+            frame: "demo.py",
+        },
     );
 }
 
@@ -117,41 +145,39 @@ fn dropped_cause_and_context_render_their_own_markers() {
     );
 }
 
-#[test]
-fn displayed_cause_does_not_render_an_omitted_cause_marker() {
-    let cause = ExceptionPayload::new("OSError", "root cause");
-    let payload = ExceptionPayload::new("ValueError", "boom")
-        .with_cause(cause)
-        .with_truncation(PayloadTruncation {
+#[rstest::rstest]
+#[case::displayed_cause(
+    true,
+    "root cause",
+    false,
+    "a retained cause must not also be reported as omitted"
+)]
+#[case::retained_context(
+    false,
+    "outer context",
+    true,
+    "the missing cause must still be reported beside a retained context"
+)]
+fn cause_marker_follows_whether_the_cause_is_displayed(
+    #[case] is_cause: bool,
+    #[case] message: &str,
+    #[case] marker_expected: bool,
+    #[case] reason: &str,
+) {
+    let output = format_chained(
+        ExceptionPayload::new("OSError", message),
+        is_cause,
+        PayloadTruncation {
             cause_omitted: true,
             ..Default::default()
-        });
-
-    let output = format_exception_payload(&payload);
-
-    assert!(output.contains("OSError: root cause"));
-    assert!(
-        !output.contains("... exception cause omitted ..."),
-        "a retained cause must not also be reported as omitted: {output}"
+        },
     );
-}
 
-#[test]
-fn retained_context_does_not_hide_an_omitted_cause() {
-    let context = ExceptionPayload::new("OSError", "outer context");
-    let payload = ExceptionPayload::new("ValueError", "boom")
-        .with_context(context)
-        .with_truncation(PayloadTruncation {
-            cause_omitted: true,
-            ..Default::default()
-        });
-
-    let output = format_exception_payload(&payload);
-
-    assert!(output.contains("OSError: outer context"));
-    assert!(
+    assert!(output.contains(&format!("OSError: {message}")));
+    assert_eq!(
         output.contains("... exception cause omitted ..."),
-        "the missing cause must still be reported beside a retained context: {output}"
+        marker_expected,
+        "{reason}: {output}"
     );
 }
 
@@ -178,18 +204,27 @@ fn suppressed_displayed_context_still_reports_the_omission() {
     );
 }
 
-#[test]
-fn group_omission_marker_reports_dropped_members() {
+#[rstest::rstest]
+#[case::exact(4, false)]
+#[case::lower_bound(2, true)]
+fn group_omission_marker_reports_dropped_members(
+    #[case] omitted: u32,
+    #[case] is_lower_bound: bool,
+) {
     let payload =
         ExceptionPayload::new("ExceptionGroup", "several").with_truncation(PayloadTruncation {
-            exceptions_omitted: 4,
+            exceptions_omitted: omitted,
+            exceptions_omitted_is_lower_bound: is_lower_bound,
             ..Default::default()
         });
 
     let output = format_exception_payload(&payload);
+    let qualifier = if is_lower_bound { "at least " } else { "" };
 
     assert!(
-        output.contains("  ... and 4 more exceptions ...\n"),
+        output.contains(&format!(
+            "  ... and {qualifier}{omitted} more exceptions ...\n"
+        )),
         "group marker should report the dropped members: {output}"
     );
 }
@@ -236,7 +271,7 @@ fn summary_reports_every_omission_without_a_structural_marker() {
 
     let expected = concat!(
         "... exception payload truncated (message truncated; 2 arguments omitted; ",
-        "argument representations truncated; 3 notes omitted; notes truncated; ",
+        "argument representations truncated; at least 3 notes omitted; notes truncated; ",
         "4 elements omitted after conversion failures; exception group members truncated; ",
         "capture budget exhausted) ...\n"
     );
