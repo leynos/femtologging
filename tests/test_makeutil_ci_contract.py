@@ -146,6 +146,12 @@ def test_a_valid_makeutil_pair_satisfies_every_helper() -> None:
         ),
         (
             _install(
+                uses="leynos/shared-actions/.github/actions/install-makeutil@8e6a325"
+            ),
+            "must use the pinned install-makeutil action",
+        ),
+        (
+            _install(
                 uses=(
                     "leynos/shared-actions/.github/actions/install-makeutil"
                     "@ebe2f3105334283441f4c915eb979a0f4b9f2c04"
@@ -172,18 +178,29 @@ def test_a_valid_makeutil_pair_satisfies_every_helper() -> None:
             "must not also run an install command",
         ),
         (
+            _install(**{"with": {}}),
+            "must take the action's default version",
+        ),
+        (
             _install(**{"with": {"version": "0.1.2"}}),
+            "must take the action's default version",
+        ),
+        (
+            _install(**{"with": {"expected-sha256-override": "0" * 64}}),
             "must take the action's default version",
         ),
     ],
     ids=[
         "mutable-branch",
         "mutable-tag",
+        "short-commit",
         "stale-commit",
         "source-install-action",
         "missing-reference",
         "source-install-command",
+        "empty-inputs",
         "version-override",
+        "digest-override",
     ],
 )
 def test_an_installation_mutation_is_refused(
@@ -267,6 +284,15 @@ def test_an_installation_mutation_is_refused(
         ),
         (
             _VALID_INSTALL,
+            _verify(
+                run=_VALID_SCRIPT.replace(
+                    _VERSION_CHECK_LINE, f"# {_VERSION_CHECK_LINE}"
+                )
+            ),
+            "must run exactly the checks it names",
+        ),
+        (
+            _VALID_INSTALL,
             _verify(run=_VALID_SCRIPT + "echo extra\n"),
             "must run exactly the checks it names",
         ),
@@ -298,6 +324,7 @@ def test_an_installation_mutation_is_refused(
         "verify-version-check-missing",
         "verify-parse-check-missing",
         "verify-complete-check-missing",
+        "verify-version-check-commented",
         "verify-extra-command",
         "verify-reordered-commands",
         "verify-named-version",
