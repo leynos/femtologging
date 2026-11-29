@@ -90,15 +90,12 @@ impl Walker<'_> {
             member_cut: false,
         };
         for child in &bounded.items {
-            match self.retain_member(child, at, marker) {
-                MemberOutcome::Retained(payload) => {
-                    tally.member_cut |= payload.truncation.is_some();
-                    retained.push(*payload);
-                }
-                MemberOutcome::NotAnException | MemberOutcome::Dropped => {
-                    tally.omitted = tally.omitted.saturating_add(1);
-                }
-            }
+            let Some(payload) = self.retain_member(child, at, marker) else {
+                tally.omitted = tally.omitted.saturating_add(1);
+                continue;
+            };
+            tally.member_cut |= payload.truncation.is_some();
+            retained.push(payload);
         }
         // A group counts as shortened when a member was cut or when a member was
         // dropped outright. `members_truncated` is the only such signal at the
@@ -109,7 +106,7 @@ impl Walker<'_> {
         retained
     }
 
-    /// Capture one group member, or report why it was dropped.
+    /// Capture one group member, or report that it was dropped.
     ///
     /// A member is dropped when it is not an exception, when it is already on
     /// the active path, or when the node allowance is spent. Only the last of
@@ -119,33 +116,19 @@ impl Walker<'_> {
         child: &Bound<'_, PyAny>,
         at: Recursion,
         marker: &mut PayloadTruncation,
-    ) -> MemberOutcome {
+    ) -> Option<ExceptionPayload> {
         if !is_exception(self.py, child) {
             marker.failed_elements = marker.failed_elements.saturating_add(1);
-            return MemberOutcome::NotAnException;
+            return None;
         }
         if self.active.contains(&identity(child)) || !self.budget.charge_node() {
             self.exhausted |= self.budget.is_exhausted();
-            return MemberOutcome::Dropped;
+            return None;
         }
         let (traceback, read_failed) = traceback_attribute(child);
         let source = TracebackSource::new(traceback.as_ref(), read_failed);
-        MemberOutcome::Retained(Box::new(self.visit(child, source, at.through_group())))
+        Some(self.visit(child, source, at.through_group()))
     }
-}
-
-/// What happened to one attempted group member.
-enum MemberOutcome {
-    /// The member was captured.
-    ///
-    /// The payload is boxed so the enum stays pointer-sized: a payload is much
-    /// larger than the two drop reasons, and every member would otherwise make
-    /// the outcome as large as itself.
-    Retained(Box<ExceptionPayload>),
-    /// The member was not an exception, so its failed read is already recorded.
-    NotAnException,
-    /// The member was already active or the node allowance was spent.
-    Dropped,
 }
 
 /// What happened to a group's members while they were retained.

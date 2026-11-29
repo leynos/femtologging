@@ -230,7 +230,9 @@ pub(super) fn bounded_sequence<'py>(
             return BoundedSequence {
                 items,
                 omitted: 0,
-                is_lower_bound: false,
+                // Nothing was scanned, so any count derived from this sequence
+                // is a minimum even though it is zero here.
+                is_lower_bound: true,
                 failed: true,
             };
         }

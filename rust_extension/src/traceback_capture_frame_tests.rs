@@ -172,3 +172,25 @@ exec(compile(source, str(target), 'exec'), {'__name__': 'long_module'})
         }
     });
 }
+
+#[rstest]
+fn frames_dropped_by_an_exhausted_budget_are_a_lower_bound() {
+    Python::attach(|py| {
+        // The aggregate allowance is spent on the type and message, so the
+        // retained frames are never converted. The count is exact but its
+        // position is not, and the formatter must not call them "earlier".
+        let limits = CaptureLimits {
+            max_aggregate_bytes: 8,
+            ..CaptureLimits::default()
+        };
+        let payload = capture_raised(py, c"raise ValueError('x' * 400)", &limits);
+
+        let marker = marker(&payload);
+        assert!(marker.frames_omitted > 0);
+        assert!(
+            marker.frames_omitted_is_lower_bound,
+            "a conversion skipped by the budget cannot claim an outer loss"
+        );
+        assert!(marker.budget_exhausted);
+    });
+}

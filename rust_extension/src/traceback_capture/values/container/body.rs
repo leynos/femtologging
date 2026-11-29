@@ -48,6 +48,8 @@ struct ContainerBody {
     shortened: bool,
     /// Whether this call's byte ceiling forced the cut.
     byte_cut: bool,
+    /// Whether a nested rendering was cut by the space this body allowed it.
+    clipped: bool,
     /// Whether an entry conversion failed.
     failed: bool,
 }
@@ -62,6 +64,7 @@ impl ContainerBody {
             kept: 0,
             shortened: false,
             byte_cut: false,
+            clipped: false,
             failed: false,
         }
     }
@@ -110,6 +113,9 @@ impl ContainerBody {
             }
         };
         self.shortened |= piece.truncated;
+        // A child cut by the piece limit this body computed is a cut by this
+        // call's byte allowance, which the aggregate accounting reads.
+        self.clipped |= piece.clipped;
         self.failed |= piece.failed;
         if !fits(&mut self.text, &piece.text, room) {
             self.shortened = true;
@@ -135,7 +141,7 @@ impl ContainerBody {
             // Only a cut by this call's byte allowance counts as clipped; item
             // and depth limits summarise without claiming the byte budget ran
             // out.
-            clipped: self.byte_cut || reclaimed,
+            clipped: self.byte_cut || reclaimed || self.clipped,
         }
     }
 

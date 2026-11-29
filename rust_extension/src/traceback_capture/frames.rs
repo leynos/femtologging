@@ -263,7 +263,11 @@ fn convert_traceback_frames(
         if capture.budget.is_exhausted()
             || !append_frame(request, capture.limits, capture.budget, &mut frames)
         {
+            // The dropped frame sits inside the retained window, so the count
+            // no longer proves the loss is at the outer end. The formatter uses
+            // the lower-bound flag to avoid claiming "earlier" frames.
             omitted += 1;
+            capture.marker.frames_omitted_is_lower_bound = true;
         }
     }
     frames.reverse();
