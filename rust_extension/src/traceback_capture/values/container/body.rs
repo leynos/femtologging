@@ -101,7 +101,11 @@ impl ContainerBody {
         let piece = match render_piece(piece, piece_limit, frame.depth + 1) {
             Some(piece) => piece,
             None => {
+                // The entry is missing from the body, so the text present is a
+                // prefix of the container even though no byte ceiling forced
+                // the cut. Marking it shortened keeps the marker honest.
                 self.failed = true;
+                self.shortened = true;
                 return false;
             }
         };

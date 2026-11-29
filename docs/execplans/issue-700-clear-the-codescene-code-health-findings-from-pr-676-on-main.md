@@ -144,6 +144,9 @@ ExecPlan files are excluded from every size count.
   `exceptions_omitted` had the same problem for generic child iterables. The
   marker gains `exceptions_omitted_is_lower_bound`, both formatters render "at
   least", and the group scan sets the flag when a tail could not be measured.
+- [x] (2026-11-29) CodeRabbit review round four found two marker gaps in the
+  refactored helpers: a raising probe was read as a tail, and a failed
+  container entry left the body looking complete. Both are fixed with tests.
 - [ ] `EP-M10` full gates, execplan closure and PR readiness.
 - [ ] Post-merge: verify `Coverage (main)` publishes and uploads the report.
 
@@ -259,6 +262,10 @@ ExecPlan files are excluded from every size count.
   for the common case. The flag follows the existing
   `frames_omitted_is_lower_bound` precedent and is a non-breaking optional
   schema field under the documented policy. Date/Author: 2026-11-29, agent.
+- D11. Fix the probe and failed-entry marker gaps rather than accept them as
+  pre-existing. Rationale: both make the marker claim a complete body that is
+  not complete, which is exactly the class of defect this work exists to
+  remove. Each fix is local and has a unit test. Date/Author: 2026-11-29, agent.
 
 ## Outcomes & retrospective
 
@@ -545,4 +552,5 @@ plus duplication in five other test modules
   is the full gate run, the hosted CodeScene confirmation and delivery.
 - 2026-11-29: Added the review rounds' corrections (tuple ceiling, group
   shortening, notes and group lower bounds) and the schema field the last one
-  needed. Remaining work is unchanged.
+  needed. Round four added the probe and failed-entry marker fixes. Remaining
+  work is unchanged.

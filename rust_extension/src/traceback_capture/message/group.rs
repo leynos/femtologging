@@ -45,6 +45,11 @@ impl MemberScan {
         }
     }
 
+    /// Count one failed member read.
+    fn record_failure(&mut self) {
+        self.failed = self.failed.saturating_add(1);
+    }
+
     /// Render one scanned position.
     fn push(&mut self, item: PyResult<Bound<'_, PyAny>>, limits: &CaptureLimits) {
         if self.kept > 0 {
@@ -53,7 +58,7 @@ impl MemberScan {
         match item {
             Ok(item) => self.push_repr(&item, limits),
             Err(_) => {
-                self.failed = self.failed.saturating_add(1);
+                self.record_failure();
                 self.rendered.push_str("<member unavailable>");
             }
         }
@@ -68,9 +73,21 @@ impl MemberScan {
                 self.rendered.push_str(&text.text);
             }
             _ => {
-                self.failed = self.failed.saturating_add(1);
+                self.record_failure();
                 self.rendered.push_str("<repr conversion failed>");
             }
+        }
+    }
+
+    /// Classify the position that decides whether a tail exists.
+    ///
+    /// Only a successful read proves a tail. An iterator that raises at the
+    /// probe position has failed, not shortened the sequence, so the failure is
+    /// counted instead of the tail flag being set.
+    fn push_probe(&mut self, item: PyResult<Bound<'_, PyAny>>) {
+        match item {
+            Ok(_) => self.tail = true,
+            Err(_) => self.record_failure(),
         }
     }
 
@@ -114,7 +131,7 @@ pub(super) fn group_members_text(value: &Bound<'_, PyAny>, limits: &CaptureLimit
     let probe = limits.max_group_width.saturating_add(1);
     for (index, item) in iterator.take(probe).enumerate() {
         if index == limits.max_group_width {
-            scan.tail = true;
+            scan.push_probe(item);
             break;
         }
         scan.push(item, limits);

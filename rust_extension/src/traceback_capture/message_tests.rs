@@ -221,3 +221,53 @@ fn a_retained_shortened_argument_is_reported_as_truncated() {
     assert_eq!(marker.args_omitted, 0);
     assert!(marker.args_truncated);
 }
+
+#[test]
+fn a_probe_failure_is_counted_instead_of_marking_a_tail() {
+    Python::attach(|py| {
+        // Two successful reads fill the width, then the iterator raises at the
+        // probe position. That is a conversion failure, not proof of a tail.
+        let globals = PyDict::new(py);
+        py.run(
+            c"
+class Failing:
+    def __init__(self):
+        self.remaining = 2
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self.remaining:
+            self.remaining -= 1
+            return ValueError('member')
+        raise RuntimeError('iterator failed')
+
+members = Failing()
+",
+            Some(&globals),
+            None,
+        )
+        .expect("iterator should build");
+        let members = globals
+            .get_item("members")
+            .expect("lookup should succeed")
+            .expect("members should be defined");
+        let limits = CaptureLimits {
+            max_group_width: 2,
+            ..CaptureLimits::default()
+        };
+
+        let rendered = group_members_text(&members, &limits);
+
+        assert_eq!(
+            rendered.failed, 1,
+            "the raising probe must be counted as a conversion failure"
+        );
+        assert!(
+            !rendered.text.text.ends_with(", ...]"),
+            "a failed probe does not prove that a tail exists: {:?}",
+            rendered.text.text
+        );
+    });
+}

@@ -1,6 +1,6 @@
 //! Container rendering at the item, depth and byte ceilings.
 
-use pyo3::types::{PyFrozenSet, PyList, PySet, PyTuple};
+use pyo3::types::{PyDict, PyFrozenSet, PyList, PySet, PyTuple};
 use rstest::rstest;
 
 use super::*;
@@ -119,5 +119,36 @@ fn a_singleton_tuple_reserves_its_trailing_comma() {
             tight.text
         );
         assert!(tight.truncated, "a cut rendering must say so");
+    });
+}
+
+#[test]
+fn a_failing_entry_marks_the_container_as_shortened() {
+    Python::attach(|py| {
+        let globals = PyDict::new(py);
+        py.run(
+            c"
+class BadRepr:
+    def __repr__(self):
+        raise RuntimeError('no repr')
+
+value = [1, BadRepr(), 3]
+",
+            Some(&globals),
+            None,
+        )
+        .expect("script should run");
+        let value = globals
+            .get_item("value")
+            .expect("lookup should succeed")
+            .expect("value should be defined");
+        let rendered = render(&value, 64, 0).expect("a list should render");
+
+        assert_eq!(
+            rendered.text, "[1, ...]",
+            "the entries after the failure must not read as complete"
+        );
+        assert!(rendered.truncated, "a missing entry shortens the body");
+        assert!(rendered.failed, "the failed conversion is still reported");
     });
 }
