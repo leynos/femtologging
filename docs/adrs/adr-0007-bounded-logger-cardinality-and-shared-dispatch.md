@@ -267,3 +267,26 @@ and `rust_extension/src/logger/dispatcher/mod.rs`. Only the pointers changed;
 the decision, its drivers and its consequences remain as accepted on
 2026-10-16. This addendum records that edit rather than leaving an accepted
 record silently rewritten.
+
+## Addendum — 2026-11-28: zero-shard refusal and unexpected-job reporting
+
+Two consequences of this decision were made explicit after the fact.
+
+**A pool of zero shards is refused, not deferred.** `Shards::from_started`
+returns `DispatcherError::invalid_pool` with an `io::ErrorKind::InvalidInput`
+source when it is given no shard, so `Dispatcher::assign_shard` can answer with
+a shard on every call rather than returning an option no caller could handle.
+The refusal happens at construction, not at the first assignment: a pool that
+cannot exist should not be constructible. This is the same invariant the "first
+shard stored apart" shape encodes, stated as a reported error rather than an
+unreachable panic.
+
+**An unexpected job is a defect, not backpressure.** `AdmissionRefusal` has two
+variants. `Record` is the ordinary capacity refusal: the record comes back, the
+caller counts it and emits the rate-limited "dispatch capacity exhausted"
+warning. `UnexpectedJob` describes a queue returning a job that `Shard::admit`
+never sent, which no capacity condition can produce. It is reported through its
+own stable diagnostic (`operation=producer_queue_dispatch`,
+`refusal=unexpected_job`) rather than counted among capacity drops, because
+reusing the capacity wording would hide a logic error inside expected load.
+ADR-0007's decision on bounded cardinally is unchanged by either point.

@@ -11,7 +11,7 @@ use crate::filters::FilterContext;
 use crate::handler::FemtoHandlerTrait;
 use crate::level::FemtoLevel;
 use crate::log_context;
-use crate::log_record::{FemtoLogRecord, RecordMetadata};
+use crate::log_record::FemtoLogRecord;
 use crate::manager;
 
 mod admission;
@@ -19,7 +19,16 @@ mod admission;
 #[cfg(feature = "python")]
 mod context_capture;
 
+mod drop_diagnostic;
+mod entry;
 mod handler_filters;
+
+// The convenience-function test is the only caller of the diagnostic wording;
+// without the gate, `-D unused-imports` fails a build with tests compiled out.
+#[cfg(test)]
+pub(crate) use self::drop_diagnostic::context_drop_diagnostic;
+// Named by the prebuilt-record path in this module and by its unit test.
+pub(crate) use self::drop_diagnostic::report_context_drop;
 
 #[cfg(all(test, not(loom)))]
 use super::HandlerAttachment;
@@ -90,50 +99,6 @@ impl FemtoLogger {
         Some(msg)
     }
 
-    /// Log a message at the given level (Rust-only API).
-    ///
-    /// This method is a simplified version of the PyO3-exposed `log` method
-    /// for pure Rust callers. It does not support `exc_info` or `stack_info`.
-    pub fn log(&self, level: FemtoLevel, message: &str) -> Option<String> {
-        if self.refuse_if_disabled() {
-            return None;
-        }
-        let record = FemtoLogRecord::new(&self.name, level, message);
-        self.log_record(record)
-    }
-
-    /// Log a message with explicit source location metadata.
-    ///
-    /// Used by the [`femtolog_info!`] family of macros and the Python
-    /// convenience functions to attach caller-captured source information
-    /// (filename, line number, module path) to the record before filtering
-    /// and dispatch.
-    ///
-    /// # Examples
-    ///
-    /// ```rust,ignore
-    /// use femtologging_rs::{FemtoLevel, FemtoLogger, RecordMetadata};
-    ///
-    /// let logger = FemtoLogger::new("example".into());
-    /// let metadata = RecordMetadata {
-    ///     filename: "main.rs".into(),
-    ///     line_number: 42,
-    ///     module_path: "example".into(),
-    ///     ..Default::default()
-    /// };
-    /// logger.log_with_metadata(FemtoLevel::Info, "hello", metadata);
-    /// ```
-    pub fn log_with_metadata(
-        &self,
-        level: FemtoLevel,
-        message: &str,
-        metadata: RecordMetadata,
-    ) -> Option<String> {
-        self.log_prebuilt(FemtoLogRecord::with_metadata(
-            &self.name, level, message, metadata,
-        ))
-    }
-
     /// Log a record the caller has already assembled.
     ///
     /// The bridge adapters build their records themselves, which keeps any
@@ -141,7 +106,22 @@ impl FemtoLogger {
     /// attached before it arrives, and every stage from here on carries it
     /// unchanged through filtering, the handler-filter snapshot and parent
     /// propagation.
-    pub(crate) fn log_prebuilt(&self, mut record: FemtoLogRecord) -> Option<String> {
+    pub(crate) fn log_prebuilt(&self, record: FemtoLogRecord) -> Option<String> {
+        self.log_prebuilt_to(std::io::stderr(), record)
+    }
+
+    /// Log a record the caller has already assembled, reporting to `writer`.
+    ///
+    /// The writer is the seam that makes the invalid-context diagnostic
+    /// observable: [`Self::log_prebuilt`] supplies the process's stderr, which
+    /// a test cannot read without redirecting a file descriptor, while a test
+    /// supplies a `Vec` and asserts the exact bytes. Everything else is shared,
+    /// so a test cannot pass by exercising a path production does not take.
+    pub(crate) fn log_prebuilt_to(
+        &self,
+        mut writer: impl std::io::Write,
+        mut record: FemtoLogRecord,
+    ) -> Option<String> {
         if self.refuse_if_disabled() {
             return None;
         }
@@ -153,7 +133,12 @@ impl FemtoLogger {
                 Err(err) => {
                     self.context_dropped_records
                         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    eprintln!("FemtoLogger: dropping record due to invalid context payload: {err}");
+                    // No `log` backend is installed by default, so a warning sent
+                    // through the facade would be dropped and a caller that never
+                    // installed the bridge would lose the only diagnostic for a
+                    // record this path discards. A failed write must not take
+                    // down the logging path, so its result is discarded.
+                    drop(report_context_drop(&mut writer, &err));
                     return None;
                 }
             };
@@ -161,24 +146,6 @@ impl FemtoLogger {
             return None;
         }
         record.metadata_mut().key_values = merged_key_values;
-        self.log_record(record)
-    }
-
-    /// Log a record whose context was captured by the Python caller.
-    ///
-    /// Python task-local context is already present in `metadata`; Rust
-    /// thread-local context is deliberately not merged a second time.
-    #[cfg(feature = "python")]
-    pub(crate) fn log_with_explicit_metadata(
-        &self,
-        level: FemtoLevel,
-        message: &str,
-        metadata: RecordMetadata,
-    ) -> Option<String> {
-        if self.refuse_if_disabled() || !self.is_enabled_for(level) {
-            return None;
-        }
-        let record = FemtoLogRecord::with_metadata(&self.name, level, message, metadata);
         self.log_record(record)
     }
 
@@ -231,7 +198,7 @@ impl FemtoLogger {
     }
 
     /// Decode the logger's validated atomic representation.
-    pub(crate) fn level_from_raw(level: u8) -> FemtoLevel {
+    pub(crate) const fn level_from_raw(level: u8) -> FemtoLevel {
         match level {
             0 => FemtoLevel::Trace,
             1 => FemtoLevel::Debug,
@@ -298,7 +265,7 @@ impl FemtoLogger {
 
     /// Queue a record for this logger's local handlers on its dispatch shard.
     fn send_to_local_handlers(&self, record: FemtoLogRecord) {
-        let Some((record, handlers)) = self.select_local_handlers(record) else {
+        let Some((filtered_record, handlers)) = self.select_local_handlers(record) else {
             return;
         };
         #[cfg(feature = "tracing-compat")]
@@ -311,12 +278,12 @@ impl FemtoLogger {
         ) {
             Ok(context) => context,
             Err(error) => {
-                self.record_context_capture_failure(error);
+                self.record_context_capture_failure(&error);
                 return;
             }
         };
         let queued = Box::new(QueuedRecord {
-            record,
+            record: filtered_record,
             handlers,
             #[cfg(feature = "python")]
             context,
@@ -379,3 +346,15 @@ impl FemtoLogger {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "report_context_drop_tests.rs"]
+mod report_context_drop_tests;
+
+#[cfg(all(test, feature = "python"))]
+#[path = "log_prebuilt_drop_tests.rs"]
+mod log_prebuilt_drop_tests;
+
+#[cfg(test)]
+#[path = "producer_const_eval_tests.rs"]
+mod producer_const_eval_tests;

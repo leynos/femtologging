@@ -64,8 +64,13 @@ The logger follows the same file-size discipline. `rust_extension/src/logger`
 now splits responsibilities between:
 
 1. `mod.rs` — the public `FemtoLogger` surface, shared state, and PyO3 methods.
-2. `producer/mod.rs` — producer-path level checks, filter evaluation, and
-   dispatch.
+2. `producer/mod.rs` — producer-path level checks, filter evaluation, handler
+   snapshotting, and dispatch. The logging entry points (`log`,
+   `log_with_metadata`, `log_with_explicit_metadata`) live in
+   `producer/entry.rs`, the invalid-context diagnostic in
+   `producer/drop_diagnostic.rs`, admission classification in
+   `producer/admission.rs`, and the handler-filter chain in
+   `producer/handler_filters.rs`.
 3. `worker.rs` — the logger's construction path: it resolves the shared pool
    and stores the shard the logger was assigned.
 4. `dispatcher/mod.rs` — the process-wide pool of dispatch shards, its fallible
@@ -76,6 +81,15 @@ now splits responsibilities between:
    (`budget.rs`), and the worker loop that runs each handler under
    `catch_unwind` (`worker.rs`). The drain barrier is what `Drop` and `flush()`
    wait on.
+6. `dispatcher/shards.rs` — the pool's started shards. The first is stored
+   apart from the rest, so a pool of zero shards cannot be built and a slot
+   lookup past the end falls back to that first shard. Compiled only when
+   `loom` is not set, together with `dispatcher/shards_tests.rs` and
+   `dispatcher/shards_property_tests.rs`: `dispatcher/mod.rs` declares
+   `mod shards` under `#[cfg(not(loom))]`, because a Loom model owns its own
+   single shard and has no pool to hold a list of them. Including the module
+   there would leave it with no caller, and the Loom Clippy lane denies
+   warnings.
 
 The split matters beyond file size: shard cardinality is now a property of the
 machine rather than of the logger count, so `dispatcher/mod.rs` is where the
