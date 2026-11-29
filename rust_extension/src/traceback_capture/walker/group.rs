@@ -88,7 +88,7 @@ impl Walker<'_> {
             match self.retain_member(child, at, marker) {
                 MemberOutcome::Retained(payload) => {
                     tally.member_cut |= payload.truncation.is_some();
-                    retained.push(payload);
+                    retained.push(*payload);
                 }
                 MemberOutcome::NotAnException | MemberOutcome::Dropped => {
                     tally.omitted = tally.omitted.saturating_add(1);
@@ -125,14 +125,18 @@ impl Walker<'_> {
         }
         let (traceback, read_failed) = traceback_attribute(child);
         let source = TracebackSource::new(traceback.as_ref(), read_failed);
-        MemberOutcome::Retained(self.visit(child, source, at.through_group()))
+        MemberOutcome::Retained(Box::new(self.visit(child, source, at.through_group())))
     }
 }
 
 /// What happened to one attempted group member.
 enum MemberOutcome {
     /// The member was captured.
-    Retained(ExceptionPayload),
+    ///
+    /// The payload is boxed so the enum stays pointer-sized: a payload is much
+    /// larger than the two drop reasons, and every member would otherwise make
+    /// the outcome as large as itself.
+    Retained(Box<ExceptionPayload>),
     /// The member was not an exception, so its failed read is already recorded.
     NotAnException,
     /// The member was already active or the node allowance was spent.
