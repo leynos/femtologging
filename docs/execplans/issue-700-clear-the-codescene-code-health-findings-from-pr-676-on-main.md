@@ -162,8 +162,21 @@ ExecPlan files are excluded from every size count.
 - [x] (2026-11-29) Final rebase onto main `c27b6695` (the #699 fix), dropping
   the superseded shim and split commits; the branch now carries the code-health
   work and this ExecPlan only.
-- [ ] `EP-M10` final gate run on the rebased head, PR readiness and merge.
+- [x] (2026-11-29) Final twelve-step gate run on `4bd6afd8` passed on a stable
+  head: `cargo fetch --locked`, `make build`, `make check-fmt`, the four Cargo
+  lanes (1298 tests in the main binary), `pytest --doctest-modules` (2457
+  passed, 15 skipped), `make makeutil`, `make loom-runner-test`,
+  `make lint-rust` and `make typecheck`.
+- [x] (2026-11-29) Hosted CI on `4bd6afd8` passes 3.12-3.14, every wheel
+  platform, `verify-wheel-install`, CodeScene and Gecko; the experimental 3.15
+  lane is the allowed failure that also fails on recent merged PRs.
+- [ ] `EP-M10` PR readiness and merge.
 - [ ] Post-merge: verify `Coverage (main)` publishes and uploads the report.
+  Blocked on the `codescene` environment: its run on the base commit produced
+  the artefact but skipped the upload because `CS_ACCESS_TOKEN` was absent
+  (`available="false"`, run 46259747903, job 141340362035). Restoring the
+  secret is an operator action; the plan records it as an environment blocker
+  rather than a code defect.
 
 ## Surprises & discoveries
 
@@ -321,8 +334,23 @@ recorded, as were the sdist tests passing under CPython 3.12 and 3.14. The
 hosted CodeScene check reported "Quality Gate Passed", six gates passed and
 fourteen files at 10.00. The final rebase onto main `c27b6695` dropped the
 superseded sdist-shim commits and brought in main's release changes, so those
-results are retained as pre-rebase evidence only; the gate run on the final
-head is recorded in `Progress` when it completes.
+results are retained as pre-rebase evidence only.
+
+The final twelve-step gate run on `4bd6afd8` then passed every step:
+`cargo fetch --locked`, `make build`, `make check-fmt`, the four Cargo lanes
+(1298 tests in the main binary), `pytest --doctest-modules` (2457 passed, 15
+skipped, 68 snapshots), `make makeutil`, `make loom-runner-test`,
+`make lint-rust` (including Whitaker, with the lane driver on Python 3.13) and
+`make typecheck`. The scrutineer confirmed the head stayed `4bd6afd8`
+throughout and no admission fault occurred. Hosted CI on the same head passed
+3.12-3.14, every wheel platform, `verify-wheel-install`, CodeScene and Gecko.
+
+The publication half cannot be verified yet. The base commit's
+`Coverage (main)` run (46259747903) measured all three lanes and produced
+`codescene-report`, but `coverage-upload` skipped its upload step because
+`CS_ACCESS_TOKEN` was absent (`available="false"`, job 141340362035). That is
+an environment/secret blocker for an operator to restore, not a defect this
+branch can fix; the merged-run check remains the post-merge task.
 
 The review-driven fixes have red-to-green evidence. Reverting all seven fixes
 in the working tree and running the Python-gated lib suite made exactly the
@@ -642,3 +670,8 @@ plus duplication in five other test modules
   characterization and seam evidence obligations with their rationale, and
   recorded `cargo fetch --locked` plus the exact pytest environment as the
   remaining `make test` recipe steps.
+- 2026-11-29: Rebased onto `c27b6695` after main's #706 superseded the
+  test-side publication fix; dropped the shim, its regression test and the
+  split module, recorded the final twelve-step gate run on `4bd6afd8`, and
+  escalated the missing `CS_ACCESS_TOKEN` as the remaining publication blocker
+  for `EP-M10`.
