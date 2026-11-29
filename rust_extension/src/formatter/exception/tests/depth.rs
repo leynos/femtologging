@@ -155,6 +155,11 @@ fn chain_beyond_the_limit_replaces_the_whole_excess_subtree(
         marker < separator && separator < retained,
         "{description}: the marker, separator and retained body must be ordered: {output}"
     );
+    assert_retained_order(
+        &output,
+        &["Level2: group 2", "Level3: group 3", "Level4: group 4"],
+        description,
+    );
 }
 
 #[rstest]
