@@ -184,7 +184,47 @@ def write_argument_recorder(directory: Path, name: str, body: str) -> Path:
 # The release workflow pins CPython 3.12 because its job installs it, but the
 # test lanes run several interpreters. Match only a command at the start of a
 # line so heredoc content is left untouched.
-_PYTHON_COMMAND = re.compile(r"(?m)^([ \t]*)python3(?:\.\d+)?(?=[ \t])")
+_PYTHON_COMMAND = re.compile(r"(?m)^([ \t]*)(python3(?:\.\d+)?)(?=[ \t])")
+
+
+def _find_python_command(script: str) -> re.Match[str]:
+    """Return the first line-leading Python 3 command in *script*.
+
+    Returns
+    -------
+    re.Match[str]
+        The match whose second group is the command word.
+
+    Raises
+    ------
+    ValueError
+        If *script* has no Python 3 interpreter command.
+    """
+    match = _PYTHON_COMMAND.search(script)
+    if match is None:
+        message = "The step script has no Python 3 interpreter command"
+        raise ValueError(message)
+    return match
+
+
+def python_interpreter_command(script: str) -> str:
+    r"""Return the Python 3 command a checked-in step script invokes.
+
+    The release job and the test lanes name the interpreter in the workflow
+    step rather than in the test. Reading the name from the script keeps test
+    doubles aligned with the checked-in command.
+
+    Returns
+    -------
+    str
+        The command word, for example ``python3.12``.
+
+    Examples
+    --------
+    >>> python_interpreter_command("python3.12 -V\n")
+    'python3.12'
+    """
+    return _find_python_command(script).group(2)
 
 
 def with_running_interpreter(script: str) -> str:
@@ -200,11 +240,6 @@ def with_running_interpreter(script: str) -> str:
         *script* with its Python 3 command replaced by the quoted
         ``sys.executable``.
 
-    Raises
-    ------
-    ValueError
-        If *script* has no Python 3 interpreter command.
-
     Examples
     --------
     >>> script = '''set -euo pipefail
@@ -213,13 +248,7 @@ def with_running_interpreter(script: str) -> str:
     >>> with_running_interpreter(script).splitlines()[1].endswith(" - <<'PY'")
     True
     """
-
-    def substitute(match: re.Match[str]) -> str:
-        """Replace the interpreter while keeping the line's indentation."""
-        return f"{match.group(1)}{shlex.quote(sys.executable)}"
-
-    rewritten, substitutions = _PYTHON_COMMAND.subn(substitute, script, count=1)
-    if substitutions != 1:
-        message = "The step script has no Python 3 interpreter command"
-        raise ValueError(message)
-    return rewritten
+    match = _find_python_command(script)
+    start, end = match.span()
+    replacement = f"{match.group(1)}{shlex.quote(sys.executable)}"
+    return f"{script[:start]}{replacement}{script[end:]}"
