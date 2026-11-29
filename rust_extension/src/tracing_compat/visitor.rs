@@ -142,7 +142,10 @@ impl FieldCaptureVisitor {
             return;
         }
         let previous_len = self.key_values.get(field.name()).map(String::len);
-        let Some(room) = self.budget.format_room(field.name(), previous_len) else {
+        let Some(room) = self
+            .budget
+            .try_reserve_format_room(field.name(), previous_len)
+        else {
             return;
         };
         let text = format(room);
@@ -164,20 +167,21 @@ impl FieldCaptureVisitor {
             return;
         }
         let previous_len = self.key_values.get(field.name()).map(String::len);
-        let retained = match self
-            .budget
-            .admit_replacement(field.name(), value.len(), previous_len)
-        {
-            ReplacementAdmission::Fits => value,
-            ReplacementAdmission::Capped(cap) => {
-                let bounded = truncate_text(value, cap);
-                if bounded.is_truncated() {
-                    self.budget.record_truncated_value();
+        let retained =
+            match self
+                .budget
+                .try_reserve_replacement(field.name(), value.len(), previous_len)
+            {
+                ReplacementAdmission::Fits => value,
+                ReplacementAdmission::Capped(cap) => {
+                    let bounded = truncate_text(value, cap);
+                    if bounded.is_truncated() {
+                        self.budget.record_truncated_value();
+                    }
+                    bounded.into_string()
                 }
-                bounded.into_string()
-            }
-            ReplacementAdmission::Omitted => return,
-        };
+                ReplacementAdmission::Omitted => return,
+            };
         self.commit_field(field, retained);
     }
 
@@ -187,20 +191,21 @@ impl FieldCaptureVisitor {
             return;
         }
         let previous_len = self.key_values.get(field.name()).map(String::len);
-        let retained = match self
-            .budget
-            .admit_replacement(field.name(), value.len(), previous_len)
-        {
-            ReplacementAdmission::Fits => value.to_owned(),
-            ReplacementAdmission::Capped(cap) => {
-                let bounded = truncate_text(value, cap);
-                if bounded.is_truncated() {
-                    self.budget.record_truncated_value();
+        let retained =
+            match self
+                .budget
+                .try_reserve_replacement(field.name(), value.len(), previous_len)
+            {
+                ReplacementAdmission::Fits => value.to_owned(),
+                ReplacementAdmission::Capped(cap) => {
+                    let bounded = truncate_text(value, cap);
+                    if bounded.is_truncated() {
+                        self.budget.record_truncated_value();
+                    }
+                    bounded.into_string()
                 }
-                bounded.into_string()
-            }
-            ReplacementAdmission::Omitted => return,
-        };
+                ReplacementAdmission::Omitted => return,
+            };
         self.commit_field(field, retained);
     }
 

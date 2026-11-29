@@ -17,7 +17,6 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 
 use pyo3::prelude::*;
 use tracing::{Event, Level, Subscriber, span::Attributes, span::Id, span::Record};
@@ -26,12 +25,14 @@ use tracing_subscriber::registry::LookupSpan;
 
 use crate::http_handler::transport_origin;
 use crate::level::FemtoLevel;
-use crate::log_record::{FemtoLogRecord, RecordMetadata, RecordOrigin};
+use crate::log_record::{RecordMetadata, RecordOrigin};
 use crate::manager;
 
 mod bounded_text;
 mod capture_budget;
 mod diagnostics;
+mod enqueue;
+mod message;
 pub mod python;
 mod span_merge;
 mod visitor;
@@ -67,11 +68,8 @@ mod origin_tests;
 #[path = "cardinality_tests.rs"]
 mod cardinality_tests;
 
-use bounded_text::{BoundedText, BoundedWriter};
-use capture_budget::{CaptureLoss, MAX_TRACING_MESSAGE_BYTES};
-
-/// Message used when a tracing event has no `message` field.
-const FALLBACK_EVENT_MESSAGE: &str = "tracing event";
+use capture_budget::CaptureLoss;
+use enqueue::{PreparedRecord, enqueue_record};
 
 /// Span fields captured at creation or update until an event merges them.
 ///
@@ -189,14 +187,46 @@ impl FemtoTracingLayer {
         (metadata, loss)
     }
 
-    /// Resolve an event's logger and queue the captured record.
+    /// Resolve the event's logger and confirm that its level is enabled.
     ///
     /// A target that cannot be resolved, or a logger that refuses the event by
     /// level, drops the event silently, matching the layer's enablement
-    /// decision. `captured.origin` is the transport marker taken before field
-    /// capture, so HTTP-worker diagnostics keep their provenance through the
-    /// queue. The returned losses also include any capture performed before an
-    /// early return, because bounding already happened on the caller's thread.
+    /// decision.
+    fn enabled_event_logger(
+        py: Python<'_>,
+        event: &Event<'_>,
+    ) -> Option<(Py<crate::FemtoLogger>, FemtoLevel)> {
+        let (_, logger) = Self::resolve_logger(py, event.metadata().target())?;
+        let level = Self::map_level(*event.metadata().level());
+        {
+            let guarded = logger.borrow(py);
+            if guarded.refuse_if_disabled() || !guarded.is_enabled_for(level) {
+                return None;
+            }
+        }
+        Some((logger, level))
+    }
+
+    /// Take the explicit message, or build and account for the fallback.
+    fn event_message(fields: &mut visitor::CapturedFields, loss: &mut CaptureLoss) -> String {
+        match fields.message.take() {
+            Some(message) => message,
+            None => {
+                let fallback = message::fallback_message(&fields.key_values);
+                if fallback.is_truncated() {
+                    loss.record_truncated_value();
+                }
+                fallback.into_string()
+            }
+        }
+    }
+
+    /// Resolve, capture and queue an event, returning the losses per stage.
+    ///
+    /// `captured.origin` is the transport marker taken before field capture, so
+    /// HTTP-worker diagnostics keep their provenance through the queue. The
+    /// returned losses also include any capture performed before an early
+    /// return, because bounding already happened on the caller's thread.
     fn dispatch_event<S>(
         py: Python<'_>,
         event: &Event<'_>,
@@ -213,61 +243,35 @@ impl FemtoTracingLayer {
             spans: CaptureLoss::default(),
         };
 
-        let Some((_, logger)) = Self::resolve_logger(py, event.metadata().target()) else {
+        let Some((logger, level)) = Self::enabled_event_logger(py, event) else {
             return no_span_loss;
         };
-
-        let level = Self::map_level(*event.metadata().level());
-        {
-            let guarded = logger.borrow(py);
-            if guarded.refuse_if_disabled() || !guarded.is_enabled_for(level) {
-                return no_span_loss;
-            }
-        }
-
-        let message = match fields.message.take() {
-            Some(message) => message,
-            None => {
-                let fallback = Self::fallback_message(&fields.key_values);
-                if fallback.is_truncated() {
-                    field_loss.record_truncated_value();
-                }
-                fallback.into_string()
-            }
-        };
+        let message = Self::event_message(&mut fields, &mut field_loss);
         let (metadata, span_loss) = Self::build_record_metadata(event, ctx, fields.key_values);
-
-        let guarded = logger.borrow(py);
-        let prebuilt = FemtoLogRecord::with_metadata(guarded.name(), level, &message, metadata)
-            .with_origin(captured.origin);
-        let _ = guarded.log_prebuilt(prebuilt);
+        enqueue_record(
+            py,
+            PreparedRecord {
+                logger: &logger,
+                level,
+                message: &message,
+                metadata,
+                origin: captured.origin,
+            },
+        );
         EventCaptureLosses {
             fields: field_loss,
             spans: span_loss,
         }
     }
+}
 
-    /// Build a stable fallback message from captured fields when no message exists.
-    ///
-    /// The rendering is written incrementally into a bounded sink so a
-    /// message-less event cannot duplicate its whole metadata payload as a
-    /// second allocation. The prefix stays readable when the cap is reached.
-    fn fallback_message(key_values: &BTreeMap<String, String>) -> BoundedText {
-        if key_values.is_empty() {
-            return BoundedText::complete(FALLBACK_EVENT_MESSAGE.to_owned());
-        }
-
-        let mut writer = BoundedWriter::new(MAX_TRACING_MESSAGE_BYTES);
-        let _ = writer.write_str(FALLBACK_EVENT_MESSAGE);
-        let _ = writer.write_str(" (");
-        for (index, (key, value)) in key_values.iter().enumerate() {
-            if index > 0 {
-                let _ = writer.write_str(", ");
-            }
-            let _ = write!(writer, "{key}={value}");
-        }
-        let _ = writer.write_str(")");
-        writer.finish()
+/// Report each affected capture stage as its own capture loss.
+fn report_event_losses(reporter: &diagnostics::CaptureReporter, losses: EventCaptureLosses) {
+    if losses.fields.is_loss() {
+        reporter.record_loss();
+    }
+    if losses.spans.is_loss() {
+        reporter.record_loss();
     }
 }
 
@@ -385,11 +389,6 @@ where
             origin,
         };
         let losses = Python::attach(|py| Self::dispatch_event(py, event, &ctx, captured));
-        if losses.fields.is_loss() {
-            diagnostics::record_capture_loss();
-        }
-        if losses.spans.is_loss() {
-            diagnostics::record_capture_loss();
-        }
+        report_event_losses(diagnostics::default_reporter(), losses);
     }
 }

@@ -16,36 +16,91 @@
 //!
 //! Warnings are rate limited through the same [`RateLimitedWarner`] used by the
 //! `log` bridge, so a stream of oversized events produces one bounded stderr
-//! line per interval rather than one per event.
+//! line per interval rather than one per event. The producer only updates
+//! atomics and tries a non-blocking send into a bounded sink; a dedicated
+//! writer thread performs the blocking stderr write. A stalled diagnostic
+//! stream therefore cannot block an application thread, and a full sink drops
+//! that interval's warning instead of delaying the logging path.
 
 use std::io::Write;
-use std::sync::LazyLock;
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
-#[cfg(test)]
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use crate::rate_limited_warner::{DEFAULT_WARN_INTERVAL, RateLimitedWarner};
+use crate::rate_limited_warner::{Clock, DEFAULT_WARN_INTERVAL, RateLimitedWarner, SystemClock};
 
 use super::capture_budget::{
     MAX_CONTEXT_KEYS, MAX_KEY_BYTES, MAX_SPAN_DEPTH, MAX_TOTAL_BYTES, MAX_TRACING_MESSAGE_BYTES,
     MAX_VALUE_BYTES,
 };
 
-/// Process-wide warner shared by every tracing capture site.
-static CAPTURE_LOSS_WARNER: LazyLock<RateLimitedWarner> =
-    LazyLock::new(|| RateLimitedWarner::new(DEFAULT_WARN_INTERVAL));
-
-/// Number of capture-loss reports recorded in this process, for tests.
-#[cfg(test)]
-static CAPTURE_LOSS_CALLS: AtomicU64 = AtomicU64::new(0);
-
-/// Return how many capture-loss reports have been recorded in this process.
+/// A rate-limited reporter for tracing capture losses.
 ///
-/// A test uses the delta around one bridged event to prove that event field
-/// capture and span merging are counted as separate captures.
-#[cfg(test)]
-pub(crate) fn capture_loss_calls_for_test() -> u64 {
-    CAPTURE_LOSS_CALLS.load(Ordering::Relaxed)
+/// The rate limiter and its clock are injected so a test can drive the
+/// interval through a fake clock and observe the enqueued counts through the
+/// sink receiver. The process reporter writes those counts to standard error
+/// from a dedicated writer thread.
+pub(crate) struct CaptureReporter {
+    /// Rate limiter deciding when a warning is due.
+    warner: RateLimitedWarner,
+    /// Bounded, non-blocking queue of due warning counts.
+    sink: SyncSender<u64>,
+}
+
+impl CaptureReporter {
+    /// Build the process reporter, writing warnings to standard error.
+    pub(crate) fn stderr() -> Self {
+        let (reporter, receiver) =
+            Self::with_sink(DEFAULT_WARN_INTERVAL, Arc::new(SystemClock::new()), 1);
+        let _ = std::thread::Builder::new()
+            .name("femtologging-tracing-diagnostics".to_owned())
+            .spawn(move || {
+                for count in receiver {
+                    let message = capture_loss_message(count);
+                    let _ = writeln!(std::io::stderr(), "{message}");
+                }
+            });
+        reporter
+    }
+
+    /// Build a reporter with an injected interval, clock and sink capacity.
+    ///
+    /// Returns the receiver for the bounded sink so a test can inspect the
+    /// counts that would be written. Production uses a capacity of one; a test
+    /// that expects several counts can give the sink room to hold them.
+    fn with_sink(
+        interval: Duration,
+        clock: Arc<dyn Clock>,
+        capacity: usize,
+    ) -> (Self, Receiver<u64>) {
+        let (sink, receiver) = sync_channel(capacity);
+        (
+            Self {
+                warner: RateLimitedWarner::with_clock(interval, clock),
+                sink,
+            },
+            receiver,
+        )
+    }
+
+    /// Record one capture loss and enqueue a due warning count.
+    ///
+    /// The enqueue never blocks: a full sink drops this interval's warning
+    /// rather than delaying the logging path behind a stalled writer.
+    pub(crate) fn record_loss(&self) {
+        self.warner.record_drop();
+        self.warner.warn_if_due(|count| {
+            let _ = self.sink.try_send(count);
+        });
+    }
+}
+
+/// Process-wide reporter used by the tracing layer.
+static DEFAULT_REPORTER: LazyLock<CaptureReporter> = LazyLock::new(CaptureReporter::stderr);
+
+/// Borrow the process-wide capture-loss reporter.
+pub(crate) fn default_reporter() -> &'static CaptureReporter {
+    &DEFAULT_REPORTER
 }
 
 /// Describe the tracing capture policy and the losses it caused in one line.
@@ -65,18 +120,8 @@ pub(crate) fn capture_loss_message(count: u64) -> String {
 }
 
 /// Record one capture that lost data and warn when the interval allows.
-///
-/// The write is deliberately fallible and its result discarded: standard error
-/// may be closed or full, and a logging path must not panic because it could
-/// not print its own diagnostic. A failed write is not retried.
 pub(crate) fn record_capture_loss() {
-    #[cfg(test)]
-    CAPTURE_LOSS_CALLS.fetch_add(1, Ordering::Relaxed);
-    CAPTURE_LOSS_WARNER.record_drop();
-    CAPTURE_LOSS_WARNER.warn_if_due(|count| {
-        let message = capture_loss_message(count);
-        let _ = writeln!(std::io::stderr(), "{message}");
-    });
+    default_reporter().record_loss();
 }
 
 #[cfg(test)]

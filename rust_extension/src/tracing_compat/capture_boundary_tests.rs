@@ -3,15 +3,15 @@
 //! Covers the cases the original-issue assessment identified: reserved names
 //! must still reach final admission even after the budget is exhausted, short
 //! formatted values must be retained when they fit without a truncation
-//! marker, and event field capture and span merging are counted as separate
-//! captures.
+//! marker, and error `Display` fields and messages are bounded by their caps.
 
 use std::fmt;
 
 use rstest::rstest;
 use serial_test::serial;
 
-use super::capture_budget::MAX_VALUE_BYTES;
+use super::bounded_text::TRUNCATION_MARKER;
+use super::capture_budget::{MAX_TRACING_MESSAGE_BYTES, MAX_VALUE_BYTES};
 use super::test_support::{context_dropped, only_record, run_bridged_event_test};
 
 /// A `Debug` value that writes a fixed text.
@@ -22,6 +22,18 @@ impl fmt::Debug for FixedDebug<'_> {
         formatter.write_str(self.0)
     }
 }
+
+/// An error whose `Display` output has a test-controlled length.
+#[derive(Debug)]
+struct LongError(String);
+
+impl fmt::Display for LongError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for LongError {}
 
 #[rstest]
 #[serial]
@@ -125,44 +137,41 @@ fn a_short_debug_value_fits_without_marker_room(
 
 #[rstest]
 #[serial]
-fn event_capture_and_span_merge_losses_are_counted_separately() {
-    let logger_name = "tracing.limits.counts";
-    let value = "x".repeat(MAX_VALUE_BYTES);
-    let before = super::diagnostics::capture_loss_calls_for_test();
+fn an_error_display_field_is_bounded_and_delivered() {
+    let logger_name = "tracing.limits.error-field";
+    let error = LongError("e".repeat(5_000));
     let records = run_bridged_event_test(logger_name, || {
-        let span = tracing::info_span!(
-            target: "tracing.limits.counts",
-            "outer",
-            stored = value.as_str()
-        );
-        let _guard = span.enter();
         tracing::info!(
-            target: "tracing.limits.counts",
-            field00 = value.as_str(),
-            field01 = value.as_str(),
-            field02 = value.as_str(),
-            field03 = value.as_str(),
-            field04 = value.as_str(),
-            field05 = value.as_str(),
-            field06 = value.as_str(),
-            field07 = value.as_str(),
-            field08 = value.as_str(),
-            field09 = value.as_str(),
-            field10 = value.as_str(),
-            field11 = value.as_str(),
-            field12 = value.as_str(),
-            field13 = value.as_str(),
-            field14 = value.as_str(),
-            field15 = value.as_str(),
-            "counted event"
+            target: "tracing.limits.error-field",
+            failure = &error as &(dyn std::error::Error + 'static),
+            "error field"
         );
     })
-    .expect("counted event should succeed");
+    .expect("error field event should succeed");
 
-    let delta = super::diagnostics::capture_loss_calls_for_test() - before;
-    assert_eq!(
-        delta, 2,
-        "event field capture and span merging are separate captures"
-    );
-    assert_eq!(records.len(), 1);
+    let value = only_record(&records)
+        .metadata()
+        .key_values
+        .get("failure")
+        .expect("the error field should be retained in bounded form");
+    assert_eq!(value.len(), MAX_VALUE_BYTES);
+    assert!(value.ends_with(TRUNCATION_MARKER));
+}
+
+#[rstest]
+#[serial]
+fn an_error_display_message_is_bounded() {
+    let logger_name = "tracing.limits.error-message";
+    let error = LongError("m".repeat(20_000));
+    let records = run_bridged_event_test(logger_name, || {
+        tracing::info!(
+            target: "tracing.limits.error-message",
+            message = &error as &(dyn std::error::Error + 'static)
+        );
+    })
+    .expect("error message event should succeed");
+
+    let message = only_record(&records).message();
+    assert_eq!(message.len(), MAX_TRACING_MESSAGE_BYTES);
+    assert!(message.ends_with(TRUNCATION_MARKER));
 }

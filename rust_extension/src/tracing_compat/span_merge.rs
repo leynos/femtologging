@@ -39,15 +39,11 @@ where
         return CaptureLoss::default();
     };
 
-    let mut spans: VecDeque<SpanRef<'_, S>> = VecDeque::with_capacity(MAX_SPAN_DEPTH);
-    let mut loss = CaptureLoss::default();
-    for span in scope {
-        spans.push_front(span);
-        if spans.len() > MAX_SPAN_DEPTH {
-            spans.pop_back();
-            loss.record_omitted_span();
-        }
-    }
+    let (spans, omitted_spans) = retain_root_most(scope, MAX_SPAN_DEPTH);
+    let mut loss = CaptureLoss {
+        omitted_spans,
+        ..CaptureLoss::default()
+    };
 
     let seeded_bytes = key_values
         .iter()
@@ -79,23 +75,43 @@ impl MergeTarget<'_> {
     fn insert(&mut self, prefix: &str, key: &str, value: &str) {
         let full_key = format!("{prefix}.{key}");
         let previous_len = self.key_values.get(&full_key).map(String::len);
-        let retained = match self
-            .budget
-            .admit_replacement(&full_key, value.len(), previous_len)
-        {
-            ReplacementAdmission::Fits => value.to_owned(),
-            ReplacementAdmission::Capped(cap) => {
-                let bounded = truncate_text(value, cap);
-                if bounded.is_truncated() {
-                    self.budget.record_truncated_value();
+        let retained =
+            match self
+                .budget
+                .try_reserve_replacement(&full_key, value.len(), previous_len)
+            {
+                ReplacementAdmission::Fits => value.to_owned(),
+                ReplacementAdmission::Capped(cap) => {
+                    let bounded = truncate_text(value, cap);
+                    if bounded.is_truncated() {
+                        self.budget.record_truncated_value();
+                    }
+                    bounded.into_string()
                 }
-                bounded.into_string()
-            }
-            ReplacementAdmission::Omitted => return,
-        };
+                ReplacementAdmission::Omitted => return,
+            };
         self.budget.admit(&full_key, retained.len(), previous_len);
         self.key_values.insert(full_key, retained);
     }
+}
+
+/// Retain the root-most `max_depth` items of a leaf-to-root scope.
+///
+/// Items arrive from the nearest span outward. Each new item is pushed to the
+/// front, so the deque ends up ordered root to leaf; once it exceeds the depth
+/// limit the leaf-most item is dropped. The returned count is the number of
+/// dropped spans.
+fn retain_root_most<T>(scope: impl Iterator<Item = T>, max_depth: usize) -> (VecDeque<T>, u64) {
+    let mut retained = VecDeque::with_capacity(max_depth);
+    let mut omitted = 0;
+    for item in scope {
+        retained.push_front(item);
+        if retained.len() > max_depth {
+            retained.pop_back();
+            omitted += 1;
+        }
+    }
+    (retained, omitted)
 }
 
 /// Merge one span's name and stored fields under its depth prefix.
@@ -144,7 +160,7 @@ pub(super) fn apply_span_update(
     let mut budget = CaptureBudget::seeded(stored.fields.len(), stored.total_bytes);
     for (key, value) in candidates {
         let previous_len = stored.fields.get(&key).map(String::len);
-        let retained = match budget.admit_replacement(&key, value.len(), previous_len) {
+        let retained = match budget.try_reserve_replacement(&key, value.len(), previous_len) {
             ReplacementAdmission::Fits => value,
             ReplacementAdmission::Capped(cap) => {
                 let bounded = truncate_text(&value, cap);
@@ -168,7 +184,9 @@ mod tests {
 
     use std::collections::BTreeMap;
 
-    use super::MergeTarget;
+    use proptest::prelude::*;
+
+    use super::{MAX_SPAN_DEPTH, MergeTarget, retain_root_most};
     use crate::tracing_compat::capture_budget::{CaptureBudget, MAX_TOTAL_BYTES};
 
     #[test]
@@ -189,5 +207,18 @@ mod tests {
 
         assert_eq!(key_values.get("span.0.a").map(String::as_str), Some("y"));
         assert!(!budget.loss().is_loss());
+    }
+
+    proptest! {
+        /// The merge keeps exactly the root-most spans from a leaf-to-root scope.
+        #[test]
+        fn the_root_most_spans_are_retained(depth in 0usize..64) {
+            let (retained, omitted) = retain_root_most(0..depth, MAX_SPAN_DEPTH);
+            prop_assert_eq!(retained.len(), depth.min(MAX_SPAN_DEPTH));
+            prop_assert_eq!(omitted as usize, depth.saturating_sub(MAX_SPAN_DEPTH));
+            let expected: Vec<usize> =
+                (depth.saturating_sub(MAX_SPAN_DEPTH)..depth).rev().collect();
+            prop_assert_eq!(retained.into_iter().collect::<Vec<_>>(), expected);
+        }
     }
 }

@@ -105,6 +105,11 @@ thread's `flush()` or `close()` on a socket or HTTP handler raises
   ([#636](https://github.com/leynos/femtologging/pull/636)).
 - Decide Rust `log::log_enabled!` per target from femtologging's current levels
   ([#545](https://github.com/leynos/femtologging/pull/545)).
+- Bound `tracing` field and span capture on the producer thread: values over
+  1,024 bytes and messages over 16 KiB are truncated, fields beyond 64 keys or
+  with keys over 64 bytes are omitted, and only the root-most 16 spans are
+  kept; losses are reported in a rate-limited warning on standard error
+  ([#431](https://github.com/leynos/femtologging/issues/431)).
 - Mark the package as `Development Status :: 4 - Beta` and publish its home
   page, repository, and documentation URLs
   ([#543](https://github.com/leynos/femtologging/pull/543)).

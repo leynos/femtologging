@@ -70,11 +70,6 @@ impl CaptureLoss {
     pub(crate) fn record_truncated_value(&mut self) {
         self.truncated_values += 1;
     }
-
-    /// Record one omitted span.
-    pub(crate) fn record_omitted_span(&mut self) {
-        self.omitted_spans += 1;
-    }
 }
 
 /// Tracks retained keys and bytes while a capture admits fields.
@@ -138,7 +133,7 @@ impl CaptureBudget {
     /// whether a completed value is retained or a truncated value without
     /// marker room is omitted. A refusal for key length, key count or key cost
     /// is tallied here, so the caller must not record it again.
-    pub(crate) fn format_room(
+    pub(crate) fn try_reserve_format_room(
         &mut self,
         key: &str,
         previous_value_len: Option<usize>,
@@ -158,7 +153,7 @@ impl CaptureBudget {
     /// enough room without needing a marker. A candidate that does not fit is
     /// capped for truncation when marker room remains, or omitted. A refusal is
     /// tallied here so callers do not double count.
-    pub(crate) fn admit_replacement(
+    pub(crate) fn try_reserve_replacement(
         &mut self,
         key: &str,
         candidate_len: usize,
@@ -205,8 +200,8 @@ impl CaptureBudget {
 
     /// Record that `value_len` bytes were retained for `key`.
     ///
-    /// Call this only after [`Self::format_room`] or
-    /// [`Self::admit_replacement`] admitted the field and the retained value
+    /// Call this only after [`Self::try_reserve_format_room`] or
+    /// [`Self::try_reserve_replacement`] admitted the field and the retained value
     /// was bounded to that room.
     pub(crate) fn admit(&mut self, key: &str, value_len: usize, previous_value_len: Option<usize>) {
         let is_new_key = previous_value_len.is_none();

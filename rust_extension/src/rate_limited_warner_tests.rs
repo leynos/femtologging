@@ -356,3 +356,47 @@ proptest! {
         }
     }
 }
+
+/// Concurrent callers must elect one owner for the first warning interval.
+///
+/// Each thread records a drop and then asks for a warning. The interval starts
+/// expired, so a correct reservation yields exactly one warning; a plain
+/// load-then-store can let two callers both observe the expired interval and
+/// emit, especially when drops arrive between their swaps.
+#[test]
+fn concurrent_callers_emit_at_most_one_warning_per_interval() {
+    use std::sync::Barrier;
+    use std::thread;
+
+    const THREADS: usize = 8;
+    const ROUNDS: usize = 100;
+
+    for round in 0..ROUNDS {
+        let warner = Arc::new(RateLimitedWarner::with_clock(
+            Duration::from_secs(1),
+            Arc::new(FakeClock::default()) as Arc<dyn Clock>,
+        ));
+        let barrier = Arc::new(Barrier::new(THREADS));
+        let handles: Vec<_> = (0..THREADS)
+            .map(|_| {
+                let warner = Arc::clone(&warner);
+                let barrier = Arc::clone(&barrier);
+                thread::spawn(move || {
+                    barrier.wait();
+                    warner.record_drop();
+                    warner.take_due()
+                })
+            })
+            .collect();
+
+        let reported: Vec<u64> = handles
+            .into_iter()
+            .filter_map(|handle| handle.join().expect("thread should not panic"))
+            .collect();
+        assert_eq!(
+            reported.len(),
+            1,
+            "round {round}: exactly one caller may emit inside an interval, got {reported:?}"
+        );
+    }
+}
