@@ -2,13 +2,14 @@ too-many-arguments-threshold = 8
 excessive-nesting-threshold = 5
 
 # `expect` is the sanctioned way for a test to state an invariant it cannot
-# proceed without. Clippy applies this option only to code compiled with
-# `cfg(test)`: `#[cfg(test)]` modules and their `#[test]` functions. It does
-# not extend to integration-test crates under `tests/`, not even to their
-# `#[test]` bodies, so those crates carry an `#[expect]` with a reason on the
-# helper that needs it rather than relying on this switch. The library's test
-# configuration states the same policy once in `src/lib.rs`, because most of
-# its unit tests are helper functions or test-only modules.
+# proceed without. Clippy documents this option as covering `#[test]` functions
+# and `#[cfg(test)]` modules, and its implementation requires that
+# `cfg(test)` context (rust-lang/rust-clippy#9612). Integration-test crates
+# under `tests/` are separate compilation units without it, so neither their
+# helpers nor their `#[test]` bodies are covered; those sites carry a scoped
+# `#[expect]` with a reason instead. The library's test configuration states
+# the same policy once in `src/lib.rs`, because most of its unit-test code is
+# helper functions and test-only modules.
 allow-expect-in-tests = true
 
 # Environment-access policy (issue #423, mirroring leynos/netsuke).
