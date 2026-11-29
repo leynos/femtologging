@@ -67,6 +67,13 @@ pub fn serialize_record(record: &FemtoLogRecord) -> io::Result<Vec<u8>> {
 }
 
 /// Frame the payload with a big-endian length prefix.
+///
+/// The byte order is part of the wire contract, not a host assumption, so the
+/// portability lint is expected here rather than worked around.
+#[expect(
+    clippy::big_endian_bytes,
+    reason = "the socket frame format fixes the length prefix as big-endian"
+)]
 pub fn frame_payload(payload: &[u8], max_size: usize) -> Option<Vec<u8>> {
     if payload.len() > max_size {
         return None;

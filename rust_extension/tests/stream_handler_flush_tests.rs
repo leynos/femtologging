@@ -5,6 +5,11 @@
 //! worker on a signal the test controls, so the resulting bounds are observed
 //! rather than inferred from scheduling.
 
+#![expect(
+    clippy::expect_used,
+    reason = "integration-test helpers assert fixtures that a failed test must surface"
+)]
+
 use std::io::{self, Write};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};

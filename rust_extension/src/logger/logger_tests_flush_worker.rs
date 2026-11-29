@@ -133,7 +133,7 @@ fn flush_handler_destruction_does_not_extend_the_caller_wait() {
         drop_started: drop_started_tx,
         drop_release: drop_release_rx,
     });
-    let logger = FemtoLogger::new("flush-drop".to_string())
+    let logger = FemtoLogger::new("flush-drop".to_owned())
         .expect("flush-drop test logger should be constructible");
     logger
         .add_handler(handler)
@@ -189,7 +189,7 @@ fn a_full_marker_queue_does_not_hold_the_handler_registry_lock() {
     let shard = Box::leak(Box::new(
         Shard::start(0, 1).expect("isolated flush shard should start"),
     ));
-    let logger = FemtoLogger::assembled_for_test("flush-registry-lock".to_string(), shard);
+    let logger = FemtoLogger::assembled_for_test("flush-registry-lock".to_owned(), shard);
     let (started_tx, started_rx) = bounded(1);
     let (release_tx, release_rx) = bounded(1);
     logger
@@ -276,7 +276,7 @@ fn concurrent_stalled_flushes_keep_work_on_the_single_bounded_worker() {
     let shard = Box::leak(Box::new(
         Shard::start(0, FLUSH_CALLS + 1).expect("isolated flush shard should start"),
     ));
-    let logger = FemtoLogger::assembled_for_test("flush-concurrent-timeouts".to_string(), shard);
+    let logger = FemtoLogger::assembled_for_test("flush-concurrent-timeouts".to_owned(), shard);
     logger
         .add_handler(handler)
         .expect("test handler should be accepted");
@@ -347,7 +347,7 @@ fn native_flush_does_not_attach_to_the_gil() {
     }
 
     let logger = Arc::new(
-        FemtoLogger::new("flush-gil".to_string())
+        FemtoLogger::new("flush-gil".to_owned())
             .expect("GIL flush test logger should be constructible"),
     );
     let (flush_started_tx, flush_started_rx) = bounded(1);

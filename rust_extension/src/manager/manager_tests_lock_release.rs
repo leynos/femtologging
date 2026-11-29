@@ -78,7 +78,7 @@ impl Drop for ManagerLockProbe {
 fn publish_probe(observation: &Arc<DropObservation>) {
     let mut handlers: BTreeMap<String, Arc<dyn FemtoHandlerTrait>> = BTreeMap::new();
     handlers.insert(
-        "probe".to_string(),
+        "probe".to_owned(),
         Arc::new(ManagerLockProbe {
             observation: Arc::clone(observation),
         }),
@@ -158,18 +158,15 @@ fn a_partial_batch_is_returned_for_the_caller_to_drop() {
         let observation = Arc::new(DropObservation::default());
 
         let manager = MANAGER.write();
-        let result = build_batch(
-            ["first", "second"].into_iter().map(str::to_string),
-            |name| {
-                if name == "first" {
-                    Ok(ManagerLockProbe {
-                        observation: Arc::clone(&observation),
-                    })
-                } else {
-                    Err(PyRuntimeError::new_err("injected construction failure"))
-                }
-            },
-        );
+        let result = build_batch(["first", "second"].into_iter().map(str::to_owned), |name| {
+            if name == "first" {
+                Ok(ManagerLockProbe {
+                    observation: Arc::clone(&observation),
+                })
+            } else {
+                Err(PyRuntimeError::new_err("injected construction failure"))
+            }
+        });
 
         let Err(refusal) = result else {
             panic!("the injected construction failure must be reported");
@@ -215,7 +212,7 @@ fn a_refused_commit_drops_staged_handlers_after_unlocking() {
 
         let observation = Arc::new(DropObservation::default());
         let probe_plan = PreparedLogger {
-            name: "refused-0".to_string(),
+            name: "refused-0".to_owned(),
             logger: probe_logger.clone_ref(py),
             handlers: vec![HandlerAttachment::new(Arc::new(ManagerLockProbe {
                 observation: Arc::clone(&observation),
@@ -289,13 +286,13 @@ fn a_commit_that_fails_partway_drops_built_ancestors_after_unlocking() {
             .get("deep.middle.leaf")
             .expect("the staged map holds the requested name")
             .clone_ref(py);
-        let previous = set_injected_construction_failure(Some("deep.middle".to_string()));
+        let previous = set_injected_construction_failure(Some("deep.middle".to_owned()));
 
         let result = commit_configuration(
             py,
             PreparedConfiguration {
                 loggers: vec![PreparedLogger {
-                    name: "deep.middle.leaf".to_string(),
+                    name: "deep.middle.leaf".to_owned(),
                     logger: staged_logger,
                     handlers: Vec::new(),
                     filters: Vec::new(),
@@ -350,7 +347,7 @@ fn a_staging_failure_drops_the_partial_map_after_releasing_the_read_guard() {
         reset_manager();
         reset_ancestor_probe();
         // `staged.one` is built first; the seam fails the second name.
-        let previous = set_injected_construction_failure(Some("staged.two".to_string()));
+        let previous = set_injected_construction_failure(Some("staged.two".to_owned()));
 
         let result = stage_loggers(py, ["staged.one", "staged.two"].into_iter());
 

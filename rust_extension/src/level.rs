@@ -32,12 +32,12 @@ pub enum FemtoLevel {
 impl fmt::Display for FemtoLevel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let s = match self {
-            FemtoLevel::Trace => "TRACE",
-            FemtoLevel::Debug => "DEBUG",
-            FemtoLevel::Info => "INFO",
-            FemtoLevel::Warn => "WARN",
-            FemtoLevel::Error => "ERROR",
-            FemtoLevel::Critical => "CRITICAL",
+            Self::Trace => "TRACE",
+            Self::Debug => "DEBUG",
+            Self::Info => "INFO",
+            Self::Warn => "WARN",
+            Self::Error => "ERROR",
+            Self::Critical => "CRITICAL",
         };
         f.write_str(s)
     }
@@ -80,11 +80,15 @@ impl FemtoLevel {
     }
 
     /// Parse a string into a level, warning on invalid input.
+    ///
+    /// The warning goes through the `log` facade rather than straight to
+    /// standard error, so a host application decides where it is delivered.
+    /// The message keeps the original wording and names the fallback.
     pub fn parse_or_warn(s: &str) -> Self {
         match s.parse() {
             Ok(lvl) => lvl,
             Err(_) => {
-                eprintln!("Warning: unrecognized log level '{s}', defaulting to INFO");
+                log::warn!("Warning: unrecognized log level '{s}', defaulting to INFO");
                 Self::Info
             }
         }
@@ -106,7 +110,7 @@ impl FemtoLevel {
 
 impl From<FemtoLevel> for u8 {
     fn from(level: FemtoLevel) -> Self {
-        level as u8
+        level as Self
     }
 }
 
@@ -131,6 +135,6 @@ impl<'a, 'py> FromPyObject<'a, 'py> for FemtoLevel {
 
     fn extract(obj: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
         let s: &str = obj.extract()?;
-        FemtoLevel::parse_py(s)
+        Self::parse_py(s)
     }
 }

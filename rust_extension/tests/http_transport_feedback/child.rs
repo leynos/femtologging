@@ -7,6 +7,11 @@
 //! reach the collector exactly once each; diagnostics produced by the worker
 //! must reach the non-HTTP sink but never the collector endpoint.
 
+#![expect(
+    clippy::print_stdout,
+    reason = "the child process reports its scripted protocol to the parent test over standard output"
+)]
+
 use std::num::NonZeroU64;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};

@@ -189,7 +189,7 @@ mod py_helpers {
     );
 
     impl From<FilterBuildError> for PyErr {
-        fn from(err: FilterBuildError) -> PyErr {
+        fn from(err: FilterBuildError) -> Self {
             FilterBuildErrorPy::new_err(err.to_string())
         }
     }
@@ -209,19 +209,19 @@ mod py_helpers {
 
         fn extract(obj: Borrowed<'a, 'py, PyAny>) -> Result<Self, Self::Error> {
             if let Ok(builder) = obj.extract::<LevelFilterBuilder>() {
-                return Ok(FilterBuilder::Level(builder));
+                return Ok(Self::Level(builder));
             }
 
             if let Ok(builder) = obj.extract::<NameFilterBuilder>() {
-                return Ok(FilterBuilder::Name(builder));
+                return Ok(Self::Name(builder));
             }
 
             if let Ok(builder) = obj.extract::<PythonCallbackFilterBuilder>() {
-                return Ok(FilterBuilder::PythonCallback(builder));
+                return Ok(Self::PythonCallback(builder));
             }
 
             if let Ok(builder) = PythonCallbackFilterBuilder::from_callback_obj(obj.to_owned()) {
-                return Ok(FilterBuilder::PythonCallback(builder));
+                return Ok(Self::PythonCallback(builder));
             }
 
             let fq = fq_py_type(&obj.to_owned());

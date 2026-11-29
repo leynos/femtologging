@@ -52,7 +52,7 @@ raise ValueError('valid', Hostile())
             .expect("repr counter should not be None")
             .extract()
             .expect("repr counter should be an integer");
-        assert_eq!(payload.args_repr, vec!["'valid'".to_string()]);
+        assert_eq!(payload.args_repr, vec!["'valid'".to_owned()]);
         assert_eq!(repr_calls, 1);
         assert_eq!(marker(&payload).failed_elements, repr_calls as u32);
         // The argument was skipped because its `__repr__` raised, not because a

@@ -60,11 +60,11 @@ pub(crate) use shard::{AdmissionRefusal, LoggerBudget, Shard};
 // ungated import is an unresolved path in the Loom build, which CI lints with
 // `-D warnings`.
 #[cfg(not(loom))]
+use crate::sync::RwLock;
+#[cfg(not(loom))]
 use shards::Shards;
 #[cfg(not(loom))]
-use std::ptr::NonNull;
-#[cfg(not(loom))]
-use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 /// Threads a dispatcher starts when the machine reports no useful limit.
 ///
@@ -128,12 +128,21 @@ pub(crate) struct Dispatcher {
 /// Deliberately not built under `--cfg loom`: `loom::model` runs its closure
 /// repeatedly in one process, so a pool started in one iteration would still
 /// be running its workers, blocked on channels, in the next. Under Loom each
-/// model builds and ends its own dispatcher instead. Published pools are never
-/// freed: logger instances can retain references to a parent's shard across a
-/// fork, so replacing the pointer in a child must leave those inherited
-/// references valid until the child exits.
+/// model builds and ends its own dispatcher instead. Publication instead of
+/// assignment is what keeps published pools alive: logger instances can
+/// retain references to a parent's shard across a fork, so replacing the slot
+/// in a child must leave those inherited references valid until the child
+/// exits. A leaked pool is therefore never reclaimed; a pool replaces its
+/// predecessor rather than freeing it.
+///
+/// The lock is held for one reference copy on the lookup path and one store on
+/// the publication path, never across a worker start, which is why the
+/// reservation that serialises startup stays lock-free: a fork can copy a lock
+/// held by a vanished thread, and a reservation held for the length of a
+/// worker start would be the dangerous one. The window here is a handful of
+/// instructions, matching the atomic load it replaces.
 #[cfg(not(loom))]
-static POOL: AtomicPtr<Dispatcher> = AtomicPtr::new(std::ptr::null_mut());
+static POOL: RwLock<Option<&'static Dispatcher>> = RwLock::new(None);
 
 /// Process ID holding the lock-free pool-start reservation, or zero when free.
 ///
@@ -225,16 +234,17 @@ impl std::error::Error for DispatcherError {
 impl Dispatcher {
     /// Return the published pool if it belongs to `process_id`.
     ///
-    /// The pointer is process-sensitive because a child inherits the parent's
-    /// static but not its workers. Published allocations remain alive after a
-    /// child replaces the pointer, so callers can safely inspect the owner PID.
+    /// The recorded PID makes the lookup process-sensitive because a child
+    /// inherits the parent's static but not its workers. The published
+    /// reference stays valid after a child replaces the slot, so callers can
+    /// safely inspect the owner PID of a pool they cannot use.
     #[cfg(not(loom))]
     fn pool_for_process(process_id: u32) -> Option<&'static Self> {
-        let current = NonNull::new(POOL.load(Ordering::Acquire))?;
-        // SAFETY: every published pool is a Box intentionally retained for
-        // process lifetime, including after a child replaces the pointer.
-        let dispatcher = unsafe { current.as_ref() };
-        (dispatcher.process_id == process_id).then_some(dispatcher)
+        // Copy the `'static` reference out before releasing the guard: the
+        // pool it names is leaked for process lifetime, so the reference
+        // cannot be invalidated once the lock is free.
+        let current = *POOL.read();
+        current.filter(|dispatcher| dispatcher.process_id == process_id)
     }
 
     /// Return the process-wide pool, starting it if it is not running.
@@ -291,7 +301,11 @@ impl Dispatcher {
     /// failure or panic path even after the counter wraps.
     pub(crate) fn assign_shard(&self) -> &Shard {
         let index = self.next_shard.fetch_add(1, Ordering::Relaxed);
-        self.shards.get(index % self.shards.len())
+        // `checked_rem` states the wrap-around explicitly; it returns `None`
+        // only for a zero divisor, which [`Shards`] cannot have. The slot
+        // lookup's own fallback covers that impossible case.
+        let slot = index.checked_rem(self.shards.len()).unwrap_or(0);
+        self.shards.get(slot)
     }
 
     /// Start one shard per thread the machine can usefully run.

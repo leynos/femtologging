@@ -1,5 +1,13 @@
 //! Integration coverage for production log-facade maximum-level updates.
 
+#![expect(
+    clippy::indexing_slicing,
+    reason = "these tests index fixtures whose length the test has just established"
+)]
+#![expect(
+    clippy::expect_used,
+    reason = "integration-test helpers assert fixtures that a failed test must surface"
+)]
 #![cfg(feature = "log-compat")]
 
 use _femtologging_rs::{FemtoLevel, get_logger_for_log_compat, install_global_logger};

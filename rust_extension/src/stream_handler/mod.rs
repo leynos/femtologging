@@ -164,6 +164,10 @@ impl FemtoStreamHandler {
     /// rather than joined, because a join would also wait for thread-local
     /// destructors that user code can make block.
     #[pyo3(name = "close")]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "PyO3 supplies an owned object handle for a `#[pymethods]` receiver"
+    )]
     fn py_close(slf: Py<Self>, py: Python<'_>) {
         let shutdown = {
             let handler = slf.borrow(py);

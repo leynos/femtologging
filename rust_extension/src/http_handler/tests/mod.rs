@@ -58,7 +58,7 @@ fn parse_header_line(line: &str) -> Option<(String, String)> {
         return None;
     }
     line.split_once(':')
-        .map(|(key, value)| (key.trim().to_lowercase(), value.trim().to_string()))
+        .map(|(key, value)| (key.trim().to_lowercase(), value.trim().to_owned()))
 }
 
 /// Reads all headers from the request and returns them with the content length.

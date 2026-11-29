@@ -5,6 +5,15 @@
 //! `test_utils/generated_files.rs` against a temporary crate root through the
 //! same capability handle the build script uses.
 
+#![expect(
+    clippy::indexing_slicing,
+    reason = "these tests index fixtures whose length the test has just established"
+)]
+#![expect(
+    clippy::expect_used,
+    reason = "integration-test helpers assert fixtures that a failed test must surface"
+)]
+
 #[path = "test_utils/doc_examples.rs"]
 mod doc_examples;
 #[path = "test_utils/generated_files.rs"]
@@ -89,7 +98,10 @@ impl Crate {
             .collect();
         names.sort();
         let expected: Vec<&str> = expected.iter().map(|name| name.0).collect();
-        assert_eq!(names, expected);
+        assert_eq!(
+            names, expected,
+            "the generated directory must list the expected modules"
+        );
     }
 }
 

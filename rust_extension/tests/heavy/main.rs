@@ -22,6 +22,11 @@
 //! model in `loom-models.txt` to pass; see "Loom models" in
 //! `docs/developers-guide.md`.
 
+#![expect(
+    clippy::expect_used,
+    reason = "integration-test helpers assert fixtures that a failed test must surface"
+)]
+
 #[path = "../test_utils/shared_buffer.rs"]
 mod shared_buffer;
 

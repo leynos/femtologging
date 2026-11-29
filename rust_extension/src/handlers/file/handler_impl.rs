@@ -127,7 +127,7 @@ impl FemtoHandlerTrait for FemtoFileHandler {
     }
 
     fn flush_until(&self, context: &FlushContext) -> bool {
-        FemtoFileHandler::flush_by(self, context)
+        Self::flush_by(self, context)
     }
 
     fn as_any(&self) -> &dyn Any {

@@ -6,6 +6,11 @@
 //! and the elapsed-time assertions only need to show that the call did not
 //! fall back on a real timeout.
 
+#![expect(
+    clippy::expect_used,
+    reason = "integration-test helpers assert fixtures that a failed test must surface"
+)]
+
 use std::collections::VecDeque;
 use std::io::{self, Write};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -50,7 +55,9 @@ const ACK_READINGS: [u64; 3] = [0, 0, FLUSH_TIMEOUT_MS - ACK_REMAINDER_MS];
 ///
 /// Half the scripted remainder, so scheduler jitter cannot make a call that
 /// correctly waited look instantaneous without admitting much overhead.
-const MIN_ACK_WAIT: Duration = Duration::from_millis(ACK_REMAINDER_MS / 2);
+// Half the scripted remainder. A right shift is exact for the non-negative
+// constant and avoids the disallowed division operator.
+const MIN_ACK_WAIT: Duration = Duration::from_millis(ACK_REMAINDER_MS >> 1);
 
 /// Clock whose readings are scripted in advance.
 ///

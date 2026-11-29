@@ -96,10 +96,10 @@ impl ActiveConnection {
     /// Update the write timeout for the underlying socket.
     pub fn set_write_timeout(&mut self, timeout: Duration) -> io::Result<()> {
         match self {
-            ActiveConnection::PlainTcp(stream) => stream.set_write_timeout(Some(timeout)),
-            ActiveConnection::Tls(stream) => stream.get_ref().set_write_timeout(Some(timeout)),
+            Self::PlainTcp(stream) => stream.set_write_timeout(Some(timeout)),
+            Self::Tls(stream) => stream.get_ref().set_write_timeout(Some(timeout)),
             #[cfg(unix)]
-            ActiveConnection::Unix(stream) => stream.set_write_timeout(Some(timeout)),
+            Self::Unix(stream) => stream.set_write_timeout(Some(timeout)),
         }
     }
 
@@ -120,10 +120,10 @@ impl ActiveConnection {
     /// ```
     pub fn write_some(&mut self, buf: &[u8]) -> io::Result<usize> {
         let written = match self {
-            ActiveConnection::PlainTcp(stream) => stream.write(buf),
-            ActiveConnection::Tls(stream) => stream.write(buf),
+            Self::PlainTcp(stream) => stream.write(buf),
+            Self::Tls(stream) => stream.write(buf),
             #[cfg(unix)]
-            ActiveConnection::Unix(stream) => stream.write(buf),
+            Self::Unix(stream) => stream.write(buf),
         }?;
         if written == 0 && !buf.is_empty() {
             return Err(io::Error::new(
@@ -137,10 +137,10 @@ impl ActiveConnection {
     /// Flush the underlying writer.
     pub fn flush(&mut self) -> io::Result<()> {
         match self {
-            ActiveConnection::PlainTcp(stream) => stream.flush(),
-            ActiveConnection::Tls(stream) => stream.flush(),
+            Self::PlainTcp(stream) => stream.flush(),
+            Self::Tls(stream) => stream.flush(),
             #[cfg(unix)]
-            ActiveConnection::Unix(stream) => stream.flush(),
+            Self::Unix(stream) => stream.flush(),
         }
     }
 }

@@ -2,6 +2,54 @@
 //!
 //! This module wires up PyO3 classes and functions exposed to Python and
 //! re-exports Rust types used by the Python layer.
+
+// The panic-style policy is written for production paths. Test code asserts
+// fixtures instead of reporting them, indexes data its own setup just sized,
+// and returns `Result` from tests that still assert: `clippy.toml`'s
+// `allow-expect-in-tests` covers `#[test]` bodies, but not the helper
+// functions and test-only modules that make up most of this crate's unit
+// tests. One crate-level expectation, active only for the non-Loom test
+// compilation, states that policy once. The ordinary library and Loom builds
+// still enforce every lint, so a production path that gains an `expect()` or
+// an unchecked index still fails its lane.
+#![cfg_attr(
+    all(test, not(loom)),
+    expect(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        clippy::indexing_slicing,
+        clippy::string_slice,
+        clippy::missing_assert_message,
+        clippy::panic_in_result_fn,
+        clippy::needless_pass_by_value,
+        clippy::integer_division,
+        clippy::integer_division_remainder_used,
+        clippy::big_endian_bytes,
+        clippy::unreachable,
+        reason = "unit-test helpers assert fixtures and index data their own setup sized"
+    )
+)]
+// The Loom test compilation keeps the same policy, minus
+// `missing_assert_message`: the unit tests that assert without a message are
+// excluded under `--cfg loom`, so expecting that lint there would be an
+// unfulfilled expectation.
+#![cfg_attr(
+    all(test, loom),
+    expect(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        clippy::indexing_slicing,
+        clippy::string_slice,
+        clippy::panic_in_result_fn,
+        clippy::needless_pass_by_value,
+        clippy::integer_division,
+        clippy::integer_division_remainder_used,
+        clippy::big_endian_bytes,
+        clippy::unreachable,
+        reason = "Loom test helpers assert fixtures and index data their own setup sized"
+    )
+)]
+
 use pyo3::prelude::*;
 
 // Core modules (always compiled)

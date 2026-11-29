@@ -7,6 +7,10 @@
 //! path, which is the ordering an application sees. A reset case proves the
 //! threshold index does not keep a removed logger's level.
 
+#![expect(
+    clippy::expect_used,
+    reason = "integration-test helpers assert fixtures that a failed test must surface"
+)]
 #![cfg(all(feature = "log-compat", feature = "test-util"))]
 
 use _femtologging_rs::{

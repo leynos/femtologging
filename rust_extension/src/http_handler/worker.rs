@@ -136,8 +136,8 @@ impl Worker {
     }
 
     /// Send one record; invalid input is counted as dropped without a request.
-    fn handle_record_command(&mut self, record: FemtoLogRecord) {
-        let payload = match self.serialize_record(&record) {
+    fn handle_record_command(&mut self, record: &FemtoLogRecord) {
+        let payload = match self.serialize_record(record) {
             Ok(p) => p,
             Err(err) => {
                 warn!("FemtoHTTPHandler serialization error: {err}");
@@ -301,7 +301,7 @@ impl Worker {
     /// worker's own suppressed count is reported first, for the same reason:
     /// it is a drop the handler-side warner never saw, so a normal flush is
     /// the only report it will get while the interval holds it back.
-    fn handle_flush_command(&mut self, ack: Sender<()>, pending_drops: Option<u64>) {
+    fn handle_flush_command(&mut self, ack: &Sender<()>, pending_drops: Option<u64>) {
         flush_drops(&self.warner);
         report_drops_then_acknowledge(
             pending_drops,
@@ -349,15 +349,19 @@ impl Worker {
     /// Apply one command that was still queued when the shutdown started.
     fn apply_drained_command(&mut self, command: HTTPCommand, shutdown_acks: &mut Vec<Sender<()>>) {
         match command {
-            HTTPCommand::Record(record) => self.handle_record_command(record),
+            HTTPCommand::Record(record) => self.handle_record_command(&record),
             HTTPCommand::Flush(ack, pending_drops) => {
-                self.handle_flush_command(ack, pending_drops);
+                self.handle_flush_command(&ack, pending_drops);
             }
             HTTPCommand::Shutdown(ack) => shutdown_acks.push(ack),
         }
     }
 
     /// Consume commands; shutdown starts draining before its acknowledgement.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the worker thread owns the command receiver for its whole lifetime"
+    )]
     fn run(mut self, rx: Receiver<HTTPCommand>) {
         loop {
             // Checked before the blocking receive as well as on the command,
@@ -371,9 +375,9 @@ impl Worker {
                 return;
             }
             match rx.recv() {
-                Ok(HTTPCommand::Record(record)) => self.handle_record_command(record),
+                Ok(HTTPCommand::Record(record)) => self.handle_record_command(&record),
                 Ok(HTTPCommand::Flush(ack, pending_drops)) => {
-                    self.handle_flush_command(ack, pending_drops);
+                    self.handle_flush_command(&ack, pending_drops);
                 }
                 Ok(HTTPCommand::Shutdown(ack)) => {
                     self.drain_pending(&rx, Some(ack));

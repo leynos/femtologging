@@ -68,7 +68,7 @@ fn disallowed_method_entry(entry: &Value) -> Fallible<(String, String)> {
     let path = entry
         .get("path")
         .and_then(Value::as_str)
-        .ok_or_else(|| "every disallowed-methods entry needs a path".to_string())?;
+        .ok_or_else(|| "every disallowed-methods entry needs a path".to_owned())?;
     let reason = entry
         .get("reason")
         .and_then(Value::as_str)

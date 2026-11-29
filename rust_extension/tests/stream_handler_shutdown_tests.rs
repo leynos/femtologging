@@ -6,6 +6,11 @@
 //! release signal and reports when it has finished, so the tests assert on
 //! observed state rather than on elapsed time.
 
+#![expect(
+    clippy::expect_used,
+    reason = "integration-test helpers assert fixtures that a failed test must surface"
+)]
+
 use std::io;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};

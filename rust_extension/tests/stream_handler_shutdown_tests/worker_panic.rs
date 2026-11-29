@@ -43,7 +43,7 @@ fn wait_for_warning(logger: &mut logtest::Logger, needle: &str, wait: Duration) 
     let deadline = Instant::now() + wait;
     loop {
         while let Some(record) = logger.pop() {
-            if record.args().to_string().contains(needle) {
+            if record.args().to_owned().contains(needle) {
                 return true;
             }
         }

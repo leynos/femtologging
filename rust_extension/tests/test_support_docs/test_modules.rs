@@ -106,7 +106,7 @@ impl<'a> TestModuleCollector<'a> {
         };
         candidates
             .into_iter()
-            .map(normalize_relative_path)
+            .map(|path| normalize_relative_path(&path))
             .find(|path| self.source_paths.contains(path))
     }
 
@@ -164,7 +164,7 @@ impl<'ast> Visit<'ast> for TestModuleCollector<'_> {
     }
 }
 
-fn normalize_relative_path(path: Utf8PathBuf) -> Utf8PathBuf {
+fn normalize_relative_path(path: &Utf8Path) -> Utf8PathBuf {
     let mut components = Vec::new();
     for component in path.as_str().split('/') {
         match component {

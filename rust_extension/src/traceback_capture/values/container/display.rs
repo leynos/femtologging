@@ -39,9 +39,9 @@ pub(super) fn display_delimiters(
 ) -> (String, String, String) {
     let (open, close) = delimiters(kind);
     let base = (
-        open.to_string(),
-        close.to_string(),
-        empty_form(kind).to_string(),
+        open.to_owned(),
+        close.to_owned(),
+        empty_form(kind).to_owned(),
     );
     if !matches!(kind, ContainerKind::Set | ContainerKind::FrozenSet) {
         return base;
@@ -63,7 +63,7 @@ pub(super) fn display_delimiters(
     };
     let name =
         crate::traceback_capture::values::bounded_string(name, limit.saturating_sub(3).max(1)).text;
-    (format!("{name}({{"), "})".to_string(), format!("{name}()"))
+    (format!("{name}({{"), "})".to_owned(), format!("{name}()"))
 }
 
 /// The opening and closing text of each container kind.

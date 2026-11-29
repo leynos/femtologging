@@ -55,7 +55,7 @@ fn loom_single_logger_multi_handlers() {
         let h1 = handler_for(&buf1);
         let h2 = handler_for(&buf2);
         let logger =
-            FemtoLogger::new("core".to_string()).expect("test logger should be constructible");
+            FemtoLogger::new("core".to_owned()).expect("test logger should be constructible");
         logger
             .add_handler(h1.clone() as Arc<dyn FemtoHandlerTrait>)
             .expect("native first handler should register");
@@ -82,8 +82,8 @@ fn loom_shared_handler_multi_loggers() {
     loom::model(|| {
         let buffer = fresh_buffer();
         let handler = handler_for(&buffer);
-        let l1 = FemtoLogger::new("a".to_string()).expect("test logger should be constructible");
-        let l2 = FemtoLogger::new("b".to_string()).expect("test logger should be constructible");
+        let l1 = FemtoLogger::new("a".to_owned()).expect("test logger should be constructible");
+        let l2 = FemtoLogger::new("b".to_owned()).expect("test logger should be constructible");
         l1.add_handler(handler.clone() as Arc<dyn FemtoHandlerTrait>)
             .expect("native shared handler should register");
         l2.add_handler(handler.clone() as Arc<dyn FemtoHandlerTrait>)
@@ -114,12 +114,12 @@ fn loom_multiple_loggers_multiple_handlers() {
         let shared_handler = handler_for(&shared_buf);
         let h1 = handler_for(&buf1);
         let h2 = handler_for(&buf2);
-        let l1 = FemtoLogger::new("l1".to_string()).expect("test logger should be constructible");
+        let l1 = FemtoLogger::new("l1".to_owned()).expect("test logger should be constructible");
         l1.add_handler(shared_handler.clone() as Arc<dyn FemtoHandlerTrait>)
             .expect("native shared handler should register");
         l1.add_handler(h1.clone() as Arc<dyn FemtoHandlerTrait>)
             .expect("native first handler should register");
-        let l2 = FemtoLogger::new("l2".to_string()).expect("test logger should be constructible");
+        let l2 = FemtoLogger::new("l2".to_owned()).expect("test logger should be constructible");
         l2.add_handler(shared_handler.clone() as Arc<dyn FemtoHandlerTrait>)
             .expect("native shared handler should register");
         l2.add_handler(h2.clone() as Arc<dyn FemtoHandlerTrait>)
@@ -158,7 +158,7 @@ fn loom_concurrent_handler_addition() {
         let h2 = handler_for(&buf2);
         let h3 = handler_for(&buf3);
         let logger = Arc::new(
-            FemtoLogger::new("core".to_string()).expect("test logger should be constructible"),
+            FemtoLogger::new("core".to_owned()).expect("test logger should be constructible"),
         );
 
         let adders: Vec<_> = [

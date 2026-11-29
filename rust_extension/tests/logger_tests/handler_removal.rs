@@ -13,7 +13,7 @@ use super::{
 #[rstest]
 fn handler_can_be_removed(#[from(handler_tuple)] (buffer, handler): HandlerTuple) {
     let handler: Arc<dyn FemtoHandlerTrait> = Arc::new(handler);
-    let logger = FemtoLogger::new("core".to_string()).expect("test logger should be constructible");
+    let logger = FemtoLogger::new("core".to_owned()).expect("test logger should be constructible");
     attach_native_handler(&logger, Arc::clone(&handler))
         .expect("native test handler should register");
     logger.log(FemtoLevel::Info, "one");

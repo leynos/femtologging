@@ -18,7 +18,7 @@ use crate::test_utils::collecting_handler::CollectingHandler;
 
 /// A logger with one collector attached, as the core path sees it.
 fn logger_with_collector() -> (FemtoLogger, Arc<CollectingHandler>) {
-    let logger = FemtoLogger::new("producer.origin".to_string()).expect("logger built");
+    let logger = FemtoLogger::new("producer.origin".to_owned()).expect("logger built");
     let collector = Arc::new(CollectingHandler::default());
     logger
         .add_handler(Arc::clone(&collector) as Arc<dyn FemtoHandlerTrait>)

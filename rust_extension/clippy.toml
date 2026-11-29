@@ -1,6 +1,13 @@
 too-many-arguments-threshold = 8
 excessive-nesting-threshold = 5
 
+# `expect` is the sanctioned way for a test to state an invariant it cannot
+# proceed without. The option covers `#[test]` bodies and `#[cfg(test)]`
+# modules only, not helper functions inside those modules or integration-test
+# crates under `tests/`, so those sites carry a scoped `#[expect]` with a
+# reason rather than relying on this switch.
+allow-expect-in-tests = true
+
 # Environment-access policy (issue #423, mirroring leynos/netsuke).
 #
 # Behaviour that depends on a process environment variable takes that value as

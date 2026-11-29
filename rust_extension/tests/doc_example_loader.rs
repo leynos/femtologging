@@ -5,6 +5,15 @@
 //! fences are examples, so a change to the loader cannot silently stop a guide
 //! example being compiled.
 
+#![expect(
+    clippy::indexing_slicing,
+    reason = "these tests index fixtures whose length the test has just established"
+)]
+#![expect(
+    clippy::expect_used,
+    reason = "integration-test helpers assert fixtures that a failed test must surface"
+)]
+
 #[path = "test_utils/doc_examples.rs"]
 mod doc_examples;
 

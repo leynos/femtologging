@@ -243,7 +243,7 @@ fn blocked_record_snapshot() -> BlockedSnapshot {
     let shard = Box::leak(Box::new(
         Shard::start(0, 2).expect("the drop-order test shard should start"),
     ));
-    let logger = FemtoLogger::assembled_for_test("drop-snapshot".to_string(), shard);
+    let logger = FemtoLogger::assembled_for_test("drop-snapshot".to_owned(), shard);
     let handler: Arc<dyn FemtoHandlerTrait> = Arc::new(BlockingDropHandler {
         entered: entered_tx,
         release_handle: release_handle_rx,

@@ -123,7 +123,10 @@ pub fn limit_frames(frames: &[StackFrame], n: usize) -> Vec<StackFrame> {
     if frames.len() <= n {
         return frames.to_vec();
     }
-    frames[frames.len() - n..].to_vec()
+    // The early return makes the start index valid; `get` states the bound
+    // rather than relying on it, and an impossible out-of-range start keeps
+    // the empty result rather than panicking.
+    frames.get(frames.len() - n..).unwrap_or_default().to_vec()
 }
 
 /// Check if a filename matches any of the given patterns.

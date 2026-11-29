@@ -61,12 +61,17 @@ type ShardHandle = std::sync::Arc<Shard>;
 /// process ID lets the logger replace this state before its next dispatch.
 #[cfg(not(loom))]
 pub(super) struct DispatchState {
-    /// Process whose dispatcher owns the shard pointer.
+    /// Process whose dispatcher owns the shard reference.
     process_id: std::sync::atomic::AtomicU32,
     /// PID reserving the one-time rebind after a fork, or zero when free.
     starting_process: std::sync::atomic::AtomicU32,
     /// Shard assigned to this logger in `process_id`.
-    shard: std::sync::atomic::AtomicPtr<Shard>,
+    ///
+    /// The reference borrows a pool that is leaked for process lifetime, so a
+    /// rebind replaces the reference rather than reclaiming the old shard: a
+    /// shard inherited from the parent may still be in use by another
+    /// inherited logger.
+    shard: RwLock<&'static Shard>,
     /// This logger's admission budget on `shard`.
     budget: std::sync::Arc<LoggerBudget>,
 }
@@ -78,17 +83,20 @@ impl DispatchState {
         Self {
             process_id: std::sync::atomic::AtomicU32::new(std::process::id()),
             starting_process: std::sync::atomic::AtomicU32::new(0),
-            shard: std::sync::atomic::AtomicPtr::new(std::ptr::from_ref(shard).cast_mut()),
+            shard: RwLock::new(shard),
             budget: shard.budget(),
         }
     }
 
     /// Return the shard and budget after the process ID has been checked.
+    ///
+    /// The read lock is held only long enough to copy the `'static`
+    /// reference, which borrows a pool leaked for the process lifetime. The
+    /// publication path swaps that reference under the write lock, so this is
+    /// the whole synchronisation cost of the per-record dispatch path.
     fn handles(&self) -> (&Shard, &std::sync::Arc<LoggerBudget>) {
-        let shard = self.shard.load(std::sync::atomic::Ordering::Acquire);
-        // SAFETY: construction and rebind publish a shard from the process-wide
-        // pool, which outlives logger state and is never freed after a fork.
-        (unsafe { &*shard }, &self.budget)
+        let shard = *self.shard.read();
+        (shard, &self.budget)
     }
 }
 
@@ -244,10 +252,7 @@ impl FemtoLogger {
     ) -> (&Shard, &std::sync::Arc<LoggerBudget>) {
         let shard = dispatcher.assign_shard();
         self.dispatch.budget.reset_after_fork();
-        self.dispatch.shard.store(
-            std::ptr::from_ref(shard).cast_mut(),
-            std::sync::atomic::Ordering::Release,
-        );
+        *self.dispatch.shard.write() = shard;
         self.dispatch
             .process_id
             .store(process_id, std::sync::atomic::Ordering::Release);

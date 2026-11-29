@@ -10,6 +10,10 @@
 //! delivery then manufactured more diagnostics, so the worker kept sending
 //! until the collector was overwhelmed.
 
+#![expect(
+    clippy::expect_used,
+    reason = "integration-test helpers assert fixtures that a failed test must surface"
+)]
 #![cfg(feature = "log-compat")]
 
 use std::time::Duration;

@@ -318,7 +318,7 @@ impl FemtoHandlerTrait for FemtoSocketHandler {
     }
 
     fn flush(&self) -> bool {
-        FemtoSocketHandler::flush(self)
+        Self::flush(self)
     }
 
     fn flush_until(&self, context: &FlushContext) -> bool {

@@ -5,6 +5,15 @@
 //! These tests therefore call the shipped example itself rather than a copy of
 //! it, so the guide cannot drift from the behaviour it claims.
 
+#![expect(
+    clippy::print_stderr,
+    reason = "the published example prints its schema diagnostics to standard error as the guide shows"
+)]
+#![expect(
+    clippy::expect_used,
+    reason = "integration-test helpers assert fixtures that a failed test must surface"
+)]
+
 include!("generated/process_payload_schema_versioning.rs");
 
 use _femtologging_rs::{
@@ -37,7 +46,7 @@ fn valid_v1_payload_succeeds() {
 }
 
 /// Assert that `process_payload` rejects a schema version as `expected`.
-fn assert_version_error(schema_version: u16, expected: _femtologging_rs::SchemaVersionError) {
+fn assert_version_error(schema_version: u16, expected: &_femtologging_rs::SchemaVersionError) {
     let json = MINIMAL_V1.replace(
         "\"schema_version\": 1",
         &format!("\"schema_version\": {schema_version}"),
@@ -45,7 +54,8 @@ fn assert_version_error(schema_version: u16, expected: _femtologging_rs::SchemaV
     let err = process_payload(&json).expect_err("an unsupported version must fail");
     assert_eq!(
         err.downcast_ref::<_femtologging_rs::SchemaVersionError>(),
-        Some(&expected)
+        Some(expected),
+        "the unsupported version must be reported as the expected variant"
     );
 }
 
@@ -73,7 +83,7 @@ fn unsupported_version_is_reported(
     #[case] schema_version: u16,
     #[case] expected: _femtologging_rs::SchemaVersionError,
 ) {
-    assert_version_error(schema_version, expected);
+    assert_version_error(schema_version, &expected);
 }
 
 /// JSON for a supported root whose nested `cause` carries `version`.
@@ -130,7 +140,7 @@ fn expected_mismatch(version: u16) -> _femtologging_rs::SchemaVersionError {
 fn assert_nested(
     result: Result<(), Box<dyn std::error::Error>>,
     path: &str,
-    expected: _femtologging_rs::SchemaVersionError,
+    expected: &_femtologging_rs::SchemaVersionError,
 ) {
     let err = result.expect_err("an unsupported nested version must fail");
     let schema_error = err
@@ -141,8 +151,11 @@ fn assert_nested(
             path: actual_path,
             source,
         } => {
-            assert_eq!(actual_path, path);
-            assert_eq!(**source, expected);
+            assert_eq!(actual_path, path, "the nested error must name its path");
+            assert_eq!(
+                **source, *expected,
+                "the nested error must carry the version"
+            );
         }
         other => panic!("expected Nested at {path}, got {other:?}"),
     }
@@ -156,7 +169,7 @@ fn a_nested_cause_mismatch_is_reported(#[case] version: u16) {
     assert_nested(
         process_payload(&root_with_cause(version)),
         "cause",
-        expected_mismatch(version),
+        &expected_mismatch(version),
     );
 }
 
@@ -168,7 +181,7 @@ fn a_nested_context_mismatch_is_reported(#[case] version: u16) {
     assert_nested(
         process_payload(&root_with_context(version)),
         "context",
-        expected_mismatch(version),
+        &expected_mismatch(version),
     );
 }
 
@@ -180,7 +193,7 @@ fn a_group_member_mismatch_is_reported(#[case] version: u16) {
     assert_nested(
         process_payload(&group_with_second_member(version)),
         "exceptions[1]",
-        expected_mismatch(version),
+        &expected_mismatch(version),
     );
 }
 

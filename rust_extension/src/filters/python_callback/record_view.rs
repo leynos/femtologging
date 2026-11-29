@@ -211,7 +211,11 @@ pub(super) fn apply_enrichment_to_record_view(
             }
         }
     }
-    debug_assert_eq!(enrichment.len(), typed_enrichment.len());
+    debug_assert_eq!(
+        enrichment.len(),
+        typed_enrichment.len(),
+        "the serialized and typed enrichment maps must gain one value per accepted attribute"
+    );
     Ok(())
 }
 
@@ -232,15 +236,15 @@ struct EnrichmentInsertionContext<'py, 'a> {
 /// Validates one changed callback attribute before adding it to enrichment maps.
 fn try_validate_and_insert_enrichment(
     context: &mut EnrichmentInsertionContext<'_, '_>,
-    key: String,
+    key: &str,
     value: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
-    let previous = context.before.get(&key);
+    let previous = context.before.get(key);
     let has_changed = match previous {
         // A reserved attribute whose comparison raises is treated as changed so
         // the callback is warned about and the change is discarded, rather than
         // rejecting the record through the comparison error.
-        Some(previous) if is_reserved_enrichment_key(&key) => {
+        Some(previous) if is_reserved_enrichment_key(key) => {
             !python_values_equal(context.py, previous, value).unwrap_or(false)
         }
         Some(previous) => !python_values_equal(context.py, previous, value)?,
@@ -251,14 +255,14 @@ fn try_validate_and_insert_enrichment(
     }
     // Validate the key before the value so a changed reserved attribute is
     // reported as reserved even when its new value cannot be serialized.
-    if let Err(err) = validate_enrichment_key(&key) {
+    if let Err(err) = validate_enrichment_key(key) {
         warn!(
             "Python filter callback '{}' ignored enrichment: {err}",
             context.description
         );
         return Ok(false);
     }
-    let candidate = match extract_supported_value(&key, value) {
+    let candidate = match extract_supported_value(key, value) {
         Ok(candidate) => candidate,
         Err(err) => {
             warn!(
@@ -268,20 +272,20 @@ fn try_validate_and_insert_enrichment(
             return Ok(false);
         }
     };
-    if let Err(err) = validate_enrichment_value(&key, &candidate) {
+    if let Err(err) = validate_enrichment_value(key, &candidate) {
         warn!(
             "Python filter callback '{}' ignored enrichment: {err}",
             context.description
         );
         return Ok(false);
     }
-    context.enrichment.insert(key.clone(), candidate);
+    context.enrichment.insert(key.to_owned(), candidate);
     context
         .typed_enrichment
-        .insert(key.clone(), value.clone().unbind());
+        .insert(key.to_owned(), value.clone().unbind());
     if let Err(err) = validate_enrichment_total(context.enrichment) {
-        context.enrichment.remove(&key);
-        context.typed_enrichment.remove(&key);
+        context.enrichment.remove(key);
+        context.typed_enrichment.remove(key);
         warn!(
             "Python filter callback '{}' ignored enrichment: {err}",
             context.description
@@ -314,7 +318,7 @@ pub(super) fn extract_enrichment(
             let key = key.extract::<String>()?;
             // Unchanged attributes, including the built-in fields, are skipped
             // before validation; a changed reserved attribute is warned about.
-            let _ = try_validate_and_insert_enrichment(&mut context, key, &value)?;
+            let _ = try_validate_and_insert_enrichment(&mut context, &key, &value)?;
         }
     }
     Ok((enrichment, typed_enrichment))

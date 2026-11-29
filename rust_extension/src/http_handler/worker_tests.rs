@@ -140,7 +140,7 @@ fn a_flush_reports_the_workers_suppressed_drop_before_acknowledging() {
     let _ = take_logged_messages();
 
     let (ack_tx, ack_rx) = bounded(0);
-    let flush = thread::spawn(move || worker.handle_flush_command(ack_tx, None));
+    let flush = thread::spawn(move || worker.handle_flush_command(&ack_tx, None));
 
     let reported = wait_for_message(
         "FemtoHTTPHandler dropped 1 records since the last report",

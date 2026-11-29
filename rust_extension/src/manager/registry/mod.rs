@@ -107,7 +107,7 @@ static LOGGER_LEVEL_INDEX: Lazy<RwLock<HashMap<String, Arc<AtomicU8>>>> =
 #[cfg(feature = "log-compat")]
 pub(super) fn index_logger_level(py: Python<'_>, name: &str, logger: &Py<FemtoLogger>) {
     let level = logger.borrow(py).level_handle();
-    LOGGER_LEVEL_INDEX.write().insert(name.to_string(), level);
+    LOGGER_LEVEL_INDEX.write().insert(name.to_owned(), level);
 }
 
 /// Return a registered logger's live threshold without accessing Python.
@@ -184,7 +184,7 @@ fn ensure_root_logger(py: Python<'_>, mgr: &mut Manager) -> PyResult<()> {
         let root = Py::new(py, FemtoLogger::with_parent(ROOT_LOGGER_NAME.into(), None)?)?;
         #[cfg(feature = "log-compat")]
         index_logger_level(py, ROOT_LOGGER_NAME, &root);
-        mgr.loggers.insert(ROOT_LOGGER_NAME.to_string(), root);
+        mgr.loggers.insert(ROOT_LOGGER_NAME.to_owned(), root);
     }
     Ok(())
 }
@@ -192,8 +192,8 @@ fn ensure_root_logger(py: Python<'_>, mgr: &mut Manager) -> PyResult<()> {
 /// Derive the parent name for a dotted logger name.
 fn calculate_parent_name(name: &str) -> Option<String> {
     name.rsplit_once('.')
-        .map(|(p, _)| p.to_string())
-        .or_else(|| (name != ROOT_LOGGER_NAME).then(|| ROOT_LOGGER_NAME.to_string()))
+        .map(|(p, _)| p.to_owned())
+        .or_else(|| (name != ROOT_LOGGER_NAME).then(|| ROOT_LOGGER_NAME.to_owned()))
 }
 
 /// Retrieve an existing logger, creating it and its ancestors if needed.
@@ -260,10 +260,10 @@ pub fn get_logger(py: Python<'_>, name: &str) -> PyResult<Py<FemtoLogger>> {
     }
 
     let parent_name = calculate_parent_name(name);
-    let logger = Py::new(py, FemtoLogger::with_parent(name.to_string(), parent_name)?)?;
+    let logger = Py::new(py, FemtoLogger::with_parent(name.to_owned(), parent_name)?)?;
     #[cfg(feature = "log-compat")]
     index_logger_level(py, name, &logger);
-    mgr.loggers.insert(name.to_string(), logger.clone_ref(py));
+    mgr.loggers.insert(name.to_owned(), logger.clone_ref(py));
     Ok(logger)
 }
 
