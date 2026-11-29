@@ -149,6 +149,9 @@ ExecPlan files are excluded from every size count.
   container entry left the body looking complete. Both are fixed with tests.
 - [x] (2026-11-29) CodeRabbit review round five found the failed-read group
   path reporting a placeholder count as exact; it now sets the lower-bound flag.
+- [x] (2026-11-29) CodeRabbit review round six found that an audit hook raising
+  the shallow-stack message was read as a missing stack. The classifier now
+  requires the interpreter's own error, which carries no traceback.
 - [ ] `EP-M10` full gates, execplan closure and PR readiness.
 - [ ] Post-merge: verify `Coverage (main)` publishes and uploads the report.
 
@@ -272,6 +275,11 @@ ExecPlan files are excluded from every size count.
   value is a placeholder for children that were never enumerated, so calling it
   exact would repeat the defect the flag exists to prevent. A successful scan
   keeps its exact count. Date/Author: 2026-11-29, agent.
+- D13. Require a traceback-free error before treating a `ValueError` as the
+  interpreter's shallow-stack signal. Rationale: the message is not unique to
+  the C API — an audit hook can raise it — and the module's own contract says a
+  hook failure is a lost stack. Origin is the only available discriminator, and
+  the C API's error never carries a traceback. Date/Author: 2026-11-29, agent.
 
 ## Outcomes & retrospective
 
@@ -558,5 +566,6 @@ plus duplication in five other test modules
   is the full gate run, the hosted CodeScene confirmation and delivery.
 - 2026-11-29: Added the review rounds' corrections (tuple ceiling, group
   shortening, notes and group lower bounds) and the schema field the last one
-  needed. Round four added the probe and failed-entry marker fixes, and round
-  five the failed-read lower bound. Remaining work is unchanged.
+  needed. Rounds four and five added the probe, failed-entry and failed-read
+  marker fixes, and round six the audit-hook origin check. Remaining work is
+  unchanged.

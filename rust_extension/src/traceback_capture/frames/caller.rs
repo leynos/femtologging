@@ -21,8 +21,10 @@ use pyo3::types::PyTuple;
 ///
 /// A process with no Python frame beneath the extension — a Rust unit test, or a
 /// C caller — has no stack to capture. That case and a raising audit hook both
-/// surface as errors from `_getframe`, so the two are distinguished by type:
-/// `ValueError` is a missing stack, anything else is a lost one.
+/// surface as errors from `_getframe`. They are distinguished by type and
+/// origin: the interpreter's own shallow-stack `ValueError` is raised by the C
+/// API and carries no traceback, while an audit hook's error crossed Python
+/// frames and does, so only the former reads as a missing stack.
 pub(super) fn caller_frame(py: Python<'_>) -> PyResult<Option<Bound<'_, PyAny>>> {
     let sys = py.import("sys")?;
     match sys.call_method1("_getframe", (0,)) {
@@ -37,8 +39,16 @@ pub(super) fn caller_frame(py: Python<'_>) -> PyResult<Option<Bound<'_, PyAny>>>
 }
 
 /// Return `true` when `error` is the interpreter's shallow-stack `ValueError`.
+///
+/// An audit hook can raise the same message by asking `sys._getframe` for an
+/// impossible depth. That failure crossed a Python frame and so carries a
+/// traceback; the interpreter's own error is raised by the C API and carries
+/// none. Treating the hook's error as a missing stack would hide a lost frame.
 fn is_shallow_stack_error(error: &PyErr, py: Python<'_>) -> bool {
     if !error.get_type(py).is(py.get_type::<PyValueError>()) {
+        return false;
+    }
+    if error.traceback(py).is_some() {
         return false;
     }
     let value = error.value(py);
@@ -64,3 +74,7 @@ fn is_shallow_stack_error(error: &PyErr, py: Python<'_>) -> bool {
             .and_then(|arg| arg.extract::<String>().ok())
             .is_some_and(|text| text == "call stack is not deep enough")
 }
+
+#[cfg(test)]
+#[path = "caller_tests.rs"]
+mod tests;
