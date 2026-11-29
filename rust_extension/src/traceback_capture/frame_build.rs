@@ -198,6 +198,7 @@ fn optional_u32(entry: &Bound<'_, PyAny>, index: usize) -> Option<u32> {
 }
 
 /// A frame's source location: the original filename and the line to display.
+#[derive(Clone, Copy)]
 struct SourceLocation<'a, 'py> {
     /// The original `co_filename` object, which `linecache` must receive.
     filename: &'a Bound<'py, PyAny>,

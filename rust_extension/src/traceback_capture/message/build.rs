@@ -304,7 +304,7 @@ pub(super) fn joined_args(args: &RenderedArgs) -> String {
         .first_failed
         .map_or(args.texts.len(), |gap| gap.min(args.texts.len()));
     let mut rendered = String::from("(");
-    push_joined_texts(&mut rendered, &args.texts[..keep]);
+    push_joined_texts(&mut rendered, args.texts.get(..keep).unwrap_or_default());
     if args.first_failed.is_some() || args.is_incomplete() {
         push_truncation_marker(&mut rendered, keep > 0);
     }

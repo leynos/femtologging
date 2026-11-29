@@ -61,6 +61,7 @@ mod group;
 /// supplied in an `exc_info` tuple overrides the exception's own attribute, and
 /// a read that raised must be reported as a lost frame rather than as an absent
 /// one.
+#[derive(Clone, Copy)]
 pub(super) struct TracebackSource<'a, 'py> {
     /// Traceback supplied by the caller, when there is one.
     traceback: Option<&'a Bound<'py, PyAny>>,
@@ -79,6 +80,7 @@ impl<'a, 'py> TracebackSource<'a, 'py> {
 }
 
 /// One chained-exception edge to follow.
+#[derive(Clone, Copy)]
 struct LinkEdge<'a, 'py> {
     /// Which attribute the edge reads.
     link: Link,
