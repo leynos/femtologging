@@ -24,12 +24,8 @@ import pytest
 import femtologging
 from scripts import release_wheel_http, release_wheel_probe
 from tests import conftest
+from tests import release_workflow_helpers as release_helpers
 from tests.make_contract_helpers import sole_workflow_step
-from tests.release_workflow_helpers import (
-    python_interpreter_command,
-    run_bash,
-    with_running_interpreter,
-)
 
 _REQUIRED = {
     "PKG-INFO",
@@ -74,8 +70,8 @@ def test_checked_in_sdist_verification(
         "verify-wheel-install",
         "Check source distribution members and release features",
     )
-    result = run_bash(
-        with_running_interpreter(str(step["run"])),
+    result = release_helpers.run_bash(
+        release_helpers.with_running_interpreter(str(step["run"])),
         tmp_path,
         {"SDIST_PATH": str(archive)},
     )
@@ -366,7 +362,7 @@ def test_checked_in_sdist_rebuild_requires_one_wheel(
     )
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    python = bin_dir / python_interpreter_command(str(step["run"]))
+    python = bin_dir / release_helpers.python_interpreter_command(str(step["run"]))
     python.write_text(
         '#!/bin/bash\nmkdir -p "$3/bin"\n'
         'printf "#!/bin/bash\\nexit 0\\n" > "$3/bin/python"\n'
@@ -382,7 +378,7 @@ def test_checked_in_sdist_rebuild_requires_one_wheel(
     )
     python.chmod(0o755)
     uv.chmod(0o755)
-    result = run_bash(
+    result = release_helpers.run_bash(
         str(step["run"]),
         tmp_path,
         {
