@@ -48,16 +48,17 @@ _Table 1: Proposed message syntax, independent of record layout._
 
 ### Percent and brace semantics
 
-For the percent path, obtain `str(message)` once, except that an existing
-string takes the direct path. With no arguments, perform no interpolation,
-including no `%%` substitution. With arguments, use Python's Unicode percent
-operator, preserving numeric conversions, precision, width, `%s`, and `%r`.
-Normalize a single non-empty `collections.abc.Mapping` to the operand as
-`logging.LogRecord` does; otherwise retain the positional tuple. In particular,
-an empty mapping remains a tuple operand. Do not enumerate or copy a mapping.
-Check the normalized operand for truthiness again before applying `%`, as
-`getMessage()` does. Use the stdlib implementation as a differential test
-oracle.[^2]
+For the percent path with arguments, obtain `str(message)` once; only an exact
+`str` takes the direct path. Convert string subclasses so their `__str__`
+override determines the template. Preserve the existing no-argument string
+path. With no arguments, perform no interpolation, including no `%%`
+substitution. With arguments, use Python's Unicode percent operator, preserving
+numeric conversions, precision, width, `%s`, and `%r`. Normalize a single
+non-empty `collections.abc.Mapping` to the operand as `logging.LogRecord` does;
+otherwise retain the positional tuple. In particular, an empty mapping remains
+a tuple operand. Do not enumerate or copy a mapping. Check the normalized
+operand for truthiness again before applying `%`, as `getMessage()` does. Use
+the stdlib implementation as a differential test oracle.[^2]
 
 For brace messages, no arguments likewise means literal text. With exactly one
 mapping, use `str.format_map(mapping)`; otherwise use `str.format(*args)`. This
@@ -126,13 +127,13 @@ need no new message-object finalization protocol.
 
 New interpolation and non-string-message paths use these fixed initial limits:
 
-| Component                  | Limit and action                                                                      |
-| -------------------------- | ------------------------------------------------------------------------------------- |
-| Positional arguments       | 32; exceeding this yields the failure sentinel without visiting arguments.            |
-| Interpolation template     | 64 KiB UTF-8; exceeding this yields the failure sentinel before interpolation.        |
-| Newly materialized message | 64 KiB UTF-8, including an ASCII `...` truncation suffix.                             |
-| Error detail retained      | None; only fixed text and integer counters.                                           |
-| Nested message conversion  | One active conversion per caller thread; recursive attempts use the failure sentinel. |
+| Component                  | Limit and action                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------ |
+| Positional arguments       | 32; exceeding this yields the failure sentinel without visiting arguments.           |
+| Interpolation template     | 64 KiB UTF-8; exceeding this yields the failure sentinel before interpolation.       |
+| Newly materialized message | 64 KiB UTF-8, including an ASCII `...` truncation suffix.                            |
+| Error detail retained      | None; only fixed text and integer counters.                                          |
+| Nested message conversion  | One active conversion per caller thread; recursive attempts are counted and dropped. |
 
 _Table 2: Proposed retained-data and entry bounds._
 
@@ -143,32 +144,76 @@ no arguments is converted once and its result is truncated to the message
 limit, without treating it as a template. For an interpolated call, an
 oversized converted template fails instead of being truncated into new syntax.
 
-Bound UTF-8 copying without encoding an entire oversized result into an
-additional temporary buffer. Retain no raw arguments, template, exception
-traceback, or error representations for diagnostics. The argument-count bound
-does not bound a mapping's size; only referenced keys are accessed. The
-template bound limits library-requested format operations, but a single lookup,
-conversion, or `__format__` implementation may execute arbitrary Python. Native
-percent/brace operations may also allocate large intermediate strings,
-including from width specifications, before the result can be clipped. This is
-a retained-data bound, not a transient-memory or CPU sandbox.
+The implementation must use the pre-approved `bytebudget` crate for byte
+accounting in this boundary: `ByteCount` for checked byte quantities and
+`ByteBudget` for template admission and bounded output accumulation.[^3] Do not
+introduce parallel ad hoc counters or saturating arithmetic for these byte
+limits. The argument-count limit and recursion guard remain separate controls;
+they are not byte quantities. Adding the dependency belongs to implementation
+task 3.5.1, not this documentation PR.
+
+Keep template and output budgets separate, each with the specified 64 KiB
+limit; this is not a new shared 64 KiB allowance for their combined lifetime.
+Charge the UTF-8 bytes of text, including the truncation suffix, rather than
+Unicode scalar counts or Python object size. These are logical text limits, not
+estimates of allocator capacity or total process memory. Check template
+admission before invoking the interpolation operator. Reserve output bytes with
+`ByteBudget::try_reserve` before appending each complete UTF-8 scalar or
+bounded chunk to the owned result. A non-fitting template fails; a non-fitting
+output is clipped at a scalar boundary. Preserve an exactly fitting result
+without a suffix. Once truncation is necessary, retain only a prefix that fits
+alongside the three-byte `...` suffix and charge both within the output budget.
+Release any removed prefix bytes before charging that suffix.
+
+Checked-arithmetic failure follows the existing failure-sentinel/counter path;
+capacity exhaustion follows the template-failure or output-truncation policy
+above. Failed reservations must not change the budget. Any release must match
+bytes previously charged; over-release is an implementation defect, not a
+reason to reset accounting and continue. Keep this accounting local to message
+materialization; it does not add queue-wide budgeting or change exception,
+context, record-layout, or legacy no-argument string limits.
+
+`bytebudget` accounts for supplied charges; it does not inspect allocations,
+choose UTF-8 boundaries, or implement bounded Python interpolation. The caller
+boundary must still select valid UTF-8 prefixes and avoid encoding an entire
+oversized result into an additional temporary buffer. Retain no raw arguments,
+template, exception traceback, or error representations for diagnostics. The
+argument-count bound does not bound a mapping's size; only referenced keys are
+accessed. The template bound limits library-requested format operations, but a
+single lookup, conversion, or `__format__` implementation may execute arbitrary
+Python. Native percent/brace operations may also allocate large intermediate
+strings, including from width specifications, before the result can be clipped.
+This is a retained-data bound, not a transient-memory or CPU sandbox.
 
 An ordinary `Exception` from conversion, mapping lookup/truthiness, format
-mismatch, or `__format__` becomes `<message formatting failed>`. The normal
-filter and dispatch pipeline receives that message. Increment a new
-`message_format_errors` logger counter once per failed call, including limit
-and recursive-conversion failures; increment `message_truncations` once when a
-successful result is clipped. These fixed-cardinality counters are separate
-from queue drops. No partial formatted output or exception text is emitted.
+mismatch, or `__format__` becomes `<message formatting failed>`. Except for
+recursive-conversion attempts described below, the normal filter and dispatch
+pipeline receives that message. Increment a new `message_format_errors` logger
+counter once per failed call, including limit and recursive-conversion
+failures; increment `message_truncations` once when a successful result is
+clipped. These fixed-cardinality counters are separate from queue drops. No
+partial formatted output or exception text is emitted.
 
 `MemoryError` and exceptions outside `Exception` (including `KeyboardInterrupt`,
 `SystemExit`, and `GeneratorExit`) propagate without emitting the record. The
 conversion guard must remain active through cleanup of temporary Python
 references and reset on every exit. A nested log call requiring conversion may
-pass its level gate but must not attempt another conversion; its sentinel and
-counter follow the same pipeline. A nested no-argument string call needs no
-conversion and retains its existing behaviour. Counter updates and fallback
-creation must not call user formatting methods.
+pass its level gate but must not attempt another conversion. Increment that
+nested call's `message_format_errors` counter once, return `None`, and drop it
+before record construction, filters, or dispatch. Do not send a nested sentinel
+through filters: this stops conversion-time re-entry. The outer conversion may
+complete normally; a dropped nested call does not poison its result. If the
+outer conversion itself raises an ordinary exception, its own call emits the
+sentinel and increments its counter once, after leaving the conversion guard.
+Hold a separate caller-thread sentinel-dispatch guard throughout that failed
+record's synchronous filter and dispatch pipeline, including cleanup. While
+either guard is active, apply the same count-once, return-`None`, pre-filter
+drop rule to calls requiring conversion, across all logger instances. Reset
+both guards on every exit. This also stops a sentinel filter from recursively
+logging another failing interpolation. A nested no-argument string call needs
+no conversion and retains its existing behaviour; arbitrary recursion using
+only that legacy path is outside this new guard contract. Counter updates and
+fallback creation must not call user formatting methods.
 
 No diagnostic is sent recursively through a logger, and
 `logging.raiseExceptions` does not control this policy. This differs from
@@ -314,8 +359,12 @@ message-only default above unless `format` is explicit. Apply this to handlers
 constructed from `filename`/`stream`. For an explicit `handlers` iterable,
 reject simultaneous formatter options with `ValueError` before changing the
 root; arbitrary already-built handlers need not expose a mutable formatter.
-Already-configured roots still follow the existing `force`/no-op rules, with
-validation before any forced replacement.
+Preserve existing root configuration semantics: `force=True` clears handlers
+first; configuration and level updates still run without `force`. In
+particular, supplied `handlers` are added even to an already-configured root.
+Do not introduce stdlib-style no-op semantics in this task. Validate new
+formatter options before changing handlers, including forced replacement;
+regression tests must cover configured roots with and without `force`.
 
 ### Network handlers
 
@@ -426,6 +475,9 @@ assertions that these features exist today.
 The message-argument tasks 3.5.1–3.5.2 and release task 3.5.5 additionally
 require unit and behavioural coverage for:
 
+- Re-entrant conversion with a sentinel-logging filter: nested calls are counted
+  and dropped before filters, while outer success and outer failure each follow
+  their specified result. String-subclass templates match the stdlib oracle.
 - Every logger method, alias, exception sentinel path, module-level function,
   and stub; no-argument literals containing `%`, `%%`, and braces.
 - Differential percent tests against `logging.LogRecord.getMessage()` for
@@ -436,6 +488,12 @@ require unit and behavioural coverage for:
 - Mismatches, ordinary conversion failures, fatal exceptions, recursion,
   UTF-8 boundaries, 32/33 arguments, and template/output limit boundaries; each
   applicable counter increments once and no raw payload is retained.
+- `bytebudget` integration at template/output admission: exact-limit acceptance,
+  one-byte-over rejection or truncation as appropriate, multibyte UTF-8
+  prefixes, suffix charging inside the limit, checked-arithmetic failure,
+  unchanged state after rejected reservations, and balanced release after
+  prefix trimming. Assert the emitted byte length as well as the recorded
+  charge.
 - Filter ordering and final-message views, bounded exception capture despite a
   message failure, handler snapshots, propagation, and adapter `getMessage()`.
 - Weak-reference lifetime tests after accepted calls, queue saturation,
@@ -467,6 +525,8 @@ change its ownership or failure semantics.
 
 [^2]: [CPython logging implementation](https://github.com/python/cpython/blob/3.14/Lib/logging/__init__.py),
     `LogRecord.__init__` and `getMessage`.
+
+[^3]: [bytebudget accounting model](https://docs.rs/bytebudget/0.0.1-rc.1/bytebudget/).
 
 [capture]: adrs/adr-0001-python-exception-logging.md#bounded-capture-and-truncation-markers
 [budgets]: benchmarking-and-optimization-design.md#111-regression-gates

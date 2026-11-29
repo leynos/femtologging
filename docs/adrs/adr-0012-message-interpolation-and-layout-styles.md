@@ -132,6 +132,9 @@ accepts interpolation cost before later filtering or queue rejection.
   logger counter without writing a recursive diagnostic. New interpolation
   paths have explicit retained-text budgets; legacy single-string calls do not
   acquire a new truncation limit.
+- Require the pre-approved `bytebudget` crate for checked byte quantities and
+  template/output budget admission. UTF-8 prefix selection remains boundary
+  logic; this dependency does not bound Python execution or transient memory.
 
 The normative signatures, limits, failure cases, layout grammar, and validation
 matrix are in the [message formatting design][design].
@@ -179,8 +182,9 @@ return to this decision before changing evaluation order or ownership.
 Python-specific conversion belongs to the inbound adapter. The record and queue
 boundary carry owned domain data; native layout rendering remains a Rust
 operation, and `StdlibHandlerAdapter` remains an outbound translation. Existing
-interfaces suffice: no general formatting service or new dependency is required
-merely to express this boundary.
+interfaces suffice without a general formatting service. The pre-approved
+`bytebudget` dependency is mandatory for interpolation byte accounting, keeping
+checked arithmetic and budget admission in a shared implementation.
 
 ## Consequences
 

@@ -278,8 +278,12 @@ the proposed contract; these tasks do not describe released functionality.
   percent positional/mapping arguments, non-string messages, and explicit brace
   messages. Extend logger methods, aliases, the exception wrapper, module-level
   functions, and stubs together. Success: differential percent tests and all
-  entry-point tests pass; disabled calls invoke no conversion; fixed
-  failure/truncation counters and retained-text bounds match the
+  entry-point tests pass; disabled calls invoke no conversion. Require the
+  pre-approved `bytebudget` dependency for checked template/output byte
+  accounting and admission, with no duplicate ad hoc byte counters. Success
+  also requires exact-limit, overflow, multibyte-prefix, suffix-budget, and
+  failed-reservation invariants; fixed failure/truncation counters and
+  retained-text bounds match the
   [call contract](./message-interpolation-and-layout-design.md#python-call-contract)
   and
   [failure model](./message-interpolation-and-layout-design.md#bounds-and-failure-model).
@@ -328,9 +332,9 @@ the proposed contract; these tasks do not describe released functionality.
   [existing-layout baseline][layout-baseline].
 - [ ] 3.5.7. Wire INI formatter definitions and handler references through
   `fileConfig()` to `dictConfig()` and `ConfigBuilder.with_formatter`. Requires
-  3.5.3, 3.5.6. Remove the guards that disable the existing parser. Success:
-  percent and brace INI configurations emit the same text as their dict
-  equivalents; percent/date tokens survive parsing; missing definitions,
+  3.5.3, 3.5.4, 3.5.6. Remove the guards that disable the existing parser.
+  Success: percent and brace INI configurations emit the same text as their
+  dict equivalents; percent/date tokens survive parsing; missing definitions,
   unsupported options/styles, and invalid brace syntax raise `ValueError`
   without replacing live configuration. See
   [configuration reachability][layout-config].
