@@ -147,6 +147,8 @@ ExecPlan files are excluded from every size count.
 - [x] (2026-11-29) CodeRabbit review round four found two marker gaps in the
   refactored helpers: a raising probe was read as a tail, and a failed
   container entry left the body looking complete. Both are fixed with tests.
+- [x] (2026-11-29) CodeRabbit review round five found the failed-read group
+  path reporting a placeholder count as exact; it now sets the lower-bound flag.
 - [ ] `EP-M10` full gates, execplan closure and PR readiness.
 - [ ] Post-merge: verify `Coverage (main)` publishes and uploads the report.
 
@@ -266,6 +268,10 @@ ExecPlan files are excluded from every size count.
   pre-existing. Rationale: both make the marker claim a complete body that is
   not complete, which is exactly the class of defect this work exists to
   remove. Each fix is local and has a unit test. Date/Author: 2026-11-29, agent.
+- D12. Set `exceptions_omitted_is_lower_bound` on the failed-read path. The
+  value is a placeholder for children that were never enumerated, so calling it
+  exact would repeat the defect the flag exists to prevent. A successful scan
+  keeps its exact count. Date/Author: 2026-11-29, agent.
 
 ## Outcomes & retrospective
 
@@ -552,5 +558,5 @@ plus duplication in five other test modules
   is the full gate run, the hosted CodeScene confirmation and delivery.
 - 2026-11-29: Added the review rounds' corrections (tuple ceiling, group
   shortening, notes and group lower bounds) and the schema field the last one
-  needed. Round four added the probe and failed-entry marker fixes. Remaining
-  work is unchanged.
+  needed. Round four added the probe and failed-entry marker fixes, and round
+  five the failed-read lower bound. Remaining work is unchanged.

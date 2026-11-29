@@ -64,6 +64,10 @@ raise BrokenGroup('broken', [ValueError('child')])
 
         assert!(payload.exceptions.is_empty());
         assert_malformed_member(&payload);
+        assert!(
+            marker(&payload).exceptions_omitted_is_lower_bound,
+            "an unreadable child collection is a lower bound, not a measured count"
+        );
     });
 }
 

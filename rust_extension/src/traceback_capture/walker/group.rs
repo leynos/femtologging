@@ -51,7 +51,10 @@ impl Walker<'_> {
             Ok(children) if !children.is_none() => Some(children),
             Ok(_) | Err(_) => {
                 marker.failed_elements = marker.failed_elements.saturating_add(1);
+                // The children could not be read, so the group is known to have
+                // lost members without having measured how many.
                 marker.exceptions_omitted = 1;
+                marker.exceptions_omitted_is_lower_bound = true;
                 marker.members_truncated = true;
                 None
             }
