@@ -71,7 +71,7 @@ run publish the `codescene-report` artefact and upload it.
 - Files: 24 non-ExecPlan files initially; revised to 40 after the review rounds
   (D14). The delivered change touches 35.
 - Code: 1200 net lines of code initially; revised to 1600 after the review
-  rounds (D14). The delivered change adds 1400 net lines across
+  rounds (D14). The delivered change adds 1402 net lines across
   `rust_extension/**` and `tests/**`.
 - Configuration: no configuration change is expected. If one exceeds 20 net
   lines, stop and escalate.
@@ -313,10 +313,16 @@ the main binary, 1565-1623 across all binaries), `pytest --doctest-modules`
 "Quality Gate Passed", six gates passed and fourteen files at 10.00 on the
 pre-rebase head; the code content is unchanged by the rebase.
 
-The remaining `make test` prerequisites were run separately: `make makeutil`
-(the pinned parser is present, so the target has nothing to do) and
-`make loom-runner-test` (14 passed). Together with the nine-gate run, every
-step of the `make test` target has passed.
+The remaining `make test` recipe steps were run and recorded explicitly:
+`cargo fetch --locked --manifest-path rust_extension/Cargo.toml` exited 0,
+`make makeutil` reported nothing to do because the pinned parser is present,
+`make loom-runner-test` passed 14 tests, and the pytest step ran exactly as the
+recipe specifies —
+`FEMTOLOGGING_EXPECT_TEST_UTIL=1
+UV_CONFIG_FILE=$PWD/.github/uv-test-util.toml uv run --locked pytest -v
+--doctest-modules`
+under CPython 3.12 — with 2447 passed and 15 skipped. Together with the
+nine-gate run, every step of the `make test` target has passed.
 
 The review-driven fixes have red-to-green evidence. Reverting all seven fixes
 in the working tree and running the Python-gated lib suite made exactly the
@@ -450,16 +456,28 @@ pre-refactor output.
   `message_tests.rs`. Evidence:
   `cargo test --manifest-path rust_extension/Cargo.toml --no-default-features
   --features python --lib traceback_capture -- --test-threads=1`
-  passes before and after each refactor. Non-vacuity: the new tests must fail
-  against a deliberately broken helper (for example a reordered charge) before
-  the corresponding refactor, and each asserted marker is set by the current
-  code.
+  passes before and after each refactor. Non-vacuity: each new test asserts a
+  marker or text the pre-refactor source also produced, so it pins existing
+  behaviour rather than the refactor's output. Revised obligation: the
+  characterization tests were derived from the pre-refactor source but first
+  compiled after the refactor, because the shared compile queue made a
+  per-method build impractical (D6). Their equivalence evidence is the
+  unchanged traversal and budget structure, the full suite green on 1298 tests,
+  and the separate red-to-green run of the seven review-driven regression
+  tests; no mechanical "new tests fail on the pre-refactor code" run was
+  performed, and that residual gap is recorded here rather than claimed.
 - Obligation: `INV-seam`. Method: a Windows-skipped regression test that runs
   the real step with no `python3.12` on `PATH` and asserts a nonzero exit and a
   command-not-found diagnostic. Rationale: it proves the shim is what makes the
   step pass. Artefact: `tests/test_release_sdist_verification.py`. Evidence:
-  the new test fails on the pre-fix test body and passes after. Non-vacuity:
-  the positive test asserts the shim recorded an invocation.
+  the positive verification test passes with the shim and asserts that the shim
+  recorded an invocation, while the same checked-in step run with a `PATH` that
+  has no `python3.12` exits non-zero with the command-not-found diagnostic; the
+  regression test pins that second observation. Revised obligation: the
+  regression test passes when the step fails, so it does not itself fail
+  pre-fix; the red-to-green evidence is the positive test's shim assertion plus
+  the sdist tests passing under CPython 3.12 and 3.14 with `env -u PYTHONPATH`,
+  which is the lane configuration that failed before this change.
 - Obligation: CodeScene thresholds. Method: local `cs check` and
   `cs delta origin/main`, then hosted checks on the PR. Rationale: the gate is
   the hosted result; the local CLI is the same engine. Evidence: zero findings
@@ -629,3 +647,8 @@ plus duplication in five other test modules
   as the non-breaking optional-field policy, corrected three marker
   documentation claims, and recorded the red-to-green evidence and the two
   remaining `make test` prerequisites.
+- 2026-11-29: Second assessment round: corrected the net-line total to 1,402,
+  narrowed the note-probe wording to a string probe, revised the
+  characterization and seam evidence obligations with their rationale, and
+  recorded `cargo fetch --locked` plus the exact pytest environment as the
+  remaining `make test` recipe steps.

@@ -196,7 +196,8 @@ fn notes_attribute<'py>(
 /// either way: an entry the scan did not reach is not evidence that it was a
 /// note. A subclass may override `__iter__`, so it is scanned through at most
 /// `max_notes + 1` items and then probed with one further item, reporting one
-/// omitted note when that probe shows a tail.
+/// omitted note when that probe yields a string. A probe that yields anything
+/// else, or raises, leaves the tail unknown instead.
 ///
 /// Returns `(retained, exhausted)`.
 pub(super) fn retain_notes(
