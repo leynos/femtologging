@@ -11,10 +11,13 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, UNIX_EPOCH};
 
-use pyo3::{prelude::*, types::PyDict};
+use pyo3::{
+    prelude::*,
+    types::{PyDict, PyList},
+};
 
 use super::{exception_payload_to_py, key_values_to_dict, unix_seconds};
-use crate::exception_schema::{ExceptionPayload, StackFrame};
+use crate::exception_schema::{ExceptionPayload, PayloadTruncation, StackFrame};
 use crate::log_record::RecordMetadata;
 
 /// Build a payload that carries every optional field the conversion can emit.
@@ -87,5 +90,175 @@ fn key_values_to_dict_copies_structured_values() {
             .extract()
             .expect("string value");
         assert_eq!(request_id, "abc");
+    });
+}
+
+/// Convert `payload` and return its Python dict.
+fn converted<'py>(py: Python<'py>, payload: &ExceptionPayload) -> Bound<'py, PyDict> {
+    exception_payload_to_py(py, payload)
+        .expect("the payload must convert")
+        .bind(py)
+        .cast::<PyDict>()
+        .expect("the payload converts to a dict")
+        .clone()
+}
+
+/// Return the string keys of `dict`, in insertion order.
+fn keys_of(dict: &Bound<'_, PyDict>) -> Vec<String> {
+    dict.keys()
+        .iter()
+        .map(|key| key.extract::<String>().expect("keys are strings"))
+        .collect()
+}
+
+/// Return the nested dict stored under `key`.
+fn child<'py>(dict: &Bound<'py, PyDict>, key: &str) -> Bound<'py, PyDict> {
+    dict.get_item(key)
+        .expect("lookup should not fail")
+        .expect("key should be present")
+        .cast::<PyDict>()
+        .expect("value should be a dict")
+        .clone()
+}
+
+#[test]
+fn the_truncation_marker_follows_every_optional_field() {
+    Python::attach(|py| {
+        let mut payload = full_payload();
+        payload.truncation = Some(PayloadTruncation {
+            message_truncated: true,
+            ..Default::default()
+        });
+
+        let dict = converted(py, &payload);
+
+        assert_eq!(
+            keys_of(&dict).last().map(String::as_str),
+            Some("truncation"),
+            "the marker must be written after the fields it describes"
+        );
+    });
+}
+
+#[test]
+fn the_truncation_marker_keeps_its_field_order() {
+    Python::attach(|py| {
+        let mut payload = full_payload();
+        payload.truncation = Some(PayloadTruncation {
+            message_truncated: true,
+            args_omitted: 1,
+            args_truncated: true,
+            notes_omitted: 1,
+            notes_truncated: true,
+            frames_omitted: 1,
+            frames_omitted_is_lower_bound: true,
+            cause_omitted: true,
+            context_omitted: true,
+            exceptions_omitted: 1,
+            members_truncated: true,
+            failed_elements: 1,
+            budget_exhausted: true,
+        });
+
+        let dict = converted(py, &payload);
+        let marker = child(&dict, "truncation");
+
+        assert_eq!(
+            keys_of(&marker),
+            vec![
+                "message_truncated",
+                "args_omitted",
+                "args_truncated",
+                "notes_omitted",
+                "notes_truncated",
+                "frames_omitted",
+                "frames_omitted_is_lower_bound",
+                "cause_omitted",
+                "context_omitted",
+                "exceptions_omitted",
+                "members_truncated",
+                "failed_elements",
+                "budget_exhausted",
+            ],
+            "the marker fields keep one fixed order"
+        );
+    });
+}
+
+#[test]
+fn an_empty_truncation_marker_is_omitted() {
+    Python::attach(|py| {
+        let mut payload = full_payload();
+        payload.truncation = Some(PayloadTruncation::default());
+
+        let dict = converted(py, &payload);
+
+        assert!(
+            dict.get_item("truncation")
+                .expect("lookup should not fail")
+                .is_none(),
+            "an all-default marker adds no information"
+        );
+    });
+}
+
+#[test]
+fn nested_payloads_convert_their_own_markers() {
+    Python::attach(|py| {
+        let mut payload = full_payload();
+        payload.truncation = Some(PayloadTruncation {
+            budget_exhausted: true,
+            ..Default::default()
+        });
+        payload.cause = Some(Box::new(
+            ExceptionPayload::new("KeyError", "cause").with_truncation(PayloadTruncation {
+                cause_omitted: true,
+                ..Default::default()
+            }),
+        ));
+        payload.exceptions = vec![
+            ExceptionPayload::new("ValueError", "first").with_truncation(PayloadTruncation {
+                members_truncated: true,
+                ..Default::default()
+            }),
+        ];
+
+        let dict = converted(py, &payload);
+
+        let root = child(&dict, "truncation");
+        assert!(
+            root.get_item("budget_exhausted")
+                .expect("lookup should not fail")
+                .is_some(),
+            "the root marker must survive the conversion"
+        );
+        let cause = child(&dict, "cause");
+        let cause_marker = child(&cause, "truncation");
+        assert!(
+            cause_marker
+                .get_item("cause_omitted")
+                .expect("lookup should not fail")
+                .is_some(),
+            "a nested cause must keep its own marker"
+        );
+        let members = dict
+            .get_item("exceptions")
+            .expect("lookup should not fail")
+            .expect("the group members should be present")
+            .cast::<PyList>()
+            .expect("the group members are a list")
+            .get_item(0)
+            .expect("the first member should be present")
+            .cast::<PyDict>()
+            .expect("a member converts to a dict")
+            .clone();
+        let member_marker = child(&members, "truncation");
+        assert!(
+            member_marker
+                .get_item("members_truncated")
+                .expect("lookup should not fail")
+                .is_some(),
+            "a group member must keep its own marker"
+        );
     });
 }

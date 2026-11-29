@@ -218,7 +218,12 @@ pub fn capture_stack_with_limits(
     let collected = catch_unwind(AssertUnwindSafe(|| {
         let mut budget = CaptureBudget::new(limits);
         let mut marker = PayloadTruncation::default();
-        let frames = frames::collect_stack_frames(py, limits, &mut budget, &mut marker)?;
+        let frames = frames::collect_stack_frames(frames::FrameCapture {
+            py,
+            limits,
+            budget: &mut budget,
+            marker: &mut marker,
+        })?;
         Ok::<_, PyErr>((frames, budget, marker))
     }));
 
@@ -272,7 +277,8 @@ fn capture_with_fallback(
             Traceback::Explicit(traceback) => (traceback, false),
             Traceback::FromException => attrs::traceback_attribute(exc_value),
         };
-        walker::capture_exception_payload(py, exc_value, traceback.as_ref(), read_failed, limits)
+        let source = walker::TracebackSource::new(traceback.as_ref(), read_failed);
+        walker::capture_exception_payload(py, exc_value, source, limits)
     }));
     match captured {
         Ok(payload) => payload,

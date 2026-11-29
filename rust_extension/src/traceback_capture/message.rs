@@ -34,10 +34,10 @@
 //! rather than one per argument.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyIterator, PyTuple};
+use pyo3::types::PyTuple;
 
 use super::attrs::as_u32;
-use super::limits::{CaptureBudget, CaptureLimits, TRUNCATION_SUFFIX};
+use super::limits::{CaptureBudget, CaptureLimits};
 use super::types;
 use super::values::{self, BoundedText};
 use crate::exception_schema::PayloadTruncation;
@@ -137,6 +137,16 @@ impl RenderedArgs {
     }
 }
 
+/// The exception's argument tuple, or why it could not be used.
+enum ArgsSource<'py> {
+    /// The real `args` tuple.
+    Tuple(Bound<'py, PyTuple>),
+    /// The value is absent or is not a tuple.
+    Empty,
+    /// Reading the `args` descriptor raised.
+    Failed,
+}
+
 /// Read up to `max_args` argument representations, without charging them.
 ///
 /// When `should_render` is false, count the arguments but do not invoke their
@@ -150,131 +160,77 @@ pub(super) fn render_args(
     limits: &CaptureLimits,
     should_render: bool,
 ) -> RenderedArgs {
-    let args = match exception_args(exception) {
-        Ok(args) if !args.is_none() => args,
-        Ok(_) => return RenderedArgs::none(),
-        Err(_) => return RenderedArgs::failed(),
-    };
-    // `cast` borrows its argument, so the binding has to outlive the cast rather
-    // than living inside a closure's parameter.
-    let Ok(args) = args.cast::<PyTuple>() else {
-        return RenderedArgs::none();
+    let args = match args_source(exception) {
+        ArgsSource::Tuple(args) => args,
+        ArgsSource::Empty => return RenderedArgs::none(),
+        ArgsSource::Failed => return RenderedArgs::failed(),
     };
     let total = args.len();
     // The sole argument is needed for the message even when the argument
     // representations themselves are not kept, so it is read independently of
     // `max_args` and `should_render`.
     let first_arg = args.get_item(0).ok().map(Bound::unbind);
-    if !should_render {
-        return RenderedArgs {
-            total,
-            first_arg,
-            ..RenderedArgs::none()
-        };
-    }
     let mut rendered = RenderedArgs {
         texts: Vec::with_capacity(total.min(limits.max_args)),
         shortened: Vec::with_capacity(total.min(limits.max_args)),
         total,
-        failed: 0,
-        top_failed: 0,
-        first_failed: None,
-        truncated: false,
-        first_arg,
+        ..RenderedArgs::none()
     };
-    for (index, arg) in args.iter().take(limits.max_args).enumerate() {
-        if index == 1 && types::is_exception_group(exception.py(), exception) {
-            let members = group_members_text(&arg, limits);
-            rendered.truncated |= members.text.truncated;
-            rendered.failed = rendered.failed.saturating_add(members.failed);
-            rendered.shortened.push(members.text.truncated);
-            rendered.texts.push(members.text.text);
-            continue;
-        }
-        let Some(text) = values::repr_bounded(&arg, limits.max_arg_bytes) else {
-            rendered.record_failure(index);
-            continue;
-        };
-        if text.failed {
-            rendered.record_failure(index);
-            continue;
-        }
-        rendered.truncated |= text.truncated;
-        rendered.shortened.push(text.truncated);
-        rendered.texts.push(text.text);
+    rendered.first_arg = first_arg;
+    if should_render {
+        rendered.render_texts(&args, exception, limits);
     }
     rendered
 }
 
-/// A bounded rendering of an exception group's member sequence.
-struct GroupMembers {
-    /// The represented members, inside the per-argument byte ceiling.
-    text: BoundedText,
-    /// Members whose representation raised and was replaced by a placeholder.
-    failed: u32,
-}
-
-/// Render an exception group's member sequence without representing every member.
-///
-/// `repr` on the caller's sequence would call `__repr__` on every member,
-/// including the ones the group walker drops, and build the whole text before
-/// the byte ceiling could apply. Only the members the walker can retain are
-/// represented, with one extra position read to prove that a tail exists. A
-/// member's failing `__repr__` becomes a placeholder and is counted, so the
-/// summary never grows past the member and byte ceilings.
-fn group_members_text(value: &Bound<'_, PyAny>, limits: &CaptureLimits) -> GroupMembers {
-    let placeholder = "<exception group members unavailable>";
-    let Ok(iterator) = PyIterator::from_object(value) else {
-        return GroupMembers {
-            text: BoundedText::failure(placeholder, limits.max_arg_bytes),
-            // Starting the iteration failed, so report the conversion failure
-            // rather than presenting the placeholder as successful capture.
-            failed: 1,
-        };
-    };
-    let probe = limits.max_group_width.saturating_add(1);
-    let mut rendered = String::from("[");
-    let mut failed = 0u32;
-    let mut kept = 0usize;
-    let mut tail = false;
-    for (index, item) in iterator.take(probe).enumerate() {
-        if index == limits.max_group_width {
-            tail = true;
-            break;
-        }
-        if kept > 0 {
-            rendered.push_str(", ");
-        }
-        let Ok(item) = item else {
-            failed = failed.saturating_add(1);
-            rendered.push_str("<member unavailable>");
-            kept += 1;
-            continue;
-        };
-        match values::repr_bounded(&item, limits.max_arg_bytes) {
-            Some(text) if !text.failed => rendered.push_str(&text.text),
-            _ => {
-                failed = failed.saturating_add(1);
-                rendered.push_str("<repr conversion failed>");
+impl RenderedArgs {
+    /// Render every argument position the count ceiling admits.
+    fn render_texts(
+        &mut self,
+        args: &Bound<'_, PyTuple>,
+        exception: &Bound<'_, PyAny>,
+        limits: &CaptureLimits,
+    ) {
+        let is_group = types::is_exception_group(exception.py(), exception);
+        for (index, arg) in args.iter().take(limits.max_args).enumerate() {
+            // A group's second argument is its member sequence, which needs its
+            // own bounded rendering rather than a plain `repr`.
+            if is_group && index == 1 {
+                self.record_group(group_members_text(&arg, limits));
+                continue;
+            }
+            match values::repr_bounded(&arg, limits.max_arg_bytes) {
+                Some(text) if !text.failed => self.record_text(text),
+                _ => self.record_failure(index),
             }
         }
-        kept += 1;
     }
-    if tail && kept > 0 {
-        rendered.push_str(", ");
+
+    /// Keep a successful representation.
+    fn record_text(&mut self, text: BoundedText) {
+        self.truncated |= text.truncated;
+        self.shortened.push(text.truncated);
+        self.texts.push(text.text);
     }
-    if tail {
-        rendered.push_str(TRUNCATION_SUFFIX);
+
+    /// Keep a group's member summary and its contained failures.
+    fn record_group(&mut self, members: GroupMembers) {
+        self.truncated |= members.text.truncated;
+        self.failed = self.failed.saturating_add(members.failed);
+        self.shortened.push(members.text.truncated);
+        self.texts.push(members.text.text);
     }
-    rendered.push(']');
-    let was_shortened = tail || rendered.len() > limits.max_arg_bytes;
-    let bounded = values::clamp(rendered, limits.max_arg_bytes);
-    GroupMembers {
-        text: BoundedText {
-            truncated: bounded.truncated || was_shortened,
-            ..bounded
+}
+
+/// Classify the exception's arguments without running a subclass hook.
+fn args_source<'py>(exception: &'py Bound<'py, PyAny>) -> ArgsSource<'py> {
+    match exception_args(exception) {
+        Ok(args) if !args.is_none() => match args.cast_into::<PyTuple>() {
+            Ok(args) => ArgsSource::Tuple(args),
+            Err(_) => ArgsSource::Empty,
         },
-        failed,
+        Ok(_) => ArgsSource::Empty,
+        Err(_) => ArgsSource::Failed,
     }
 }
 
@@ -321,9 +277,11 @@ pub(super) fn retain_args(
 }
 
 mod build;
+mod group;
 pub(super) use build::build_message;
 #[cfg(test)]
 use build::joined_args;
+use group::{GroupMembers, group_members_text};
 
 #[cfg(test)]
 #[path = "message_tests.rs"]

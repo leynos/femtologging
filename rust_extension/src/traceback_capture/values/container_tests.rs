@@ -1,8 +1,19 @@
 //! Container rendering at the item, depth and byte ceilings.
 
 use pyo3::types::{PyFrozenSet, PyList, PySet, PyTuple};
+use rstest::rstest;
 
 use super::*;
+
+/// Assert that a rendering fits `limit` and was cut by the byte ceiling.
+fn assert_bounded(rendered: &BoundedText, limit: usize) {
+    assert!(
+        rendered.text.len() <= limit,
+        "the summary must respect the ceiling: {:?}",
+        rendered.text
+    );
+    assert!(rendered.clipped, "the byte ceiling caused the cut");
+}
 
 #[test]
 fn a_marker_separator_fits_inside_the_ceiling() {
@@ -10,12 +21,7 @@ fn a_marker_separator_fits_inside_the_ceiling() {
         let list = PyList::new(py, ["12345", "6"]).expect("list should build");
         let rendered = render(list.as_any(), 8, 0).expect("a list should render");
 
-        assert!(
-            rendered.text.len() <= 8,
-            "the marker separator must be part of the ceiling: {:?}",
-            rendered.text
-        );
-        assert!(rendered.clipped, "the byte ceiling caused the cut");
+        assert_bounded(&rendered, 8);
     });
 }
 
@@ -48,12 +54,7 @@ fn a_tiny_ceiling_still_bounds_the_marker() {
         let list = PyList::new(py, [123456]).expect("list should build");
         let rendered = render(list.as_any(), 5, 0).expect("a list should render");
 
-        assert!(
-            rendered.text.len() <= 5,
-            "the summary must respect the ceiling: {:?}",
-            rendered.text
-        );
-        assert!(rendered.clipped);
+        assert_bounded(&rendered, 5);
     });
 }
 
@@ -81,5 +82,23 @@ fn a_set_subclass_keeps_its_type_wrapper() {
 
         assert_eq!(rendered.text, "Tags({1})");
         assert!(!rendered.truncated);
+    });
+}
+
+#[rstest]
+#[case::marker_only(&[123456i64], 5, "(...)")]
+#[case::retained_prefix(&[1i64, 234567890], 10, "(1, ...)")]
+fn a_shortened_tuple_keeps_what_fits(
+    #[case] items: &[i64],
+    #[case] limit: usize,
+    #[case] expected: &str,
+) {
+    Python::attach(|py| {
+        let tuple = PyTuple::new(py, items).expect("tuple should build");
+        let rendered = render(tuple.as_any(), limit, 0).expect("a tuple should render");
+
+        assert_eq!(rendered.text, expected, "the tuple keeps what fits");
+        assert!(rendered.truncated);
+        assert!(rendered.clipped);
     });
 }

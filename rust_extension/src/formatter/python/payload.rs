@@ -53,15 +53,23 @@ fn set_optional_exception_items(
     payload: &ExceptionPayload,
 ) -> PyResult<()> {
     set_optional_exception_item(dict, "module", payload.module.as_deref())?;
-    set_string_list_item(py, dict, "args_repr", &payload.args_repr)?;
-    set_string_list_item(py, dict, "notes", &payload.notes)?;
-    set_frame_list_item(py, dict, &payload.frames)?;
+    set_list_item(dict, "args_repr", payload.args_repr.is_empty(), || {
+        string_vec_to_pylist(py, &payload.args_repr)
+    })?;
+    set_list_item(dict, "notes", payload.notes.is_empty(), || {
+        string_vec_to_pylist(py, &payload.notes)
+    })?;
+    set_list_item(dict, "frames", payload.frames.is_empty(), || {
+        frames_to_pylist(py, &payload.frames)
+    })?;
     set_chained_exception_item(py, dict, "cause", payload.cause.as_deref())?;
     set_chained_exception_item(py, dict, "context", payload.context.as_deref())?;
     set_suppress_context_item(dict, payload.suppress_context)?;
     // Written last so the payload dict keeps the key order it has always had;
     // callers would otherwise observe `exceptions` before the chained fields.
-    set_exception_member_item(py, dict, &payload.exceptions)?;
+    set_list_item(dict, "exceptions", payload.exceptions.is_empty(), || {
+        exceptions_to_pylist(py, &payload.exceptions)
+    })?;
     set_truncation_item(py, dict, payload.truncation.as_ref())?;
     Ok(())
 }
@@ -94,41 +102,21 @@ fn set_optional_exception_item(
     Ok(())
 }
 
-/// Set `key` to a Python list of `values`, unless the list is empty.
-fn set_string_list_item(
-    py: Python<'_>,
+/// Set `key` to a Python list built by `build`, unless the source is empty.
+///
+/// The builder runs only when there is something to write, so an absent list
+/// costs neither an allocation nor a dict entry. Every caller keeps its own key
+/// so the payload's historical order is unaffected by this helper.
+fn set_list_item(
     dict: &Bound<'_, PyDict>,
     key: &str,
-    values: &[String],
+    is_empty: bool,
+    build: impl FnOnce() -> PyResult<Py<PyAny>>,
 ) -> PyResult<()> {
-    if !values.is_empty() {
-        dict.set_item(key, string_vec_to_pylist(py, values)?)?;
+    if is_empty {
+        return Ok(());
     }
-    Ok(())
-}
-
-/// Set the `frames` list, unless the exception carries no frames.
-fn set_frame_list_item(
-    py: Python<'_>,
-    dict: &Bound<'_, PyDict>,
-    frames: &[StackFrame],
-) -> PyResult<()> {
-    if !frames.is_empty() {
-        dict.set_item("frames", frames_to_pylist(py, frames)?)?;
-    }
-    Ok(())
-}
-
-/// Set the `exceptions` list, unless the exception group has no members.
-fn set_exception_member_item(
-    py: Python<'_>,
-    dict: &Bound<'_, PyDict>,
-    exceptions: &[ExceptionPayload],
-) -> PyResult<()> {
-    if !exceptions.is_empty() {
-        dict.set_item("exceptions", exceptions_to_pylist(py, exceptions)?)?;
-    }
-    Ok(())
+    dict.set_item(key, build()?)
 }
 
 /// Set the chained `cause` or `context` payload, when the exception has one.

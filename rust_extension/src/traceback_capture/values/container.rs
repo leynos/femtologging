@@ -19,10 +19,11 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyFrozenSet, PyIterator, PyList, PySet, PyTuple, PyType};
 
-use crate::traceback_capture::limits::TRUNCATION_SUFFIX;
 use crate::traceback_capture::values::{BoundedText, clamp, repr_bounded_at};
 
+mod body;
 mod display;
+use body::{ContainerFrame, render_entries};
 use display::ContainerKind;
 use display::{display_delimiters, summary};
 
@@ -63,7 +64,14 @@ pub(super) fn render(value: &Bound<'_, PyAny>, limit: usize, depth: usize) -> Op
     let Some(entries) = snapshot(value, kind) else {
         return Some(BoundedText::failure("<container unavailable>", limit));
     };
-    Some(render_entries(&entries, kind, &open, &close, limit, depth))
+    let frame = ContainerFrame {
+        kind,
+        open: &open,
+        close: &close,
+        limit,
+        depth,
+    };
+    Some(render_entries(&entries, &frame))
 }
 
 /// Copy at most one entry past the rendering ceiling out of a container.
@@ -134,138 +142,6 @@ fn exact_len(value: &Bound<'_, PyAny>, kind: ContainerKind) -> Option<usize> {
         .ok()?
         .extract()
         .ok()
-}
-
-/// Render a snapshotted container inside `open`/`close`.
-fn render_entries(
-    entries: &[Piece<'_>],
-    kind: ContainerKind,
-    open: &str,
-    close: &str,
-    limit: usize,
-    depth: usize,
-) -> BoundedText {
-    let body_budget = limit - open.len() - close.len();
-    let mut body = String::new();
-    let mut shortened = false;
-    let mut byte_cut = false;
-    let mut failed = false;
-    let mut kept = 0usize;
-    let mut boundaries = Vec::with_capacity(entries.len());
-    // A complete singleton tuple needs its trailing comma inside the body.
-    let reserve_comma = usize::from(is_single_tuple(kind, 0, entries.len()));
-    for (index, piece) in entries.iter().enumerate() {
-        if index == MAX_CONTAINER_ITEMS {
-            shortened = true;
-            break;
-        }
-        let separator = usize::from(kept > 0) * 2;
-        if body.len() + separator >= body_budget.saturating_sub(reserve_comma) {
-            // No room even for a separator and one byte of entry, so rendering
-            // the next value could only run user code whose text is discarded.
-            shortened = true;
-            byte_cut = true;
-            break;
-        }
-        let piece_limit = body_budget
-            .saturating_sub(body.len())
-            .saturating_sub(separator)
-            .max(1);
-        let piece = match render_piece(piece, piece_limit, depth + 1) {
-            Some(piece) => piece,
-            None => {
-                failed = true;
-                break;
-            }
-        };
-        shortened |= piece.truncated;
-        failed |= piece.failed;
-        if !fits(
-            &mut body,
-            &piece.text,
-            body_budget.saturating_sub(reserve_comma),
-        ) {
-            shortened = true;
-            byte_cut = true;
-            break;
-        }
-        boundaries.push(body.len());
-        kept += 1;
-    }
-    let (body, reclaimed) = finish_body(
-        body,
-        kind,
-        kept,
-        entries.len(),
-        shortened,
-        body_budget,
-        &boundaries,
-    );
-    byte_cut |= reclaimed;
-    let mut text = String::with_capacity(body.len() + open.len() + close.len());
-    text.push_str(open);
-    text.push_str(&body);
-    text.push_str(close);
-    BoundedText {
-        text,
-        truncated: shortened,
-        failed,
-        // Only a cut by this call's byte allowance counts as clipped; item and
-        // depth limits summarise without claiming the byte budget ran out.
-        clipped: byte_cut,
-    }
-}
-
-/// Add the marker, reclaiming complete entries when the byte ceiling is full.
-///
-/// Entries are rendered into the space the delimiters leave. When the result
-/// turns out to be shortened, the marker and its separator must also fit, so
-/// entries are removed from the end at their separators until they do. Returns
-/// the body and whether the byte ceiling forced an entry out.
-fn finish_body(
-    mut body: String,
-    kind: ContainerKind,
-    mut kept: usize,
-    offered: usize,
-    shortened: bool,
-    budget: usize,
-    boundaries: &[usize],
-) -> (String, bool) {
-    if !shortened {
-        if is_single_tuple(kind, kept, offered) {
-            // `(1)` is not a tuple; CPython prints `(1,)`.
-            body.push(',');
-        }
-        return (body, false);
-    }
-    let mut reclaimed = false;
-    loop {
-        let separator = usize::from(kept > 0) * 2;
-        if body.len() + separator + TRUNCATION_SUFFIX.len() <= budget {
-            break;
-        }
-        if kept == 0 {
-            // The marker alone does not fit; keep the part of it the ceiling
-            // allows rather than overflowing.
-            let room = budget.min(TRUNCATION_SUFFIX.len());
-            body.clear();
-            body.push_str(&TRUNCATION_SUFFIX[..room]);
-            return (body, true);
-        }
-        reclaimed = true;
-        kept -= 1;
-        // Truncate at the recorded end of the previous entry. Searching for
-        // the separator text would find a comma inside an entry's own string.
-        match kept.checked_sub(1).and_then(|index| boundaries.get(index)) {
-            Some(end) => body.truncate(*end),
-            None => body.clear(),
-        }
-    }
-    if kept > 0 {
-        body.push_str(", ");
-    }
-    body.push_str(TRUNCATION_SUFFIX);
-    (body, reclaimed)
 }
 
 /// Return `true` when a complete one-entry rendering is a singleton tuple.

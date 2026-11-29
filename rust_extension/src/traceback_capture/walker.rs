@@ -44,27 +44,62 @@ use std::collections::HashSet;
 use crate::exception_schema::{EXCEPTION_SCHEMA_VERSION, ExceptionPayload, PayloadTruncation};
 use pyo3::prelude::*;
 
-use super::attrs::{
-    Link, as_u32, bool_attr, bounded_sequence, identity, traceback_attribute, type_identity,
-};
+use super::attrs::{Link, bool_attr, identity, traceback_attribute, type_identity};
 use super::fallback::minimal_payload;
-use super::frames::collect_traceback_frames;
+use super::frames::{FrameCapture, collect_traceback_frames};
 use super::limits::{CaptureBudget, CaptureLimits};
 use super::message;
 use super::notes;
 use super::recursion::Recursion;
-use super::types::{is_exception, is_exception_group};
+use super::types::is_exception;
+
+mod group;
+
+/// The traceback a node should describe, and whether reading it failed.
+///
+/// The two travel together because every traversal step needs both: a traceback
+/// supplied in an `exc_info` tuple overrides the exception's own attribute, and
+/// a read that raised must be reported as a lost frame rather than as an absent
+/// one.
+pub(super) struct TracebackSource<'a, 'py> {
+    /// Traceback supplied by the caller, when there is one.
+    traceback: Option<&'a Bound<'py, PyAny>>,
+    /// Whether reading the exception's own `__traceback__` raised.
+    read_failed: bool,
+}
+
+impl<'a, 'py> TracebackSource<'a, 'py> {
+    /// Pair a traceback with whether reading it failed.
+    pub(super) fn new(traceback: Option<&'a Bound<'py, PyAny>>, read_failed: bool) -> Self {
+        Self {
+            traceback,
+            read_failed,
+        }
+    }
+}
+
+/// One chained-exception edge to follow.
+struct LinkEdge<'a, 'py> {
+    /// Which attribute the edge reads.
+    link: Link,
+    /// Recursion state of the node holding the edge.
+    at: Recursion,
+    /// The object the cause edge retained, when this is the context edge.
+    ///
+    /// A shared context is redundant only when the cause edge kept the same
+    /// exception; otherwise the context is its only record.
+    retained_cause: Option<&'a Bound<'py, PyAny>>,
+}
 
 /// Capture one exception and everything reachable from it within `limits`.
 ///
-/// `traceback` overrides the exception's own `__traceback__`. Callers pass the
+/// `source` overrides the exception's own `__traceback__`. Callers pass the
 /// traceback supplied in an `exc_info` tuple, which can differ from the
 /// attribute the exception still carries.
 pub(super) fn capture_exception_payload(
     py: Python<'_>,
     exception: &Bound<'_, PyAny>,
-    traceback: Option<&Bound<'_, PyAny>>,
-    traceback_read_failed: bool,
+    source: TracebackSource<'_, '_>,
     limits: &CaptureLimits,
 ) -> ExceptionPayload {
     let mut walker = Walker {
@@ -76,12 +111,7 @@ pub(super) fn capture_exception_payload(
     };
     let root_has_budget = walker.budget.charge_node();
     let mut payload = if root_has_budget {
-        walker.visit(
-            exception,
-            traceback,
-            traceback_read_failed,
-            Recursion::root(),
-        )
+        walker.visit(exception, source, Recursion::root())
     } else {
         walker.exhausted = true;
         minimal_payload(exception, limits)
@@ -116,8 +146,7 @@ impl Walker<'_> {
     fn visit(
         &mut self,
         exception: &Bound<'_, PyAny>,
-        traceback: Option<&Bound<'_, PyAny>>,
-        traceback_read_failed: bool,
+        source: TracebackSource<'_, '_>,
         at: Recursion,
     ) -> ExceptionPayload {
         // Identity is tracked for the active descent path only, so a group that
@@ -126,7 +155,7 @@ impl Walker<'_> {
         let identity = identity(exception);
         self.active.insert(identity);
         let mut marker = PayloadTruncation::default();
-        if traceback_read_failed {
+        if source.read_failed {
             // The exception has a traceback attribute that raised, so its
             // frames are missing because the read failed, not because it had
             // none. Record the loss on this node and keep its other fields.
@@ -134,14 +163,7 @@ impl Walker<'_> {
         }
         // Read before descendants: a descendant's `__str__` could clear this.
         let suppress_context = bool_attr(exception, "__suppress_context__").unwrap_or(false);
-        let (type_name, module) = type_identity(exception, self.limits);
-        let (type_name, type_was_shortened) = self.budget.retain_text(type_name);
-        self.exhausted |= type_was_shortened;
-        let module = module.and_then(|module| {
-            let (module, was_shortened) = self.budget.retain_text(module);
-            self.exhausted |= was_shortened;
-            (!module.is_empty()).then_some(module)
-        });
+        let (type_name, module) = self.retain_type_identity(exception);
 
         // Arguments are read before the message because a multi-argument
         // exception's message is assembled from them — see
@@ -153,25 +175,36 @@ impl Walker<'_> {
         rendered_args.report_failures(&mut marker);
         let message = self.retain_message(exception, &rendered_args, &mut marker);
         let frames = collect_traceback_frames(
-            self.py,
-            traceback,
-            self.limits,
-            &mut self.budget,
-            &mut marker,
+            FrameCapture {
+                py: self.py,
+                limits: self.limits,
+                budget: &mut self.budget,
+                marker: &mut marker,
+            },
+            source.traceback,
         );
         let args_repr = self.retain_args(at, rendered_args, &mut marker);
         let notes = self.retain_notes(exception, at, &mut marker);
 
-        let (cause, retained_cause) =
-            self.retain_link(exception, Link::Cause, at, &mut marker, None);
+        let (cause, retained_cause) = self.retain_link(
+            exception,
+            LinkEdge {
+                link: Link::Cause,
+                at,
+                retained_cause: None,
+            },
+            &mut marker,
+        );
         // The context edge only checks for a duplicate when the cause edge kept
         // the same exception; otherwise the context is the only record of it.
         let (context, _) = self.retain_link(
             exception,
-            Link::Context,
-            at,
+            LinkEdge {
+                link: Link::Context,
+                at,
+                retained_cause: retained_cause.as_ref(),
+            },
             &mut marker,
-            retained_cause.as_ref(),
         );
         let exceptions = self.retain_group(exception, at, &mut marker);
         self.exhausted |= self.budget.is_exhausted();
@@ -191,6 +224,23 @@ impl Walker<'_> {
             exceptions,
             truncation: marker.into_option(),
         }
+    }
+
+    /// Read the exception's type name and module, charging both to the budget.
+    ///
+    /// A module name that shortens to nothing is reported as absent: an empty
+    /// module carries no more information than a missing one, and the payload
+    /// stays smaller without it.
+    fn retain_type_identity(&mut self, exception: &Bound<'_, PyAny>) -> (String, Option<String>) {
+        let (type_name, module) = type_identity(exception, self.limits);
+        let (type_name, type_was_shortened) = self.budget.retain_text(type_name);
+        self.exhausted |= type_was_shortened;
+        let module = module.and_then(|module| {
+            let (module, was_shortened) = self.budget.retain_text(module);
+            self.exhausted |= was_shortened;
+            (!module.is_empty()).then_some(module)
+        });
+        (type_name, module)
     }
 
     /// Build the exception's message text, clamped to the message ceiling.
@@ -281,11 +331,14 @@ impl Walker<'_> {
     fn retain_link<'py>(
         &mut self,
         exception: &Bound<'py, PyAny>,
-        link: Link,
-        at: Recursion,
+        edge: LinkEdge<'_, 'py>,
         marker: &mut PayloadTruncation,
-        retained_cause: Option<&Bound<'py, PyAny>>,
     ) -> (Option<Box<ExceptionPayload>>, Option<Bound<'py, PyAny>>) {
+        let LinkEdge {
+            link,
+            at,
+            retained_cause,
+        } = edge;
         let linked = match exception.getattr(link.attribute()) {
             Ok(linked) if !linked.is_none() => linked,
             Ok(_) => return (None, None),
@@ -330,71 +383,8 @@ impl Walker<'_> {
             return (None, None);
         }
         let (traceback, read_failed) = traceback_attribute(&linked);
-        let payload = self.visit(&linked, traceback.as_ref(), read_failed, at.through_link());
+        let source = TracebackSource::new(traceback.as_ref(), read_failed);
+        let payload = self.visit(&linked, source, at.through_link());
         (Some(Box::new(payload)), Some(linked))
-    }
-
-    /// Collect an exception group's children within the width and depth limits.
-    fn retain_group(
-        &mut self,
-        exception: &Bound<'_, PyAny>,
-        at: Recursion,
-        marker: &mut PayloadTruncation,
-    ) -> Vec<ExceptionPayload> {
-        if !is_exception_group(self.py, exception) {
-            return Vec::new();
-        }
-        let children = match exception.getattr("exceptions") {
-            Ok(children) if !children.is_none() => children,
-            Ok(_) | Err(_) => {
-                marker.failed_elements = marker.failed_elements.saturating_add(1);
-                marker.exceptions_omitted = 1;
-                marker.members_truncated = true;
-                return Vec::new();
-            }
-        };
-        if at.group_depth >= self.limits.max_group_depth {
-            let bounded = bounded_sequence(&children, 0);
-            marker.failed_elements =
-                marker
-                    .failed_elements
-                    .saturating_add(if bounded.failed { 1 } else { 0 });
-            marker.exceptions_omitted = as_u32(bounded.omitted);
-            marker.members_truncated = bounded.omitted > 0;
-            self.exhausted |= bounded.omitted > 0;
-            return Vec::new();
-        }
-
-        let bounded = bounded_sequence(&children, self.limits.max_group_width);
-        marker.failed_elements =
-            marker
-                .failed_elements
-                .saturating_add(if bounded.failed { 1 } else { 0 });
-        let mut omitted = bounded.omitted;
-        let mut retained = Vec::with_capacity(bounded.items.len());
-        let mut member_cut = false;
-        for child in &bounded.items {
-            if !is_exception(self.py, child) {
-                omitted = omitted.saturating_add(1);
-                marker.failed_elements = marker.failed_elements.saturating_add(1);
-                continue;
-            }
-            if self.active.contains(&identity(child)) || !self.budget.charge_node() {
-                omitted = omitted.saturating_add(1);
-                self.exhausted |= self.budget.is_exhausted();
-                continue;
-            }
-            let (traceback, read_failed) = traceback_attribute(child);
-            let payload = self.visit(child, traceback.as_ref(), read_failed, at.through_group());
-            member_cut |= payload.truncation.is_some();
-            retained.push(payload);
-        }
-        marker.exceptions_omitted = as_u32(omitted);
-        // A group counts as shortened when a member was cut or when a member was
-        // dropped outright. `members_truncated` is the only such signal at the
-        // group level: each member reports its own omissions on itself, and a
-        // dropped member has no payload left to report them.
-        marker.members_truncated |= member_cut || omitted > 0 || bounded.failed;
-        retained
     }
 }

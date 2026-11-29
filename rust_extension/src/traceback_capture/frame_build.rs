@@ -122,7 +122,7 @@ fn retained_bytes(frame: &StackFrame) -> usize {
 }
 
 /// Build a schema frame from a live Python frame object.
-fn build_frame(request: FrameRequest<'_, '_>, limits: &CaptureLimits) -> PyResult<StackFrame> {
+fn build_frame(mut request: FrameRequest<'_, '_>, limits: &CaptureLimits) -> PyResult<StackFrame> {
     let code = request.frame.getattr("f_code")?;
     let filename_value = code.getattr("co_filename")?;
     let filename = bounded_text(&filename_value, limits.max_filename_bytes);
@@ -136,16 +136,14 @@ fn build_frame(request: FrameRequest<'_, '_>, limits: &CaptureLimits) -> PyResul
     // instruction's start line, so the position value wins when it exists and
     // the chain's line number is the fallback.
     let lineno = positions.start_lineno.unwrap_or(request.lineno);
+    let location = SourceLocation {
+        filename: &filename_value,
+        lineno,
+    };
+    let source_line = lookup_source_line(&mut request, location, limits.max_source_line_bytes);
 
     Ok(StackFrame {
-        source_line: lookup_source_line(
-            request.linecache,
-            request.frame,
-            &filename_value,
-            lineno,
-            limits.max_source_line_bytes,
-            request.prepared,
-        ),
+        source_line,
         filename,
         lineno,
         // CPython's own `FrameSummary` substitutes the start line when the end
@@ -196,6 +194,14 @@ fn optional_u32(entry: &Bound<'_, PyAny>, index: usize) -> Option<u32> {
     entry.get_item(index).ok()?.extract::<u32>().ok()
 }
 
+/// A frame's source location: the original filename and the line to display.
+struct SourceLocation<'a, 'py> {
+    /// The original `co_filename` object, which `linecache` must receive.
+    filename: &'a Bound<'py, PyAny>,
+    /// Line number the displayed source line comes from.
+    lineno: u32,
+}
+
 /// Resolve a frame's source line through `linecache`.
 ///
 /// Mirrors `traceback.FrameSummary.line`: the first physical line of the span,
@@ -212,21 +218,21 @@ fn optional_u32(entry: &Bound<'_, PyAny>, index: usize) -> Option<u32> {
 /// is not replaced by a truncation marker. One extra code point is read so a
 /// newline sitting exactly at the ceiling is still visible to the split.
 fn lookup_source_line(
-    linecache: &Bound<'_, PyAny>,
-    frame: &Bound<'_, PyAny>,
-    filename: &Bound<'_, PyAny>,
-    lineno: u32,
+    request: &mut FrameRequest<'_, '_>,
+    location: SourceLocation<'_, '_>,
     limit: usize,
-    prepared: &mut PreparedSources,
 ) -> Option<String> {
-    let Ok(filename) = filename.cast::<PyString>() else {
+    let Ok(filename) = location.filename.cast::<PyString>() else {
         return None;
     };
-    prepare_source(linecache, frame, filename, prepared);
-    if !source_is_bounded(filename.py(), linecache, filename) {
+    prepare_source(request.linecache, request.frame, filename, request.prepared);
+    if !source_is_bounded(filename.py(), request.linecache, filename) {
         return None;
     }
-    let raw = linecache.call_method1("getline", (filename, lineno)).ok()?;
+    let raw = request
+        .linecache
+        .call_method1("getline", (filename, location.lineno))
+        .ok()?;
     let raw = raw.cast::<PyString>().ok()?;
     let trimmed = trim_short_line(raw);
     let text = match trimmed {

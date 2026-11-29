@@ -39,20 +39,38 @@ pub(in crate::traceback_capture) fn build_message(
         return message;
     }
     if uses_default_str(exception).unwrap_or(false) {
-        if args.total > 1 {
-            return multi_argument_message(args, limit);
-        }
-        if let Some(argument) = args.first_arg.as_ref() {
-            let argument = argument.bind(exception.py());
-            if types::inherits_exception_str(argument) {
-                // A nested exception's inherited `str` renders its own
-                // arguments, so a bounded summary replaces that recursion.
-                return values::exception_summary(argument, limit);
-            }
-            return values::stringify_argument(argument, limit);
-        }
+        return default_str_message(exception, args, limit);
     }
     values::stringify(exception, limit, STR_FAILURE_SENTINEL)
+}
+
+/// Render the message a default `BaseException.__str__` would produce.
+///
+/// A multi-argument exception joins its arguments, while a single argument is
+/// rendered on its own. Anything else falls back to `str(exception)`, which is
+/// also the path an overridden `__str__` takes.
+fn default_str_message(
+    exception: &Bound<'_, PyAny>,
+    args: &RenderedArgs,
+    limit: usize,
+) -> BoundedText {
+    if args.total > 1 {
+        return multi_argument_message(args, limit);
+    }
+    let Some(argument) = args.first_arg.as_ref() else {
+        return values::stringify(exception, limit, STR_FAILURE_SENTINEL);
+    };
+    bounded_argument_message(argument.bind(exception.py()), limit)
+}
+
+/// Render a single-argument message without re-entering the argument.
+fn bounded_argument_message(argument: &Bound<'_, PyAny>, limit: usize) -> BoundedText {
+    if types::inherits_exception_str(argument) {
+        // A nested exception's inherited `str` renders its own arguments, so a
+        // bounded summary replaces that recursion.
+        return values::exception_summary(argument, limit);
+    }
+    values::stringify_argument(argument, limit)
 }
 
 /// Assemble the multi-argument message and mark it when arguments are missing.
@@ -286,18 +304,28 @@ pub(super) fn joined_args(args: &RenderedArgs) -> String {
         .first_failed
         .map_or(args.texts.len(), |gap| gap.min(args.texts.len()));
     let mut rendered = String::from("(");
-    for (index, text) in args.texts.iter().take(keep).enumerate() {
+    push_joined_texts(&mut rendered, &args.texts[..keep]);
+    if args.first_failed.is_some() || args.is_incomplete() {
+        push_truncation_marker(&mut rendered, keep > 0);
+    }
+    rendered.push(')');
+    rendered
+}
+
+/// Append the retained texts, comma-separated.
+fn push_joined_texts(rendered: &mut String, texts: &[String]) {
+    for (index, text) in texts.iter().enumerate() {
         if index > 0 {
             rendered.push_str(", ");
         }
         rendered.push_str(text);
     }
-    if args.first_failed.is_some() || args.is_incomplete() {
-        if keep > 0 {
-            rendered.push_str(", ");
-        }
-        rendered.push_str(TRUNCATION_SUFFIX);
+}
+
+/// Append the truncation marker, with its separator when text precedes it.
+fn push_truncation_marker(rendered: &mut String, has_text: bool) {
+    if has_text {
+        rendered.push_str(", ");
     }
-    rendered.push(')');
-    rendered
+    rendered.push_str(TRUNCATION_SUFFIX);
 }

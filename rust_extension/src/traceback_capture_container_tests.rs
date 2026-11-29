@@ -13,16 +13,36 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use rstest::rstest;
 
+use crate::exception_schema::ExceptionPayload;
 use crate::test_utils::capture_limit_helpers::{
     capture_raised, capture_raised_in, marker, tiny_limits,
 };
 use crate::traceback_capture::CaptureLimits;
 
+/// Capture `source`, returning its payload and the `repr_calls` it recorded.
+///
+/// The script must bind `repr_calls`; taking the namespace from the caller is
+/// what lets the test read it after capture.
+fn capture_counted(
+    py: Python<'_>,
+    source: &CStr,
+    limits: &CaptureLimits,
+) -> (ExceptionPayload, usize) {
+    let globals = PyDict::new(py);
+    let payload = capture_raised_in(py, source, limits, &globals);
+    let calls = globals
+        .get_item("repr_calls")
+        .expect("counter lookup should succeed")
+        .expect("counter should be defined")
+        .extract()
+        .expect("counter should be an integer");
+    (payload, calls)
+}
+
 #[test]
 fn an_exception_group_argument_uses_a_placeholder_representation() {
     Python::attach(|py| {
-        let globals = PyDict::new(py);
-        let payload = capture_raised_in(
+        let (payload, calls) = capture_counted(
             py,
             c"
 repr_calls = 0
@@ -36,15 +56,8 @@ class Counted(Exception):
 raise ValueError(ExceptionGroup('g', [Counted()]))
 ",
             &CaptureLimits::default(),
-            &globals,
         );
 
-        let calls: usize = globals
-            .get_item("repr_calls")
-            .expect("counter lookup should succeed")
-            .expect("counter should be defined")
-            .extract()
-            .expect("counter should be an integer");
         assert_eq!(
             payload.args_repr[0], "<exception group>",
             "a group argument must not be represented through its subtree"
@@ -59,8 +72,7 @@ raise ValueError(ExceptionGroup('g', [Counted()]))
 #[test]
 fn a_large_container_is_rendered_from_a_bounded_prefix() {
     Python::attach(|py| {
-        let globals = PyDict::new(py);
-        let payload = capture_raised_in(
+        let (payload, calls) = capture_counted(
             py,
             c"
 repr_calls = 0
@@ -74,15 +86,8 @@ class Counted:
 raise ValueError([Counted() for _ in range(1000)])
 ",
             &CaptureLimits::default(),
-            &globals,
         );
 
-        let calls: usize = globals
-            .get_item("repr_calls")
-            .expect("counter lookup should succeed")
-            .expect("counter should be defined")
-            .extract()
-            .expect("counter should be an integer");
         // The bounded prefix is rendered once for `args_repr` and once for the
         // message, which `str(list)` also produces, so two windows is the
         // expected cost; the thousand-entry container is never touched whole.
@@ -101,8 +106,7 @@ raise ValueError([Counted() for _ in range(1000)])
 #[test]
 fn a_group_nested_in_a_container_keeps_the_placeholder() {
     Python::attach(|py| {
-        let globals = PyDict::new(py);
-        let payload = capture_raised_in(
+        let (payload, calls) = capture_counted(
             py,
             c"
 repr_calls = 0
@@ -116,15 +120,8 @@ class Counted(Exception):
 raise ValueError([ExceptionGroup('g', [Counted()])])
 ",
             &CaptureLimits::default(),
-            &globals,
         );
 
-        let calls: usize = globals
-            .get_item("repr_calls")
-            .expect("counter lookup should succeed")
-            .expect("counter should be defined")
-            .extract()
-            .expect("counter should be an integer");
         assert_eq!(calls, 0, "a nested group must not represent its members");
         assert!(
             payload.args_repr[0].contains("<exception group>"),
@@ -155,8 +152,7 @@ fn a_tiny_ceiling_clamps_the_group_placeholder() {
 #[test]
 fn an_exception_group_does_not_repr_every_member() {
     Python::attach(|py| {
-        let globals = PyDict::new(py);
-        let payload = capture_raised_in(
+        let (payload, calls) = capture_counted(
             py,
             c"
 repr_calls = 0
@@ -170,15 +166,8 @@ class Counted(Exception):
 raise ExceptionGroup('g', [Counted(i) for i in range(100)])
 ",
             &tiny_limits(),
-            &globals,
         );
 
-        let calls: usize = globals
-            .get_item("repr_calls")
-            .expect("counter lookup should succeed")
-            .expect("counter should be defined")
-            .extract()
-            .expect("counter should be an integer");
         // Only the members the group walker can retain are represented; the
         // caller's whole sequence is never handed to `repr`.
         assert!(
@@ -225,5 +214,50 @@ raise ValueError(Numbers(range(1000)))
             "the inherited list repr must be bounded: {} bytes",
             payload.args_repr[0].len()
         );
+    });
+}
+
+#[test]
+fn a_group_member_with_a_failing_repr_uses_a_placeholder() {
+    Python::attach(|py| {
+        let payload = capture_raised(
+            py,
+            c"
+class Hostile(Exception):
+    def __repr__(self):
+        raise RuntimeError('no repr')
+
+raise ExceptionGroup('g', [Hostile('x')])
+",
+            &CaptureLimits::default(),
+        );
+
+        assert_eq!(
+            payload.args_repr[1], "[<repr conversion failed>]",
+            "a member whose repr raises must not abort the member summary"
+        );
+        assert_eq!(marker(&payload).failed_elements, 1);
+    });
+}
+
+#[test]
+fn a_group_member_sequence_reports_a_truncated_tail() {
+    Python::attach(|py| {
+        let limits = CaptureLimits {
+            max_group_width: 2,
+            ..CaptureLimits::default()
+        };
+        let payload = capture_raised(
+            py,
+            c"raise ExceptionGroup('g', [ValueError(str(i)) for i in range(5)])",
+            &limits,
+        );
+
+        assert!(
+            payload.args_repr[1].ends_with(", ...]"),
+            "the member summary must mark the members the width ceiling dropped: {:?}",
+            payload.args_repr[1]
+        );
+        assert!(marker(&payload).args_truncated);
     });
 }

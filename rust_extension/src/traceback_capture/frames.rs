@@ -32,7 +32,6 @@
 
 use std::collections::VecDeque;
 
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyFrame, PyTraceback};
 
@@ -41,6 +40,9 @@ use crate::exception_schema::{PayloadTruncation, StackFrame};
 use super::attrs::{as_u32, optional_attr};
 use super::frame_build::{FrameRequest, PositionSource, PreparedSources, append_frame};
 use super::limits::{CaptureBudget, CaptureLimits};
+
+mod caller;
+use caller::caller_frame;
 
 /// One entry of a traceback or frame chain, resolved to the frame it describes.
 struct ChainEntry<'py> {
@@ -112,6 +114,53 @@ fn resolve<'py>(entry: &Bound<'py, PyAny>) -> Resolved<'py> {
     })
 }
 
+/// Shared state for one frame-collection pass.
+///
+/// Both collectors read the same interpreter, ceilings, aggregate allowance and
+/// marker, so they travel as one value: a helper can then take the pass once
+/// rather than repeating four arguments at every call.
+pub(super) struct FrameCapture<'a, 'py> {
+    /// Interpreter handle used for `linecache` and frame reads.
+    pub(super) py: Python<'py>,
+    /// Ceilings the retained frames must respect.
+    pub(super) limits: &'a CaptureLimits,
+    /// Aggregate allowance shared with the surrounding capture.
+    pub(super) budget: &'a mut CaptureBudget,
+    /// Marker for the omissions this pass produces.
+    pub(super) marker: &'a mut PayloadTruncation,
+}
+
+impl FrameCapture<'_, '_> {
+    /// Record that a frame was lost rather than absent.
+    fn record_lost_frame(&mut self) {
+        self.marker.frames_omitted = self.marker.frames_omitted.saturating_add(1);
+        self.marker.frames_omitted_is_lower_bound = true;
+    }
+
+    /// Record the number of frames this pass omitted.
+    fn record_omitted(&mut self, omitted: usize) {
+        self.marker.frames_omitted = self.marker.frames_omitted.saturating_add(as_u32(omitted));
+    }
+}
+
+/// The frames a traceback scan retained, and how many it dropped.
+struct TracebackScan<'py> {
+    /// Retained frames, outermost first.
+    retained: VecDeque<FrameDescriptor<'py>>,
+    /// Frames the scan, the ring or the conversion dropped.
+    omitted: usize,
+}
+
+/// Read a `u32` attribute, treating a missing or negative value as absent.
+fn extract_u32(obj: &Bound<'_, PyAny>, attr: &str) -> Option<u32> {
+    obj.getattr(attr).ok()?.extract::<u32>().ok()
+}
+
+/// Read an `isize` attribute, treating a missing value as absent.
+fn extract_isize(obj: &Bound<'_, PyAny>, attr: &str) -> Option<isize> {
+    obj.getattr(attr).ok()?.extract::<isize>().ok()
+}
+
 /// Build the frames of a traceback chain, keeping the innermost `max_frames`.
 ///
 /// `traceback` is the head of a `tb_next` chain, which runs outermost first, so
@@ -125,26 +174,30 @@ fn resolve<'py>(entry: &Bound<'py, PyAny>) -> Resolved<'py> {
 /// [`PayloadTruncation::frames_omitted_is_lower_bound`], which tells consumers
 /// the count is a minimum and the window may not reach the failure.
 pub(super) fn collect_traceback_frames(
-    py: Python<'_>,
+    mut capture: FrameCapture<'_, '_>,
     traceback: Option<&Bound<'_, PyAny>>,
-    limits: &CaptureLimits,
-    budget: &mut CaptureBudget,
-    marker: &mut PayloadTruncation,
 ) -> Vec<StackFrame> {
     let Some(head) = traceback else {
         return Vec::new();
     };
-    let Ok(linecache) = py.import("linecache") else {
+    let Ok(linecache) = capture.py.import("linecache") else {
         // The chain exists but cannot be converted; an unmarked empty list
         // would read as "there were no frames".
-        marker.frames_omitted = marker.frames_omitted.saturating_add(1);
-        marker.frames_omitted_is_lower_bound = true;
+        capture.record_lost_frame();
         return Vec::new();
     };
+    let scan = scan_traceback(&mut capture, head);
+    convert_traceback_frames(&mut capture, &linecache, scan)
+}
 
+/// Scan a traceback chain, keeping the innermost window of frames.
+fn scan_traceback<'py>(
+    capture: &mut FrameCapture<'_, '_>,
+    head: &Bound<'py, PyAny>,
+) -> TracebackScan<'py> {
     // A caller-supplied ceiling can be far larger than any real chain, so the
     // ring starts small and grows with the entries actually seen.
-    let mut retained = VecDeque::with_capacity(limits.max_frames.min(8));
+    let mut retained = VecDeque::with_capacity(capture.limits.max_frames.min(8));
     let mut omitted = 0usize;
     let mut current = Some(head.clone());
     while let Some(entry) = current {
@@ -152,13 +205,13 @@ pub(super) fn collect_traceback_frames(
         // caller-supplied chain is bounded rather than followed to its full
         // length. The ring keeps the innermost window; extra visits past it
         // still add to the omission count while the allowance lasts.
-        if !budget.charge_visit() {
+        if !capture.budget.charge_visit() {
             // The tail is unvisited, so only the fact that something was left is
             // recorded, not an exact count. The visit failure is reported only
             // through `frames_omitted_is_lower_bound`; marking the budget
             // exhausted would also skip conversion of frames already retained.
             omitted = omitted.saturating_add(1);
-            marker.frames_omitted_is_lower_bound = true;
+            capture.marker.frames_omitted_is_lower_bound = true;
             break;
         }
         let resolved = match resolve(&entry) {
@@ -169,16 +222,16 @@ pub(super) fn collect_traceback_frames(
             Resolved::Lost => {
                 // The node was a traceback but its frame could not be read.
                 omitted = omitted.saturating_add(1);
-                marker.frames_omitted_is_lower_bound = true;
+                capture.marker.frames_omitted_is_lower_bound = true;
                 break;
             }
         };
         current = resolved.following;
-        if retained.len() == limits.max_frames {
+        if retained.len() == capture.limits.max_frames {
             retained.pop_front();
             omitted += 1;
         }
-        if limits.max_frames > 0 {
+        if capture.limits.max_frames > 0 {
             retained.push_back(FrameDescriptor {
                 frame: resolved.frame,
                 lineno: resolved.lineno,
@@ -186,24 +239,35 @@ pub(super) fn collect_traceback_frames(
             });
         }
     }
+    TracebackScan { retained, omitted }
+}
 
+/// Convert a traceback scan's retained frames, innermost first.
+fn convert_traceback_frames(
+    capture: &mut FrameCapture<'_, '_>,
+    linecache: &Bound<'_, PyAny>,
+    scan: TracebackScan<'_>,
+) -> Vec<StackFrame> {
     let mut prepared = PreparedSources::default();
-    let mut frames = Vec::with_capacity(retained.len());
-    for descriptor in retained.into_iter().rev() {
+    let mut frames = Vec::with_capacity(scan.retained.len());
+    let mut omitted = scan.omitted;
+    for descriptor in scan.retained.into_iter().rev() {
         let request = FrameRequest {
-            linecache: &linecache,
+            linecache,
             frame: &descriptor.frame,
             lasti: descriptor.lasti,
             lineno: descriptor.lineno,
             position_source: PositionSource::Instruction,
             prepared: &mut prepared,
         };
-        if budget.is_exhausted() || !append_frame(request, limits, budget, &mut frames) {
+        if capture.budget.is_exhausted()
+            || !append_frame(request, capture.limits, capture.budget, &mut frames)
+        {
             omitted += 1;
         }
     }
     frames.reverse();
-    marker.frames_omitted = marker.frames_omitted.saturating_add(as_u32(omitted));
+    capture.record_omitted(omitted);
     frames
 }
 
@@ -212,30 +276,36 @@ pub(super) fn collect_traceback_frames(
 /// The stack is walked innermost first through `f_back`, then reversed, so the
 /// result is ordered oldest first — the order `traceback.extract_stack()`
 /// produces and the text formatter expects.
-pub(super) fn collect_stack_frames(
-    py: Python<'_>,
-    limits: &CaptureLimits,
-    budget: &mut CaptureBudget,
-    marker: &mut PayloadTruncation,
-) -> PyResult<Vec<StackFrame>> {
-    let linecache = py.import("linecache")?;
-    let head = match caller_frame(py) {
+pub(super) fn collect_stack_frames(mut capture: FrameCapture<'_, '_>) -> PyResult<Vec<StackFrame>> {
+    let linecache = capture.py.import("linecache")?;
+    let head = match caller_frame(capture.py) {
         Ok(Some(head)) => head,
         // No Python frame beneath the extension is a normal empty stack; a
         // raising audit hook is not, and must be reported rather than read as
         // "there was nothing to capture".
         Ok(None) => return Ok(Vec::new()),
         Err(_) => {
-            marker.frames_omitted = marker.frames_omitted.saturating_add(1);
-            marker.frames_omitted_is_lower_bound = true;
+            capture.record_lost_frame();
             return Ok(Vec::new());
         }
     };
+    let (mut frames, omitted) = collect_live_frames(&mut capture, &linecache, head);
+    capture.record_omitted(omitted);
+    // Collected innermost first; callers expect the outermost frame first.
+    frames.reverse();
+    Ok(frames)
+}
 
+/// Walk a live stack and convert each frame inside the window and budget.
+fn collect_live_frames(
+    capture: &mut FrameCapture<'_, '_>,
+    linecache: &Bound<'_, PyAny>,
+    head: Bound<'_, PyAny>,
+) -> (Vec<StackFrame>, usize) {
     let mut omitted = 0usize;
     let mut visited = 0usize;
     let mut prepared = PreparedSources::default();
-    let mut frames = Vec::with_capacity(limits.max_frames.min(8));
+    let mut frames = Vec::with_capacity(capture.limits.max_frames.min(8));
     let mut current = Some(head);
     while let Some(entry) = current {
         let resolved = match resolve(&entry) {
@@ -243,7 +313,7 @@ pub(super) fn collect_stack_frames(
             Resolved::End => break,
             Resolved::Lost => {
                 omitted += 1;
-                marker.frames_omitted_is_lower_bound = true;
+                capture.marker.frames_omitted_is_lower_bound = true;
                 break;
             }
         };
@@ -252,94 +322,25 @@ pub(super) fn collect_stack_frames(
         // budget is full there is nothing left to convert. The current frame is
         // dropped, and the rest of the stack is left unresolved: the count
         // records that a tail was omitted without claiming how long it is.
-        if visited == limits.max_frames || budget.is_exhausted() {
+        if visited == capture.limits.max_frames || capture.budget.is_exhausted() {
             // The remaining stack was not walked, so the count proves a tail
             // was omitted without saying how long it is.
             omitted += 1;
-            marker.frames_omitted_is_lower_bound = true;
+            capture.marker.frames_omitted_is_lower_bound = true;
             break;
         }
         visited += 1;
         let request = FrameRequest {
-            linecache: &linecache,
+            linecache,
             frame: &resolved.frame,
             lasti: resolved.lasti,
             lineno: resolved.lineno,
             position_source: PositionSource::LineOnly,
             prepared: &mut prepared,
         };
-        if !append_frame(request, limits, budget, &mut frames) {
+        if !append_frame(request, capture.limits, capture.budget, &mut frames) {
             omitted += 1;
         }
     }
-    marker.frames_omitted = marker.frames_omitted.saturating_add(as_u32(omitted));
-
-    // Collected innermost first; callers expect the outermost frame first.
-    frames.reverse();
-    Ok(frames)
-}
-
-/// Return the Python frame that called into the extension, if there is one.
-///
-/// `sys._getframe()` is called without a depth argument because the `inspect`
-/// equivalent is not usable from here: `inspect.currentframe()` is
-/// `sys._getframe(1)`, which counts the *Python* frames above its own, and a
-/// caller that is Rust or C contributes no frame to count. Asking for depth `1`
-/// therefore skips past the extension entirely and raises `ValueError` unless
-/// the application happens to be several frames deep.
-///
-/// A process with no Python frame beneath the extension — a Rust unit test, or a
-/// C caller — has no stack to capture. That case and a raising audit hook both
-/// surface as errors from `_getframe`, so the two are distinguished by type:
-/// `ValueError` is a missing stack, anything else is a lost one.
-fn caller_frame(py: Python<'_>) -> PyResult<Option<Bound<'_, PyAny>>> {
-    let sys = py.import("sys")?;
-    match sys.call_method1("_getframe", (0,)) {
-        Ok(frame) => Ok((!frame.is_none()).then_some(frame)),
-        // The interpreter reports a shallow stack with an exact `ValueError`
-        // whose sole argument is a fixed string. Reading the argument does not
-        // run user code; comparing the type and text this way avoids calling a
-        // subclass's `__str__` just to classify the failure.
-        Err(error) if is_shallow_stack_error(&error, py) => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
-/// Read a `u32` attribute, treating a missing or negative value as absent.
-fn extract_u32(obj: &Bound<'_, PyAny>, attr: &str) -> Option<u32> {
-    obj.getattr(attr).ok()?.extract::<u32>().ok()
-}
-
-/// Read an `isize` attribute, treating a missing value as absent.
-fn extract_isize(obj: &Bound<'_, PyAny>, attr: &str) -> Option<isize> {
-    obj.getattr(attr).ok()?.extract::<isize>().ok()
-}
-
-/// Return `true` when `error` is the interpreter's shallow-stack `ValueError`.
-fn is_shallow_stack_error(error: &PyErr, py: Python<'_>) -> bool {
-    if !error.get_type(py).is(py.get_type::<PyValueError>()) {
-        return false;
-    }
-    let value = error.value(py);
-    let Ok(base) = py
-        .import("builtins")
-        .and_then(|builtins| builtins.getattr("BaseException"))
-    else {
-        return false;
-    };
-    let Ok(descriptor) = base.getattr("args") else {
-        return false;
-    };
-    let Ok(args) = descriptor.call_method1("__get__", (value, value.get_type())) else {
-        return false;
-    };
-    let Ok(args) = args.cast::<pyo3::types::PyTuple>() else {
-        return false;
-    };
-    args.len() == 1
-        && args
-            .get_item(0)
-            .ok()
-            .and_then(|arg| arg.extract::<String>().ok())
-            .is_some_and(|text| text == "call stack is not deep enough")
+    (frames, omitted)
 }
