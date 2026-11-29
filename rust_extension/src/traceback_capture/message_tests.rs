@@ -264,10 +264,9 @@ members = Failing()
             rendered.failed, 1,
             "the raising probe must be counted as a conversion failure"
         );
-        assert!(
-            !rendered.text.text.ends_with(", ...]"),
-            "a failed probe does not prove that a tail exists: {:?}",
-            rendered.text.text
+        assert_eq!(
+            rendered.text.text, "[ValueError(...), ValueError(...)]",
+            "both successful reads must be retained without a tail marker"
         );
     });
 }
