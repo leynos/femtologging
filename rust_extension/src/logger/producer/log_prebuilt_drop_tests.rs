@@ -241,9 +241,12 @@ fn invalid_context_drop_child() {
 }
 
 /// The production path writes the diagnostic to the process's stderr.
-#[cfg(any(
-    all(feature = "python", feature = "log-compat"),
-    all(feature = "python", feature = "tracing-compat")
+#[cfg(all(
+    not(loom),
+    any(
+        all(feature = "python", feature = "log-compat"),
+        all(feature = "python", feature = "tracing-compat")
+    )
 ))]
 #[test]
 fn the_production_path_writes_the_diagnostic_to_stderr() {
