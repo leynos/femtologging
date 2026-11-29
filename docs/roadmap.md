@@ -292,17 +292,18 @@ the proposed contract; these tasks do not describe released functionality.
 - [ ] 3.5.2. Verify interpolation through filters, handler snapshots,
   propagation, stdlib adapters, and bounded exception capture. Requires 3.5.1.
   Success: each observer sees final text once, adapter `args` stays empty,
-  mutation after return cannot change output, and weak-reference tests prove
-  queues retain no message arguments on acceptance, saturation, disconnection,
-  or shutdown. See the
+  mutation after return cannot change output, and fixed and Hypothesis state
+  machine weak-reference tests prove queues retain no message arguments on
+  acceptance, saturation, disconnection, or shutdown. See the
   [data flow](./message-interpolation-and-layout-design.md#caller-to-worker-data-flow).
 - [ ] 3.5.3. Add the compiled brace layout parser and renderer with a Rust style
   enum and Python `FormatterBuilder.with_style()`. Requires 3.5.6. Preserve the
   percent renderer. Success: pure Rust tests cover the supported named-field
   grammar, escaped braces, missing fields, rejected syntax, and one-time
-  compilation; unsupported styles fail construction, and rendered-output
-  pytest-bdd scenarios exercise brace layouts through direct and registered
-  builders. See
+  compilation. Rust proptest checks generated layouts, escaped braces, shared
+  field resolution, and typed errors without panics. Unsupported styles fail
+  construction, and rendered-output pytest-bdd scenarios exercise brace layouts
+  through direct and registered builders. See
   [layout styles](./message-interpolation-and-layout-design.md#independent-record-layout-styles).
 - [ ] 3.5.4. Wire formatter style through `dictConfig()`, `basicConfig()`, and
   `BasicConfig` fields. Requires 3.5.3, 3.5.6. Success: percent layouts with
@@ -327,11 +328,12 @@ the proposed contract; these tasks do not describe released functionality.
   `d`/`f` conversions, unknown fields, stack-then-exception suffixes, `%%`,
   malformed syntax, and literal width/precision via `dictConfig()`. Exercise
   `FormatterBuilder` with stream, file, rotating, and timed-rotating handlers.
-  Replace the brace-looking registration-only BDD scenario with percent
-  rendering through `FormatterBuilder`, `ConfigBuilder`, and `dictConfig()`.
-  Pin current `basicConfig(format=...)` rejection as `TypeError`; no
-  new-feature prerequisite or runtime change belongs to this task. See
-  [existing-layout baseline][layout-baseline].
+  Cover percent parser recovery with generated malformed directives and valid
+  suffixes in Rust proptest. Replace the brace-looking registration-only BDD
+  scenario with percent rendering through `FormatterBuilder`, `ConfigBuilder`,
+  and `dictConfig()`. Pin current `basicConfig(format=...)` rejection as
+  `TypeError`; no new-feature prerequisite or runtime change belongs to this
+  task. See [existing-layout baseline][layout-baseline].
 - [ ] 3.5.7. Wire INI formatter definitions and handler references through
   `fileConfig()` to `dictConfig()` and `ConfigBuilder.with_formatter`. Requires
   3.5.3, 3.5.4, 3.5.6. Remove the guards that disable the existing parser.

@@ -178,12 +178,14 @@ choose UTF-8 boundaries, or implement bounded Python interpolation. The caller
 boundary must still select valid UTF-8 prefixes and avoid encoding an entire
 oversized result into an additional temporary buffer. Retain no raw arguments,
 template, exception traceback, or error representations for diagnostics. The
-argument-count bound does not bound a mapping's size; only referenced keys are
-accessed. The template bound limits library-requested format operations, but a
-single lookup, conversion, or `__format__` implementation may execute arbitrary
-Python. Native percent/brace operations may also allocate large intermediate
-strings, including from width specifications, before the result can be clipped.
-This is a retained-data bound, not a transient-memory or CPU sandbox.
+argument-count bound does not bound a mapping's size. An unkeyed percent
+conversion such as `%s` can stringify the whole mapping, and custom conversions
+or lookups can traverse it. The template bound limits library-requested format
+operations, but a single lookup, conversion, or `__format__` implementation may
+execute arbitrary Python. Native percent/brace operations may also allocate
+large intermediate strings, including from width specifications, before the
+result can be clipped. This is a retained-data bound, not a transient-memory or
+CPU sandbox.
 
 An ordinary `Exception` from conversion, mapping lookup/truthiness, format
 mismatch, or `__format__` becomes `<message formatting failed>`. Except for
@@ -458,6 +460,11 @@ this integration. Pin today's `basicConfig(format=...)` rejection as
 just a configuration snapshot, and control time when asserting timestamps or
 rollover behaviour.
 
+Use Rust proptest to generate malformed percent directives from known invalid
+forms, followed by a separator and a valid field or `%%`. Compare rendered
+output with the expected literal malformed text and expanded suffix. Keep fixed
+cases for individual directives and numeric fallbacks.
+
 ### Wiring and new-feature acceptance
 
 [Task 3.5.3][layout-roadmap] extends rendered-output BDD scenarios to brace
@@ -471,6 +478,13 @@ Rust-only construction, rendering, and handler attachment for both styles;
 [task 3.5.9][layout-roadmap] proves network option rejection without changing
 serializer output. Each task's success criteria are release gates, not
 assertions that these features exist today.
+
+For task 3.5.3, use Rust proptest to generate brace layouts from the supported
+grammar and to exercise arbitrary text. Compare generated valid layouts with
+their expected literal and field segments, including escaped braces, and
+compare equivalent named fields with the percent renderer. The parser must
+never panic on generated input. Generate invalid templates separately to assert
+the typed build error.
 
 The message-argument tasks 3.5.1–3.5.2 and release task 3.5.5 additionally
 require unit and behavioural coverage for:
@@ -501,12 +515,19 @@ require unit and behavioural coverage for:
   to exercise the accounting against a reference model with generated reserve
   and release sequences. Assert that rejections leave the charge unchanged,
   that releases balance accepted charges, and that the budget is never
-  exceeded. These properties exercise the integration and complement the fixed
-  boundary cases.
+  exceeded. The reference model and fixed boundary cases suffice for this
+  integration task. Checked arithmetic and budget admission are supplied by
+  `bytebudget`, so the implementation does not require a new formal proof or
+  bounded model checker.
 - Filter ordering and final-message views, bounded exception capture despite a
   message failure, handler snapshots, propagation, and adapter `getMessage()`.
 - Weak-reference lifetime tests after accepted calls, queue saturation,
-  disconnected dispatch, and shutdown, plus mutation-after-return tests.
+  disconnected dispatch, and shutdown, plus mutation-after-return tests. Use a
+  Hypothesis state machine with controlled queue and worker transitions to vary
+  submit, drain, disconnect, and shutdown orderings, including submissions
+  while saturated. Release the test's own strong references after each call and
+  check that its argument is no longer reachable while accepted records may
+  still be queued. Keep fixed tests for each outcome.
 - Brace parser/renderer unit tests without Python; configuration round trips,
   unchanged percent output, inaccessible metadata keys, invalid syntax before
   live replacement, and `basicConfig` defaults, explicit handlers, and
