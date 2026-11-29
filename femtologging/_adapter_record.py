@@ -98,7 +98,9 @@ class PayloadTruncation(typ.TypedDict, total=False):
     args_truncated : bool, optional
         Whether any retained argument representation was shortened.
     notes_omitted : int, optional
-        Number of exception notes that were dropped.
+        Number of exception notes proven dropped. The scan stops at its work
+        ceiling before classifying every entry, so the count is a lower bound
+        rather than an exact total.
     notes_truncated : bool, optional
         Whether any retained note was shortened.
     frames_omitted : int, optional
@@ -114,7 +116,8 @@ class PayloadTruncation(typ.TypedDict, total=False):
         Number of exception-group members proven dropped.
     exceptions_omitted_is_lower_bound : bool, optional
         Whether ``exceptions_omitted`` is a lower bound rather than an exact
-        count, because the members came from a generic iterable.
+        count. Set when the members came from a generic iterable, or when the
+        child collection could not be read at all.
     members_truncated : bool, optional
         Whether any exception-group member was shortened or dropped.
     failed_elements : int, optional

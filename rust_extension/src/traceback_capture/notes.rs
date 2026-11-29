@@ -191,8 +191,10 @@ fn notes_attribute<'py>(
 /// Collect `__notes__` entries, stopping at the count and byte limits.
 ///
 /// Exact built-in lists and tuples expose their C-level length without invoking
-/// user code, so their omitted count is exact without scanning the tail. A
-/// subclass may override `__iter__`, so it is scanned through at most
+/// user code, which bounds the scan and keeps the probe unnecessary. Only
+/// entries the scan reached are classified, so the omitted count is a minimum
+/// either way: an entry the scan did not reach is not evidence that it was a
+/// note. A subclass may override `__iter__`, so it is scanned through at most
 /// `max_notes + 1` items and then probed with one further item, reporting one
 /// omitted note when that probe shows a tail.
 ///
