@@ -1743,6 +1743,11 @@ the shell parses the script. Contributors who edit the workflow should run:
 actionlint .github/workflows/heavy-tests.yml
 ```
 
+The workflow properties above are validated by actionlint, the existing
+workflow contracts and hosted dispatches, not by a contract test that asserts
+on workflow file text. The repository policy drops that kind of test because it
+duplicates the workflow source without exercising it.
+
 ### Loom models
 
 Eleven Loom models in `rust_extension/tests/heavy/` check the handler and
