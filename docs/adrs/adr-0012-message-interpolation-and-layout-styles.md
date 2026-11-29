@@ -122,8 +122,9 @@ accepts interpolation cost before later filtering or queue rejection.
   default date-format fallback, and stack-then-exception suffixes. Full Python
   message interpolation does not imply full record-layout parity.
 - Wire percent and brace layouts through `fileConfig()` and `basicConfig()`
-  for text handlers. Keep socket/HTTP serializers unchanged and reject their
-  configuration-level layout options with documented `ValueError` failures.
+  for text handlers. Keep socket and HTTP serializers. Reject layout options on
+  configured socket handlers with `ValueError`. HTTP handlers remain available
+  through direct construction and unsupported in dict/INI configuration.
 - Expose feature-independent `FormatterBuilder::build()` and
   `ConfigBuilder::build_formatters()` returning compiled native layouts for
   direct rendering and text-handler attachment. Retain the declaration getters;

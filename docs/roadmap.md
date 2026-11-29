@@ -350,13 +350,14 @@ the proposed contract; these tasks do not describe released functionality.
   render records, attach layouts to native text handlers, and verify typed
   invalid-layout errors. Test retained declaration getters and equivalent
   output through the Python build path. See [Rust boundary][layout-rust].
-- [ ] 3.5.9. Reject record-layout options for socket and HTTP configuration
-  before constructing handlers. Requires 3.5.6. Keep their serializers and
-  builder APIs unchanged. Success: dict/INI network `formatter` options raise
-  documented `ValueError` failures naming the handler, leave live configuration
-  intact, and neither silently apply a layout nor leak an incidental missing
-  method error. Wire-payload tests confirm existing MessagePack and HTTP
-  serialization with no layout option. See [network handlers][layout-network].
+- [ ] 3.5.9. Reject record-layout options on configured socket handlers.
+  Requires 3.5.6, 3.5.7. Success: supported socket classes work via dict/INI
+  with no layout. A `formatter` option raises `ValueError` naming the handler
+  and option before construction or live replacement. HTTP class names raise
+  the unsupported-class `ValueError` via both paths with and without a
+  formatter option. Wire-payload tests confirm MessagePack for socket handlers
+  and existing serialization for directly constructed HTTP handlers. See
+  [network handlers][layout-network].
 
 ## 4. Verification, performance, and release readiness
 

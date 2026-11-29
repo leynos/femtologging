@@ -357,10 +357,13 @@ The `femtologging`-specific sweep varies the settings below.
 
 _Table 3: `femtologging`-specific configuration sweep._
 
-The design document separates the producer hot path (level check, lazy argument
-evaluation, record creation, channel send) from consumer-side concerns
-(formatter and serialization efficiency).[^1] The matrix keeps those concerns
-in separate cases so a result points at one stage, not a blur of several.
+The design document separates producer costs such as the level check, record
+creation, and channel send from consumer formatting and serialization.[^1]
+Level-gated Rust macros can skip evaluating formatting arguments. Python
+evaluates argument expressions before entering the logger call. The proposed
+Python message API skips interpolation and conversion when the level gate
+rejects the record. Compare producer and consumer cases separately to attribute
+the measured cost.
 
 ## 7. Metrics and result schema
 
@@ -433,11 +436,10 @@ Group A proves that disabled logging costs almost nothing. Its cases are
 `disabled_eager_fstring`. For femtologging 0.2.0-beta1, `disabled_args` is
 unsupported and must be reported as a capability skip because the call raises
 `TypeError`; keep it for libraries which accept deferred arguments. Measure
-caller nanoseconds per call and allocations for supported cases. The
-optimization target is a level check first, with no record, no timestamp, no
-thread name, no metadata map, and no formatter. The design document already
-requires the level check to stop processing immediately when the level is
-insufficient.[^1]
+caller nanoseconds per call and allocations for supported cases. Preserve the
+Python path's pre-gate validation of active context and `extra`. A level
+rejection then skips record construction, timestamp and thread-name capture,
+record metadata, and formatting.[^1]
 
 ### 9.2. Group B: enabled no-output path
 
@@ -571,10 +573,12 @@ optimization target; it is not a wishlist of features.
 
 - **Disabled logs too slow.** Optimize the level lookup first: cache effective
   levels and use integer comparisons. Defer frame inspection, timestamp
-  capture, thread metadata, filter evaluation, context merge, and record
-  allocation until after the level check.[^1] Compile-time level filtering via
-  Cargo features remains the larger hammer for the Rust macro path and is
-  tracked separately as roadmap item 3.2.3.
+  capture, thread metadata, filter evaluation, and record allocation until
+  after the level check.[^1] Preserve the Python path's pre-gate processing and
+  validation of active context and `extra`, including errors when a disabled
+  call supplies invalid context. Compile-time level filtering via Cargo
+  features remains the larger hammer for the Rust macro path and is tracked
+  separately as roadmap item 3.2.3.
 - **Enabled `NullHandler` too slow.** Profile allocations. Likely targets are
   `RecordMetadata` allocation, map creation for absent structured fields,
   timestamp formatting rather than capture, thread-name lookup, logger-name

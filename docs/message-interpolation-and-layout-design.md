@@ -48,17 +48,22 @@ _Table 1: Proposed message syntax, independent of record layout._
 
 ### Percent and brace semantics
 
-For the percent path with arguments, obtain `str(message)` once; only an exact
-`str` takes the direct path. Convert string subclasses so their `__str__`
-override determines the template. Preserve the existing no-argument string
-path. With no arguments, perform no interpolation, including no `%%`
-substitution. With arguments, use Python's Unicode percent operator, preserving
-numeric conversions, precision, width, `%s`, and `%r`. Normalize a single
-non-empty `collections.abc.Mapping` to the operand as `logging.LogRecord` does;
-otherwise retain the positional tuple. In particular, an empty mapping remains
-a tuple operand. Do not enumerate or copy a mapping. Check the normalized
-operand for truthiness again before applying `%`, as `getMessage()` does. Use
-the stdlib implementation as a differential test oracle.[^2]
+For the percent path with arguments, normalize the operand before converting
+the message. As in `logging.LogRecord`, use a single `collections.abc.Mapping`
+as the operand if it is truthy. Otherwise retain the positional tuple,
+including when it holds one empty mapping. Do not enumerate or copy the mapping
+during normalization.
+
+Obtain `str(message)` once after normalization. Only an exact `str` takes the
+direct path. Convert string subclasses so their `__str__` override determines
+the template. Check the normalized operand for truthiness again before applying
+`%`, as `getMessage()` does. Use Python's Unicode percent operator to preserve
+numeric conversions, precision, width, `%s`, and `%r`. Use the stdlib
+implementation as a differential test oracle for calls with arguments.[^2]
+
+For a no-argument `str` or `str` subclass, use the underlying string contents
+directly, as the existing call does. Both message styles skip `str(message)`,
+user conversion hooks, interpolation, and escape substitution on this path.
 
 For brace messages, no arguments likewise means literal text. With exactly one
 mapping, use `str.format_map(mapping)`; otherwise use `str.format(*args)`. This
@@ -212,10 +217,11 @@ record's synchronous filter and dispatch pipeline, including cleanup. While
 either guard is active, apply the same count-once, return-`None`, pre-filter
 drop rule to calls requiring conversion, across all logger instances. Reset
 both guards on every exit. This also stops a sentinel filter from recursively
-logging another failing interpolation. A nested no-argument string call needs
-no conversion and retains its existing behaviour; arbitrary recursion using
-only that legacy path is outside this new guard contract. Counter updates and
-fallback creation must not call user formatting methods.
+logging another failing interpolation. A nested no-argument `str` or `str`
+subclass call follows the direct path and bypasses both guards because it
+invokes no conversion hook. Arbitrary recursion using only that legacy path is
+outside this guard contract. Counter updates and fallback creation must not
+call user formatting methods.
 
 No diagnostic is sent recursively through a logger, and
 `logging.raiseExceptions` does not control this policy. This differs from
@@ -377,15 +383,23 @@ layouts would replace structured fields with presentation text and change the
 receiver contract. Message interpolation still determines the message field
 before serialization, but record layout does not rewrite the wire payload.
 
-Reject any handler-level `formatter` option for socket/HTTP entries in
-`dictConfig()` and `fileConfig()` with `ValueError` naming the handler and the
-unsupported record-layout option, before constructing handlers or replacing
-live configuration. This is a new explicit validation rule, not a claim about
-today's incidental error from calling a missing builder method. Direct Python
-network builders continue to have no such method (`AttributeError` on an
-attempted call); Rust callers cannot compile a call to an absent method. A
-formatter registered elsewhere must not be silently applied to a network
-handler. Neither network transport gets a special percent or brace layout.
+Keep the supported socket class names in `dictConfig()` and `fileConfig()`.
+These are `logging.handlers.SocketHandler`, `femtologging.SocketHandler`, and
+`femtologging.FemtoSocketHandler`. They still work without a layout. Reject a
+handler-level `formatter` option with `ValueError` naming the handler and
+option before constructing handlers or replacing live configuration.
+
+HTTP remains available via its direct handler and builder APIs. `dictConfig()`
+and `fileConfig()` continue to raise the unsupported-class `ValueError` for
+`logging.handlers.HTTPHandler` and `femtologging.FemtoHTTPHandler`, with or
+without a formatter option on an otherwise valid entry. The formatter-option
+error applies to supported socket entries. HTTP requires no special
+configuration validation beyond class resolution.
+
+Direct Python network builders expose no `with_formatter` method
+(`AttributeError` on an attempted call). Rust callers cannot compile a call to
+an absent method. A formatter registered elsewhere must never be applied to a
+network handler.
 
 ## Rust boundary and migration
 
@@ -491,12 +505,16 @@ require unit and behavioural coverage for:
 
 - Re-entrant conversion with a sentinel-logging filter: nested calls are counted
   and dropped before filters, while outer success and outer failure each follow
-  their specified result. String-subclass templates match the stdlib oracle.
+  their specified result. String-subclass templates with arguments match the
+  stdlib oracle. No-argument subclass calls, including while a guard is active,
+  preserve the underlying text without calling an overriding `__str__`.
 - Every logger method, alias, exception sentinel path, module-level function,
   and stub; no-argument literals containing `%`, `%%`, and braces.
 - Differential percent tests against `logging.LogRecord.getMessage()` for
   tuples, numeric formats, single non-empty/empty mappings, custom mappings,
-  and non-string messages; explicit brace positional and mapping tests.
+  and non-string messages. Pin normalization before message conversion with a
+  mapping whose first truthiness check changes the message. Test explicit brace
+  positional and mapping calls.
 - Disabled calls with raising `__str__`, `__repr__`, mapping methods, and
   `__format__`: none executes; existing invalid-context errors still occur.
 - Mismatches, ordinary conversion failures, fatal exceptions, recursion,
