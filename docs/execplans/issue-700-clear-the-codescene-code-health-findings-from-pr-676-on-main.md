@@ -71,7 +71,7 @@ run publish the `codescene-report` artefact and upload it.
 - Files: 24 non-ExecPlan files initially; revised to 40 after the review rounds
   (D14). The delivered change touches 35.
 - Code: 1200 net lines of code initially; revised to 1600 after the review
-  rounds (D14). The delivered change adds 1402 net lines across
+  rounds (D14). The delivered change adds 1403 net lines across
   `rust_extension/**` and `tests/**`.
 - Configuration: no configuration change is expected. If one exceeds 20 net
   lines, stop and escalate.
@@ -527,7 +527,9 @@ diagnostic. Leave `test_checked_in_sdist_rebuild_requires_one_wheel` unchanged.
 
 Add tests before changing production capture code: group width/depth omission
 counts, note scan and charge rules, shortened-tuple rendering, and group-member
-iterator behaviour. Confirm they pass on unmodified production code.
+iterator behaviour. Confirm they encode the pre-refactor behaviour; the revised
+obligation in `Verification plan` records why they were first compiled after
+the refactor.
 
 ### `EP-M3`..`EP-M8` method refactors
 
@@ -567,9 +569,10 @@ equilibrium.
 Working directory: repository root.
 
 ```plaintext
-Red:  python -m pytest tests/test_release_sdist_verification.py -k sdist
-      -> the new no-python3.12 regression test fails for the intended reason
-Green: same command with the shim in place -> all sdist cases pass
+Red:  the checked-in step run with no python3.12 on PATH
+      -> exits non-zero with a command-not-found diagnostic
+Green: python -m pytest tests/test_release_sdist_verification.py -k sdist
+      -> every sdist case passes through the recording shim
 Focused Rust:
       PYO3_USE_ABI3_FORWARD_COMPATIBILITY=0 cargo test \
         --manifest-path rust_extension/Cargo.toml --no-default-features \
@@ -582,7 +585,8 @@ CodeScene: cs delta origin/main --output-format json
 
 - The sdist verification test passes under Python 3.13 or 3.14 with
   `env -u PYTHONPATH`.
-- The regression test fails when the shim is absent.
+- The checked-in step fails with a command-not-found diagnostic when no shim
+  is present, as the regression test asserts.
 - The focused capture suite passes after each refactor.
 - `cs delta origin/main --output-format json` reports no findings.
 - `cs check` reports at least 9.00 for `walker.rs` and `frames.rs`.
