@@ -11,7 +11,7 @@ use crate::formatter::exception_markers::{
     format_exception_summary, format_omitted_links, push_frame_omission,
 };
 
-use super::super::render::displays_context;
+use super::super::render::displayed_context;
 use super::super::writer::DEPTH_TRUNCATED_MARKER;
 
 /// Render `payload` without an effective nesting limit.
@@ -66,11 +66,7 @@ fn reference_chain(payload: &ExceptionPayload, depth: usize, max_depth: usize) -
         output.push_str(&reference_predecessor(cause, depth, max_depth));
         output
             .push_str("\nThe above exception was the direct cause of the following exception:\n\n");
-    } else if displays_context(payload) {
-        let context = payload
-            .context
-            .as_deref()
-            .expect("displays_context requires a retained context");
+    } else if let Some(context) = displayed_context(payload) {
         output.push_str(&reference_predecessor(context, depth, max_depth));
         output
             .push_str("\nDuring handling of the above exception, another exception occurred:\n\n");
@@ -78,7 +74,7 @@ fn reference_chain(payload: &ExceptionPayload, depth: usize, max_depth: usize) -
     output.push_str(&format_omitted_links(
         payload.truncation.as_ref(),
         payload.cause.is_some(),
-        displays_context(payload),
+        displayed_context(payload).is_some(),
     ));
     output
 }

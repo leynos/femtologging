@@ -42,26 +42,75 @@ fn render_chain(
     limits: ExceptionFormatLimits,
     writer: &mut dyn ExceptionWrite,
 ) -> Result<(), Stopped> {
-    if let Some(cause) = payload.cause.as_deref() {
-        render_predecessor(cause, depth, limits, writer)?;
-        writer.write_text(
-            "\nThe above exception was the direct cause of the following exception:\n\n",
-        )?;
-    } else if displays_context(payload) {
-        let context = payload
-            .context
-            .as_deref()
-            .expect("displays_context requires a retained context");
-        render_predecessor(context, depth, limits, writer)?;
-        writer.write_text(
-            "\nDuring handling of the above exception, another exception occurred:\n\n",
-        )?;
+    if let Some(link) = displayed_link(payload) {
+        link.render(depth, limits, writer)?;
     }
     writer.write_text(&format_omitted_links(
         payload.truncation.as_ref(),
         payload.cause.is_some(),
-        displays_context(payload),
+        displayed_context(payload).is_some(),
     ))
+}
+
+/// A retained exception link and the separator that follows it.
+enum Link<'a> {
+    /// An explicit `raise ... from ...` cause.
+    Cause(&'a ExceptionPayload),
+    /// An implicit `__context__` link.
+    Context(&'a ExceptionPayload),
+}
+
+impl Link<'_> {
+    /// Return the retained predecessor payload.
+    fn predecessor(&self) -> &ExceptionPayload {
+        match self {
+            Self::Cause(payload) | Self::Context(payload) => payload,
+        }
+    }
+
+    /// Return the separator that follows the predecessor.
+    fn separator(&self) -> &'static str {
+        match self {
+            Self::Cause(_) => {
+                "\nThe above exception was the direct cause of the following exception:\n\n"
+            }
+            Self::Context(_) => {
+                "\nDuring handling of the above exception, another exception occurred:\n\n"
+            }
+        }
+    }
+
+    /// Render the predecessor and its separator.
+    fn render(
+        self,
+        depth: usize,
+        limits: ExceptionFormatLimits,
+        writer: &mut dyn ExceptionWrite,
+    ) -> Result<(), Stopped> {
+        render_predecessor(self.predecessor(), depth, limits, writer)?;
+        writer.write_text(self.separator())
+    }
+}
+
+/// Return the link the text formatter displays, if any.
+///
+/// The cause takes precedence over the context, and `__suppress_context__`
+/// hides the context outright, so a retained context is displayed only when
+/// neither applies.
+fn displayed_link(payload: &ExceptionPayload) -> Option<Link<'_>> {
+    payload
+        .cause
+        .as_deref()
+        .map(Link::Cause)
+        .or_else(|| displayed_context(payload).map(Link::Context))
+}
+
+/// Return the retained context to display, if any.
+pub(super) fn displayed_context(payload: &ExceptionPayload) -> Option<&ExceptionPayload> {
+    if payload.cause.is_some() || payload.suppress_context {
+        return None;
+    }
+    payload.context.as_deref()
 }
 
 /// Render a cause or context, or the nesting marker when the edge is too deep.
@@ -77,15 +126,6 @@ fn render_predecessor(
         return writer.write_text("\n");
     }
     render_exception(payload, next_depth, limits, writer)
-}
-
-/// Report whether the retained context is the link the text formatter shows.
-///
-/// The cause takes precedence over the context, and `__suppress_context__`
-/// hides the context outright, so a retained context is displayed only when
-/// neither applies.
-pub(super) fn displays_context(payload: &ExceptionPayload) -> bool {
-    payload.cause.is_none() && payload.context.is_some() && !payload.suppress_context
 }
 
 /// What follows the retained frames of a traceback or stack rendering.

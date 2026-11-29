@@ -78,7 +78,8 @@ pub(super) trait ExceptionWrite {
             "repeated output must remain valid UTF-8 for every chunk"
         );
         let chunk = [byte; REPEAT_CHUNK_BYTES];
-        let chunk = core::str::from_utf8(&chunk).expect("ASCII bytes are valid UTF-8");
+        // Only ASCII bytes reach this function, so the slice is valid UTF-8.
+        let chunk = core::str::from_utf8(&chunk).map_err(|_| Stopped)?;
         let mut remaining = count;
         while remaining > 0 {
             let take = remaining.min(REPEAT_CHUNK_BYTES);
