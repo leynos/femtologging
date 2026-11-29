@@ -55,7 +55,7 @@ from tests.runner_placement_judgement import selected_runner
 KNOWN_REMOTE_CALLS: typ.Final[frozenset[str]] = frozenset({
     (
         "leynos/shared-actions/.github/workflows/dependabot-automerge.yml"
-        "@14c325b60788814cd50298eb8060228daee3b842"
+        "@8e6a325765ba382691d1b1c65fcccf1fc1d1b00c"
     ),
 })
 
