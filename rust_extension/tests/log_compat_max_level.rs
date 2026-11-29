@@ -1,13 +1,5 @@
 //! Integration coverage for production log-facade maximum-level updates.
 
-#![expect(
-    clippy::indexing_slicing,
-    reason = "these tests index fixtures whose length the test has just established"
-)]
-#![expect(
-    clippy::expect_used,
-    reason = "integration-test helpers assert fixtures that a failed test must surface"
-)]
 #![cfg(feature = "log-compat")]
 
 use _femtologging_rs::{FemtoLevel, get_logger_for_log_compat, install_global_logger};
@@ -37,6 +29,10 @@ const GENERATED_LEVELS: [FemtoLevel; 6] = [
 /// ```ignore
 /// assert_eq!(expected_maximum([FemtoLevel::Warn].into_iter()), log::LevelFilter::Info);
 /// ```
+#[expect(
+    clippy::expect_used,
+    reason = "the helper asserts the fixture a failed test must surface"
+)]
 fn expected_maximum(levels: impl Iterator<Item = FemtoLevel>) -> log::LevelFilter {
     levels
         .chain(std::iter::once(DEFAULT_LEVEL))
@@ -54,6 +50,10 @@ fn expected_maximum(levels: impl Iterator<Item = FemtoLevel>) -> log::LevelFilte
 
 /// Check facade maxima after real setter calls over generated update sequences.
 #[test]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the test indexes data its own setup just sized"
+)]
 fn published_maximum_tracks_production_logger_update_sequences() {
     Python::attach(|py| {
         let mut loggers = Vec::with_capacity(LOGGER_COUNT);

@@ -7,11 +7,6 @@
 //! after close, concurrent and trait-object use, a poisoned writer mutex, and
 //! the bounded drop timeout. `test_utils` supplies the shared helpers.
 
-#![expect(
-    clippy::expect_used,
-    reason = "integration-test helpers assert fixtures that a failed test must surface"
-)]
-
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;

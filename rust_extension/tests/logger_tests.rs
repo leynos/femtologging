@@ -8,11 +8,6 @@
 //! concurrency cases (`logger_filters_levels`, `add_handler_is_thread_safe`,
 //! `logging_during_level_change`); `handler_removal` covers detachment.
 
-#![expect(
-    clippy::expect_used,
-    reason = "integration-test helpers assert fixtures that a failed test must surface"
-)]
-
 use _femtologging_rs::FemtoLogger;
 use _femtologging_rs::{
     DefaultFormatter, FemtoHandlerTrait, FemtoLevel, FemtoStreamHandler, HandlerError,
@@ -71,7 +66,8 @@ fn dual_handler_setup() -> DualHandlerSetup {
         SharedBuf::new(Arc::clone(&buf2)),
         DefaultFormatter,
     ));
-    let logger = FemtoLogger::new("core".to_owned()).expect("test logger should be constructible");
+    let logger = FemtoLogger::new("core".to_owned())
+        .unwrap_or_else(|err| panic!("test logger should be constructible: {err}"));
     (buf1, buf2, handler1, handler2, logger)
 }
 
@@ -134,7 +130,8 @@ fn log_formats_long_messages(#[case] length: usize) {
 
 #[test]
 fn logger_filters_levels() {
-    let logger = FemtoLogger::new("core".to_owned()).expect("test logger should be constructible");
+    let logger = FemtoLogger::new("core".to_owned())
+        .unwrap_or_else(|err| panic!("test logger should be constructible: {err}"));
     logger.set_level(FemtoLevel::Error);
     assert_eq!(logger.log(FemtoLevel::Info, "ignored"), None);
     assert_eq!(
@@ -145,7 +142,8 @@ fn logger_filters_levels() {
 
 #[test]
 fn level_parsing_and_filtering() {
-    let logger = FemtoLogger::new("core".to_owned()).expect("test logger should be constructible");
+    let logger = FemtoLogger::new("core".to_owned())
+        .unwrap_or_else(|err| panic!("test logger should be constructible: {err}"));
     for lvl in ALL_LEVELS {
         logger.set_level(lvl);
         assert!(logger.log(lvl, "ok").is_some());
@@ -222,7 +220,8 @@ fn handler_added_after_logging_only_sees_future_records(
 #[rstest]
 fn logger_drains_records_on_drop(#[from(handler_tuple)] (buffer, handler): HandlerTuple) {
     let handler = Arc::new(handler);
-    let logger = FemtoLogger::new("core".to_owned()).expect("test logger should be constructible");
+    let logger = FemtoLogger::new("core".to_owned())
+        .unwrap_or_else(|err| panic!("test logger should be constructible: {err}"));
     attach_native_handler(&logger, handler.clone() as Arc<dyn FemtoHandlerTrait>)
         .expect("native test handler should register");
     logger.log(FemtoLevel::Info, "one");
@@ -259,6 +258,10 @@ fn add_handler_is_thread_safe() {
 }
 
 /// Attach each handler from its own thread, released together by a barrier.
+#[expect(
+    clippy::expect_used,
+    reason = "the helper asserts the fixture a failed test must surface"
+)]
 fn attach_concurrently(
     logger: &Arc<FemtoLogger>,
     handlers: &[Arc<dyn FemtoHandlerTrait>],
@@ -287,7 +290,8 @@ fn attach_concurrently(
 
 #[test]
 fn get_level_returns_current_level() {
-    let logger = FemtoLogger::new("core".to_owned()).expect("test logger should be constructible");
+    let logger = FemtoLogger::new("core".to_owned())
+        .unwrap_or_else(|err| panic!("test logger should be constructible: {err}"));
     for lvl in ALL_LEVELS {
         logger.set_level(lvl);
         assert_eq!(logger.get_level(), lvl);

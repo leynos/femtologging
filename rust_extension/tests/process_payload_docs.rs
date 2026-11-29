@@ -9,11 +9,6 @@
     clippy::print_stderr,
     reason = "the published example prints its schema diagnostics to standard error as the guide shows"
 )]
-#![expect(
-    clippy::expect_used,
-    reason = "integration-test helpers assert fixtures that a failed test must surface"
-)]
-
 include!("generated/process_payload_schema_versioning.rs");
 
 use _femtologging_rs::{
@@ -46,6 +41,10 @@ fn valid_v1_payload_succeeds() {
 }
 
 /// Assert that `process_payload` rejects a schema version as `expected`.
+#[expect(
+    clippy::expect_used,
+    reason = "the helper asserts the fixture a failed test must surface"
+)]
 fn assert_version_error(schema_version: u16, expected: &_femtologging_rs::SchemaVersionError) {
     let json = MINIMAL_V1.replace(
         "\"schema_version\": 1",
@@ -137,6 +136,10 @@ fn expected_mismatch(version: u16) -> _femtologging_rs::SchemaVersionError {
 
 /// Assert that `result` reports `expected` at the nested `path`.
 #[track_caller]
+#[expect(
+    clippy::expect_used,
+    reason = "the helper asserts the fixture a failed test must surface"
+)]
 fn assert_nested(
     result: Result<(), Box<dyn std::error::Error>>,
     path: &str,

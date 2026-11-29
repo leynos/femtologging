@@ -3,6 +3,11 @@
 //! Provides thread-safe buffer types and helpers for capturing
 //! log output in both standard and loom-based scenarios.
 
+#![expect(
+    clippy::expect_used,
+    reason = "these test helpers panic on a fixture that a failed test must surface"
+)]
+
 pub mod std {
     //! Shared buffer backed by std synchronization primitives.
 

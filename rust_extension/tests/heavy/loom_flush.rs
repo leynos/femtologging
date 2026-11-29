@@ -22,6 +22,11 @@
 //! `rust_extension/src/log_compat/flush_tests.rs`; this model covers the
 //! ordering the record and handler paths share with them.
 
+#![expect(
+    clippy::expect_used,
+    reason = "Loom model helpers assert fixtures that a failed model must surface"
+)]
+
 use std::any::Any;
 use std::sync::Arc;
 

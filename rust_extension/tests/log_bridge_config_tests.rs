@@ -7,10 +7,6 @@
 //! path, which is the ordering an application sees. A reset case proves the
 //! threshold index does not keep a removed logger's level.
 
-#![expect(
-    clippy::expect_used,
-    reason = "integration-test helpers assert fixtures that a failed test must surface"
-)]
 #![cfg(all(feature = "log-compat", feature = "test-util"))]
 
 use _femtologging_rs::{
@@ -43,6 +39,10 @@ fn install_bridge_for_test() -> bool {
 }
 
 /// Configure one non-root logger at `level` through production configuration.
+#[expect(
+    clippy::expect_used,
+    reason = "the helper asserts the fixture a failed test must surface"
+)]
 fn configure_logger(name: &str, level: FemtoLevel) {
     ConfigBuilder::new()
         .with_handler("sink", StreamHandlerBuilder::stderr())

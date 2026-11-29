@@ -5,15 +5,6 @@
 //! `test_utils/generated_files.rs` against a temporary crate root through the
 //! same capability handle the build script uses.
 
-#![expect(
-    clippy::indexing_slicing,
-    reason = "these tests index fixtures whose length the test has just established"
-)]
-#![expect(
-    clippy::expect_used,
-    reason = "integration-test helpers assert fixtures that a failed test must surface"
-)]
-
 #[path = "test_utils/doc_examples.rs"]
 mod doc_examples;
 #[path = "test_utils/generated_files.rs"]
@@ -70,6 +61,10 @@ impl Content {
 
 impl Crate {
     /// Write `content` to `name`, as a build or a stale tree would.
+    #[expect(
+        clippy::expect_used,
+        reason = "the helper asserts the fixture a failed test must surface"
+    )]
     fn write(&self, name: GeneratedName, content: Content) {
         self.dir
             .write(name.path(), content.text())
@@ -77,6 +72,10 @@ impl Crate {
     }
 
     /// Read the generated file at `name`.
+    #[expect(
+        clippy::expect_used,
+        reason = "the helper asserts the fixture a failed test must surface"
+    )]
     fn read(&self, name: GeneratedName) -> String {
         self.dir
             .read_to_string(name.path())
@@ -84,6 +83,10 @@ impl Crate {
     }
 
     /// Assert the generated directory holds exactly `expected`, sorted.
+    #[expect(
+        clippy::expect_used,
+        reason = "the helper asserts the fixture a failed test must surface"
+    )]
     fn assert_holds(&self, expected: &[GeneratedName]) {
         let mut names: Vec<String> = self
             .dir
@@ -108,11 +111,14 @@ impl Crate {
 /// Create a temporary crate root with the generated directory in place.
 #[fixture]
 fn crate_root() -> Crate {
-    let temp = tempfile::tempdir().expect("a temporary directory should exist");
-    let path = Utf8Path::from_path(temp.path()).expect("temporary paths are UTF-8");
-    let dir = Dir::open_ambient_dir(path, ambient_authority()).expect("the crate root should open");
+    let temp = tempfile::tempdir()
+        .unwrap_or_else(|err| panic!("a temporary directory should exist: {err}"));
+    let path =
+        Utf8Path::from_path(temp.path()).unwrap_or_else(|| panic!("temporary paths are UTF-8"));
+    let dir = Dir::open_ambient_dir(path, ambient_authority())
+        .unwrap_or_else(|err| panic!("the crate root should open: {err}"));
     dir.create_dir_all(GENERATED_DIR)
-        .expect("the generated directory should be created");
+        .unwrap_or_else(|err| panic!("the generated directory should be created: {err}"));
     Crate { _temp: temp, dir }
 }
 
@@ -121,6 +127,10 @@ fn crate_root() -> Crate {
 /// Going through the loader rather than constructing [`Example`] values keeps
 /// the cases tied to what `build.rs` actually publishes, and it means the whole
 /// loader is reachable from this target rather than only its data types.
+#[expect(
+    clippy::expect_used,
+    reason = "the helper asserts the fixture a failed test must surface"
+)]
 fn examples(identifiers: &[&str]) -> Vec<Example> {
     let guide: String = identifiers
         .iter()
@@ -161,7 +171,10 @@ fn publishing_replaces_a_module_without_leaving_a_temporary_file(crate_root: Cra
 /// Two publications of one example never share a temporary path.
 #[rstest]
 fn each_publication_takes_its_own_temporary_name() {
-    let example = &examples(&["example"])[0];
+    let examples = examples(&["example"]);
+    let example = examples
+        .first()
+        .unwrap_or_else(|| panic!("the example should be extracted"));
 
     let first = temporary_name(example);
     let second = temporary_name(example);

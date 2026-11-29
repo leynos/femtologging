@@ -5,15 +5,6 @@
 //! fences are examples, so a change to the loader cannot silently stop a guide
 //! example being compiled.
 
-#![expect(
-    clippy::indexing_slicing,
-    reason = "these tests index fixtures whose length the test has just established"
-)]
-#![expect(
-    clippy::expect_used,
-    reason = "integration-test helpers assert fixtures that a failed test must surface"
-)]
-
 #[path = "test_utils/doc_examples.rs"]
 mod doc_examples;
 
@@ -25,6 +16,11 @@ use rstest::rstest;
 ///
 /// The fence-closing cases differ only in the Markdown they scan, so they
 /// share this helper instead of repeating the extraction and indexing.
+#[expect(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "the helper asserts its fixture and indexes data its own setup sized"
+)]
 fn only_example_source(guide: &str) -> String {
     let examples = extract_examples(guide).expect("the guide should be valid");
     assert_eq!(examples.len(), 1, "the guide should hold one example");
@@ -33,6 +29,10 @@ fn only_example_source(guide: &str) -> String {
 
 /// A marked Rust fence is extracted with its body and identifier.
 #[test]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the test indexes data its own setup just sized"
+)]
 fn a_marked_rust_fence_is_extracted() {
     let guide = "<!-- tested-example: example -->\n```rust\nfn demo() {}\n```\n";
     let examples = extract_examples(guide).expect("the guide should be valid");
@@ -48,13 +48,24 @@ fn a_marked_rust_fence_is_extracted() {
 #[case("rust,no_run,edition2021")]
 fn info_string_options_keep_the_language(#[case] opening: &str) {
     let guide = format!("<!-- tested-example: example -->\n```{opening}\nfn demo() {{}}\n```\n");
-    let examples = extract_examples(&guide).expect("the guide should be valid");
+    let examples =
+        extract_examples(&guide).unwrap_or_else(|err| panic!("the guide should be valid: {err}"));
     assert_eq!(examples.len(), 1, "the fence should still be Rust");
-    assert_eq!(examples[0].source, "fn demo() {}\n");
+    let example = examples
+        .first()
+        .unwrap_or_else(|| panic!("the guide should hold one example"));
+    assert_eq!(
+        example.source, "fn demo() {}\n",
+        "the fence body should be published unchanged"
+    );
 }
 
 /// A tilde fence is a fence too, and its language still selects Rust.
 #[test]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the test indexes data its own setup just sized"
+)]
 fn a_marked_tilde_fence_is_extracted() {
     let guide = "<!-- tested-example: example -->\n~~~rust\nfn demo() {}\n~~~\n";
     let examples = extract_examples(guide).expect("the guide should be valid");
@@ -190,6 +201,10 @@ fn an_unterminated_fence_is_rejected() {
 
 /// The identifier determines the generated module's path.
 #[test]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the test indexes data its own setup just sized"
+)]
 fn an_identifier_maps_to_a_generated_module_name() {
     let guide =
         "<!-- tested-example: process-payload-schema-versioning -->\n```rust\nfn demo() {}\n```\n";
@@ -215,6 +230,10 @@ proptest! {
     /// The body alphabet excludes the fence character and line breaks, so the
     /// generated guide always closes the fence the case opened.
     #[test]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the test indexes data its own setup just sized"
+)]
     fn a_matched_fence_round_trips_its_body(body in "[a-z !,.;:()]{0,120}") {
         let guide = format!("<!-- tested-example: demo -->\n```rust\n{body}\n```\n");
         let examples = extract_examples(&guide).expect("the generated guide is valid");
@@ -262,6 +281,10 @@ proptest! {
     /// Dashes become underscores, and because the alphabet has no underscores
     /// two identifiers cannot collapse to the same file name.
     #[test]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the test indexes data its own setup just sized"
+)]
     fn accepted_identifiers_map_to_distinct_module_names(
         first in "[a-z0-9]{1,4}(-[a-z0-9]{1,4}){0,3}",
         second in "[a-z0-9]{1,4}(-[a-z0-9]{1,4}){0,3}",

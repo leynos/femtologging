@@ -10,6 +10,11 @@
 //! the signal: otherwise the model blocks instead of failing. The incomplete
 //! case is therefore checked through `is_completed`, which never blocks.
 
+#![expect(
+    clippy::expect_used,
+    reason = "Loom model helpers assert fixtures that a failed model must surface"
+)]
+
 use std::{sync::Arc, time::Duration};
 
 use loom::sync::atomic::{AtomicBool, Ordering};

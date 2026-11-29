@@ -1,5 +1,10 @@
 //! Loom-backed output buffers used only by model-checking test modules.
 
+#![expect(
+    clippy::expect_used,
+    reason = "Loom model helpers assert fixtures that a failed model must surface"
+)]
+
 use std::io::{self, ErrorKind, Seek, SeekFrom, Write};
 
 /// Shared ownership primitive instrumented by Loom for scheduling exploration.

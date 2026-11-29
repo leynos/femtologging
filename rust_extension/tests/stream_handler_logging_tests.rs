@@ -6,11 +6,6 @@
 //! and warn while they run; they are also `#[ignore]` and `#[serial]`, so the
 //! heavy lane's `-- --ignored` runs them together with nothing else.
 
-#![expect(
-    clippy::expect_used,
-    reason = "integration-test helpers assert fixtures that a failed test must surface"
-)]
-
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};

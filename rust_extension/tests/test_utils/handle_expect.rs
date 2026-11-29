@@ -13,6 +13,11 @@
 //! handler.expect_handle(FemtoLogRecord::new("core", FemtoLevel::Info, "hi"));
 //! ```
 
+#![expect(
+    clippy::expect_used,
+    reason = "these test helpers panic on a fixture that a failed test must surface"
+)]
+
 use std::sync::Arc;
 
 use _femtologging_rs::{FemtoFileHandler, FemtoHandlerTrait, FemtoLogRecord, FemtoStreamHandler};

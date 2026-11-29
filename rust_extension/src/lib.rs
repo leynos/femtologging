@@ -3,15 +3,12 @@
 //! This module wires up PyO3 classes and functions exposed to Python and
 //! re-exports Rust types used by the Python layer.
 
-// The panic-style policy is written for production paths. Test code asserts
-// fixtures instead of reporting them, indexes data its own setup just sized,
-// and returns `Result` from tests that still assert: `clippy.toml`'s
-// `allow-expect-in-tests` covers `#[test]` bodies, but not the helper
+// The panic-style policy is written for production paths. Clippy's
+// `allow-expect-in-tests` covers `#[cfg(test)]` code but not the helper
 // functions and test-only modules that make up most of this crate's unit
-// tests. One crate-level expectation, active only for the non-Loom test
-// compilation, states that policy once. The ordinary library and Loom builds
-// still enforce every lint, so a production path that gains an `expect()` or
-// an unchecked index still fails its lane.
+// tests, so one crate-level expectation, active only for the test
+// compilation, states the policy once. The ordinary library and Loom builds
+// still enforce every lint.
 #![cfg_attr(
     all(test, not(loom)),
     expect(
@@ -30,9 +27,8 @@
     )
 )]
 // The Loom test compilation keeps the same policy, minus
-// `missing_assert_message`: the unit tests that assert without a message are
-// excluded under `--cfg loom`, so expecting that lint there would be an
-// unfulfilled expectation.
+// `missing_assert_message`, whose only test sites are excluded under `--cfg
+// loom`; expecting it there would be unfulfilled.
 #![cfg_attr(
     all(test, loom),
     expect(
@@ -123,35 +119,12 @@ mod log_compat;
 #[cfg(all(feature = "python", feature = "tracing-compat"))]
 pub mod tracing_compat;
 
-// Test modules
+// Test-only module wiring, kept apart to stay under the 400-line limit.
 #[cfg(test)]
-mod test_utils;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_argument_repr_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_budget_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_container_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_containment_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_frame_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_graceful_degradation_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_group_scan_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_group_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_limits_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_note_tests;
+mod test_modules;
+// Preserve the historical `crate::test_utils` path after that move.
 #[cfg(test)]
-mod traceback_capture_property_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_stack_limits_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_tests;
+pub(crate) use test_modules::test_utils;
 
 // Re-exports: configuration builders
 pub use config::{ConfigBuilder, FormatterBuilder, HandlerBuilder, LoggerConfigBuilder};

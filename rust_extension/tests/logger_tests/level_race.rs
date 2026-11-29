@@ -25,6 +25,10 @@ const RACE_RECORD_COUNT: usize = 1000;
 /// The logger and handler are consumed here so that dropping them flushes the
 /// queued records before the buffer is read.
 #[track_caller]
+#[expect(
+    clippy::expect_used,
+    reason = "the helper asserts the fixture a failed test must surface"
+)]
 fn assert_level_race_outcome(
     logger: Arc<FemtoLogger>,
     handler: Arc<dyn FemtoHandlerTrait>,

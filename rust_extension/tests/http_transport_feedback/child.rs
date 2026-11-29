@@ -11,6 +11,10 @@
     clippy::print_stdout,
     reason = "the child process reports its scripted protocol to the parent test over standard output"
 )]
+#![expect(
+    clippy::expect_used,
+    reason = "the child harness panics on a fixture that a failed test must surface"
+)]
 
 use std::num::NonZeroU64;
 use std::sync::mpsc;

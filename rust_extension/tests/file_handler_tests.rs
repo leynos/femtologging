@@ -3,11 +3,6 @@
 //! These cover single-record writes, multi-record writes, queue overflow
 //! handling and concurrent usage from multiple threads.
 
-#![expect(
-    clippy::expect_used,
-    reason = "integration-test helpers assert fixtures that a failed test must surface"
-)]
-
 use std::fs;
 use std::io;
 use std::sync::Barrier;
