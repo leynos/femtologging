@@ -13,7 +13,7 @@ import typing as typ
 
 INSTALL_ACTION: typ.Final = (
     "leynos/shared-actions/.github/actions/install-makeutil"
-    "@ebe2f3105334283441f4c915eb979a0f4b9f2c04"
+    "@8e6a325765ba382691d1b1c65fcccf1fc1d1b00c"
 )
 
 _VERSION_CHECK: typ.Final = (
