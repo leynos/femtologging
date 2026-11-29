@@ -9,7 +9,7 @@
 //!   `Display` implementation at a byte cap instead of formatting the whole
 //!   value into memory first. Truncation is marked with an ellipsis that stays
 //!   inside the cap, and the retained prefix always ends on a UTF-8 boundary.
-//! - [`truncate_str`] applies the same cap, boundary and marker rules to values
+//! - [`truncate_text`] applies the same cap, boundary and marker rules to values
 //!   that are already available as strings, such as tracing's `record_str`
 //!   calls and span names.
 //!
@@ -17,6 +17,7 @@
 //! [`FORMAT_FAILURE_PLACEHOLDER`] rather than allowing the partial output to
 //! escape or the failure to reach the logging path as a panic.
 
+use std::borrow::Cow;
 use std::fmt;
 
 /// Marker appended to text that had to be truncated.
@@ -159,34 +160,32 @@ fn floor_char_boundary(text: &str, index: usize) -> usize {
     boundary
 }
 
-/// Truncate a borrowed string to `limit` bytes without splitting UTF-8.
+/// Truncate a borrowed or owned string to `limit` bytes without splitting
+/// UTF-8.
 ///
-/// A value that already fits is returned unchanged and without a marker.
-pub(crate) fn truncate_str(value: &str, limit: usize) -> BoundedText {
+/// A value that already fits is returned unchanged and without a marker. A
+/// borrowed value that must be shortened copies only the retained prefix, so a
+/// large input does not get copied in full first; an owned value is truncated
+/// in place.
+pub(crate) fn truncate_text<'a>(value: impl Into<Cow<'a, str>>, limit: usize) -> BoundedText {
+    let value = value.into();
     if value.len() <= limit {
-        return BoundedText::complete(value.to_owned());
+        return BoundedText::complete(value.into_owned());
     }
-    let prefix_cap = limit.saturating_sub(TRUNCATION_MARKER.len());
-    let end = floor_char_boundary(value, prefix_cap);
-    let mut text = String::with_capacity(end + TRUNCATION_MARKER.len());
-    text.push_str(&value[..end]);
-    if limit >= TRUNCATION_MARKER.len() {
-        text.push_str(TRUNCATION_MARKER);
-    }
-    BoundedText::truncated(text)
-}
 
-/// Truncate an owned string to `limit` bytes without splitting UTF-8.
-///
-/// Scalars arrive here as the output of `to_string()`; keeping the allocation
-/// avoids a second copy when the value already fits.
-pub(crate) fn truncate_owned(mut text: String, limit: usize) -> BoundedText {
-    if text.len() <= limit {
-        return BoundedText::complete(text);
-    }
     let prefix_cap = limit.saturating_sub(TRUNCATION_MARKER.len());
-    let end = floor_char_boundary(&text, prefix_cap);
-    text.truncate(end);
+    let end = floor_char_boundary(value.as_ref(), prefix_cap);
+    let mut text = match value {
+        Cow::Borrowed(value) => {
+            let mut text = String::with_capacity(end + TRUNCATION_MARKER.len());
+            text.push_str(&value[..end]);
+            text
+        }
+        Cow::Owned(mut text) => {
+            text.truncate(end);
+            text
+        }
+    };
     if limit >= TRUNCATION_MARKER.len() {
         text.push_str(TRUNCATION_MARKER);
     }
@@ -215,7 +214,7 @@ fn write_bounded(limit: usize, args: fmt::Arguments<'_>) -> BoundedText {
     match fmt::write(&mut writer, args) {
         Ok(()) => writer.finish(),
         Err(_) if writer.is_truncated() => writer.finish(),
-        Err(_) => truncate_str(FORMAT_FAILURE_PLACEHOLDER, limit),
+        Err(_) => truncate_text(FORMAT_FAILURE_PLACEHOLDER, limit),
     }
 }
 

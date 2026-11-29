@@ -19,9 +19,7 @@ use tracing::Event;
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Record};
 
-use super::bounded_text::{
-    BoundedText, format_debug, format_display, truncate_owned, truncate_str,
-};
+use super::bounded_text::{BoundedText, format_debug, format_display, truncate_text};
 use super::capture_budget::{
     CaptureBudget, CaptureLoss, MAX_TRACING_MESSAGE_BYTES, ReplacementAdmission,
 };
@@ -139,7 +137,7 @@ impl FieldCaptureVisitor {
         {
             ReplacementAdmission::Fits => value,
             ReplacementAdmission::Capped(cap) => {
-                let bounded = truncate_owned(value, cap);
+                let bounded = truncate_text(value, cap);
                 if bounded.is_truncated() {
                     self.budget.record_truncated_value();
                 }
@@ -159,7 +157,7 @@ impl FieldCaptureVisitor {
         {
             ReplacementAdmission::Fits => value.to_owned(),
             ReplacementAdmission::Capped(cap) => {
-                let bounded = truncate_str(value, cap);
+                let bounded = truncate_text(value, cap);
                 if bounded.is_truncated() {
                     self.budget.record_truncated_value();
                 }
@@ -184,7 +182,7 @@ impl FieldCaptureVisitor {
 impl Visit for FieldCaptureVisitor {
     fn record_str(&mut self, field: &Field, value: &str) {
         if self.is_message_field(field) {
-            self.store_message(truncate_str(value, MAX_TRACING_MESSAGE_BYTES));
+            self.store_message(truncate_text(value, MAX_TRACING_MESSAGE_BYTES));
         } else {
             self.capture_str(field, value);
         }
@@ -246,7 +244,7 @@ impl FieldCaptureVisitor {
     /// so a future `Display` implementation cannot bypass the policy.
     fn record_scalar(&mut self, field: &Field, text: String) {
         if self.is_message_field(field) {
-            self.store_message(truncate_owned(text, MAX_TRACING_MESSAGE_BYTES));
+            self.store_message(truncate_text(text, MAX_TRACING_MESSAGE_BYTES));
         } else {
             self.capture_known_len(field, text);
         }

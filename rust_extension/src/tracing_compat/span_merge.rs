@@ -14,7 +14,7 @@ use tracing_subscriber::layer::Context;
 use tracing_subscriber::registry::{LookupSpan, SpanRef};
 
 use super::StoredSpanFields;
-use super::bounded_text::truncate_str;
+use super::bounded_text::truncate_text;
 use super::capture_budget::{
     CaptureBudget, CaptureLoss, MAX_KEY_BYTES, MAX_SPAN_DEPTH, ReplacementAdmission,
 };
@@ -61,6 +61,43 @@ where
     loss
 }
 
+/// The budget and map a span field is merged into.
+struct MergeTarget<'a> {
+    /// Budget tracking the merged record's retained keys and bytes.
+    budget: &'a mut CaptureBudget,
+    /// Merged record metadata receiving the prefixed span fields.
+    key_values: &'a mut BTreeMap<String, String>,
+}
+
+impl MergeTarget<'_> {
+    /// Admit one `prefix.key` entry into the merged map under the budget.
+    ///
+    /// The stored value's length is already known, so a short value that fits
+    /// its replacement room is admitted in full even when the remaining room is
+    /// below the truncation-marker width. Only a candidate that does not fit is
+    /// capped and truncated.
+    fn insert(&mut self, prefix: &str, key: &str, value: &str) {
+        let full_key = format!("{prefix}.{key}");
+        let previous_len = self.key_values.get(&full_key).map(String::len);
+        let retained = match self
+            .budget
+            .admit_replacement(&full_key, value.len(), previous_len)
+        {
+            ReplacementAdmission::Fits => value.to_owned(),
+            ReplacementAdmission::Capped(cap) => {
+                let bounded = truncate_text(value, cap);
+                if bounded.is_truncated() {
+                    self.budget.record_truncated_value();
+                }
+                bounded.into_string()
+            }
+            ReplacementAdmission::Omitted => return,
+        };
+        self.budget.admit(&full_key, retained.len(), previous_len);
+        self.key_values.insert(full_key, retained);
+    }
+}
+
 /// Merge one span's name and stored fields under its depth prefix.
 fn merge_span<S>(
     budget: &mut CaptureBudget,
@@ -70,8 +107,9 @@ fn merge_span<S>(
 ) where
     S: Subscriber + for<'span> LookupSpan<'span>,
 {
+    let mut target = MergeTarget { budget, key_values };
     let prefix = format!("span.{depth}");
-    merge_prefixed(budget, key_values, &prefix, "name", span.metadata().name());
+    target.insert(&prefix, "name", span.metadata().name());
 
     // The read guard must outlive the references it hands out, so it is bound
     // rather than dropped at the end of the `let` statement.
@@ -84,41 +122,11 @@ fn merge_span<S>(
         // length before building the key avoids the allocation for a field
         // that could never be admitted.
         if prefix.len() + 1 + key.len() > MAX_KEY_BYTES {
-            budget.record_omitted_field();
+            target.budget.record_omitted_field();
             continue;
         }
-        merge_prefixed(budget, key_values, &prefix, key, value);
+        target.insert(&prefix, key, value);
     }
-}
-
-/// Admit one `prefix.key` entry into the merged map under the budget.
-///
-/// The stored value's length is already known, so a short value that fits its
-/// replacement room is admitted in full even when the remaining room is below
-/// the truncation-marker width. Only a candidate that does not fit is capped
-/// and truncated.
-fn merge_prefixed(
-    budget: &mut CaptureBudget,
-    key_values: &mut BTreeMap<String, String>,
-    prefix: &str,
-    key: &str,
-    value: &str,
-) {
-    let full_key = format!("{prefix}.{key}");
-    let previous_len = key_values.get(&full_key).map(String::len);
-    let retained = match budget.admit_replacement(&full_key, value.len(), previous_len) {
-        ReplacementAdmission::Fits => value.to_owned(),
-        ReplacementAdmission::Capped(cap) => {
-            let bounded = truncate_str(value, cap);
-            if bounded.is_truncated() {
-                budget.record_truncated_value();
-            }
-            bounded.into_string()
-        }
-        ReplacementAdmission::Omitted => return,
-    };
-    budget.admit(&full_key, retained.len(), previous_len);
-    key_values.insert(full_key, retained);
 }
 
 /// Apply a span update to its stored fields under a seeded budget.
@@ -139,7 +147,7 @@ pub(super) fn apply_span_update(
         let retained = match budget.admit_replacement(&key, value.len(), previous_len) {
             ReplacementAdmission::Fits => value,
             ReplacementAdmission::Capped(cap) => {
-                let bounded = truncate_str(&value, cap);
+                let bounded = truncate_text(&value, cap);
                 if bounded.is_truncated() {
                     budget.record_truncated_value();
                 }
@@ -160,7 +168,7 @@ mod tests {
 
     use std::collections::BTreeMap;
 
-    use super::merge_prefixed;
+    use super::MergeTarget;
     use crate::tracing_compat::capture_budget::{CaptureBudget, MAX_TOTAL_BYTES};
 
     #[test]
@@ -171,7 +179,13 @@ mod tests {
         // one-byte replacement but not for a truncation marker.
         let mut budget = CaptureBudget::seeded(1, MAX_TOTAL_BYTES - 1);
 
-        merge_prefixed(&mut budget, &mut key_values, "span.0", "a", "y");
+        {
+            let mut target = MergeTarget {
+                budget: &mut budget,
+                key_values: &mut key_values,
+            };
+            target.insert("span.0", "a", "y");
+        }
 
         assert_eq!(key_values.get("span.0.a").map(String::as_str), Some("y"));
         assert!(!budget.loss().is_loss());

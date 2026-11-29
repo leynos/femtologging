@@ -12,8 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::{
-    BoundedWriter, FORMAT_FAILURE_PLACEHOLDER, TRUNCATION_MARKER, format_debug, truncate_owned,
-    truncate_str,
+    BoundedWriter, FORMAT_FAILURE_PLACEHOLDER, TRUNCATION_MARKER, format_debug, truncate_text,
 };
 
 /// Assert that the captured text is valid UTF-8, inside its cap, and marked.
@@ -31,14 +30,14 @@ fn assert_truncated_within(text: &str, limit: usize) {
 
 #[test]
 fn a_value_at_the_cap_is_retained_without_a_marker() {
-    let captured = truncate_str("abcdef", 6);
+    let captured = truncate_text("abcdef", 6);
     assert!(!captured.is_truncated());
     assert_eq!(captured.into_string(), "abcdef");
 }
 
 #[test]
 fn an_over_cap_value_keeps_the_marker_inside_the_cap() {
-    let captured = truncate_str("abcdefgh", 6);
+    let captured = truncate_text("abcdefgh", 6);
     assert!(captured.is_truncated());
     assert_eq!(captured.into_string(), "abc…");
 }
@@ -47,7 +46,7 @@ fn an_over_cap_value_keeps_the_marker_inside_the_cap() {
 fn truncation_stops_on_a_utf8_boundary() {
     // Five two-byte code points; a seven-byte cap leaves four bytes for the
     // prefix even though the marker itself needs three.
-    let captured = truncate_str("ééééé", 7);
+    let captured = truncate_text("ééééé", 7);
     assert!(captured.is_truncated());
     let text = captured.into_string();
     assert_truncated_within(&text, 7);
@@ -58,21 +57,21 @@ fn truncation_stops_on_a_utf8_boundary() {
 fn truncation_after_a_multi_byte_character_does_not_split_it() {
     // The prefix cap lands inside the first code point, so only the marker is
     // retained rather than half a character.
-    let captured = truncate_str("ééé", 4);
+    let captured = truncate_text("ééé", 4);
     assert!(captured.is_truncated());
     assert_eq!(captured.into_string(), "…");
 }
 
 #[test]
 fn an_owned_value_at_the_cap_is_returned_unchanged() {
-    let captured = truncate_owned(String::from("abcdef"), 6);
+    let captured = truncate_text(String::from("abcdef"), 6);
     assert!(!captured.is_truncated());
     assert_eq!(captured.into_string(), "abcdef");
 }
 
 #[test]
 fn an_owned_value_beyond_the_cap_is_truncated_on_a_boundary() {
-    let captured = truncate_owned(String::from("ééééé"), 7);
+    let captured = truncate_text(String::from("ééééé"), 7);
     assert!(captured.is_truncated());
     assert_eq!(captured.into_string(), "éé…");
 }
