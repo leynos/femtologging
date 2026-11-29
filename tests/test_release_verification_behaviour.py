@@ -25,7 +25,7 @@ import femtologging
 from scripts import release_wheel_http, release_wheel_probe
 from tests import conftest
 from tests.make_contract_helpers import sole_workflow_step
-from tests.release_workflow_helpers import run_bash, with_interpreter_shim
+from tests.release_workflow_helpers import run_bash, with_running_interpreter
 
 _REQUIRED = {
     "PKG-INFO",
@@ -71,9 +71,9 @@ def test_checked_in_sdist_verification(
         "Check source distribution members and release features",
     )
     result = run_bash(
-        str(step["run"]),
+        with_running_interpreter(str(step["run"])),
         tmp_path,
-        with_interpreter_shim(tmp_path, {"SDIST_PATH": str(archive)}),
+        {"SDIST_PATH": str(archive)},
     )
     if expected is None:
         assert result.returncode == 0, result.stderr

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
+import shlex
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] the tests execute checked-in workflow scripts
 import sys
@@ -179,24 +181,45 @@ def write_argument_recorder(directory: Path, name: str, body: str) -> Path:
     return executable
 
 
-def with_interpreter_shim(
-    tmp_path: Path, environment: cabc.Mapping[str, str]
-) -> dict[str, str]:
-    """Route ``python3.12`` to this interpreter in a subprocess environment.
+# The release workflow pins CPython 3.12 because its job installs it, but the
+# test lanes run several interpreters. Match only a command at the start of a
+# line so heredoc content is left untouched.
+_PYTHON_COMMAND = re.compile(r"(?m)^([ \t]*)python3(?:\.\d+)?(?=[ \t])")
 
-    Checked-in workflow steps name ``python3.12``, which only one CI lane
-    installs. The shim lives on a PATH built for one subprocess, so the lane's
-    own interpreter runs the step without touching the test process.
+
+def with_running_interpreter(script: str) -> str:
+    """Run a checked-in step with the interpreter running the tests.
+
+    The release job installs CPython 3.12 for the sdist verification, but the
+    coverage lanes also run 3.13 and 3.14. Rewriting only the interpreter
+    command keeps the checked-in archive checks under test on every lane.
 
     Returns
     -------
-    dict[str, str]
-        *environment* with ``PATH`` prefixed by the shim directory.
+    str
+        *script* with its Python 3 command replaced by the quoted
+        ``sys.executable``.
+
+    Raises
+    ------
+    ValueError
+        If *script* has no Python 3 interpreter command.
+
+    Examples
+    --------
+    >>> script = '''set -euo pipefail
+    ... python3.12 - <<'PY'
+    ... '''
+    >>> with_running_interpreter(script).splitlines()[1].endswith(" - <<'PY'")
+    True
     """
-    shim_dir = tmp_path / "interpreter-shim"
-    shim_dir.mkdir()
-    shim = shim_dir / "python3.12"
-    shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
-    shim.chmod(0o755)
-    path = f"{shim_dir}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
-    return {**environment, "PATH": path}
+
+    def substitute(match: re.Match[str]) -> str:
+        """Replace the interpreter while keeping the line's indentation."""
+        return f"{match.group(1)}{shlex.quote(sys.executable)}"
+
+    rewritten, substitutions = _PYTHON_COMMAND.subn(substitute, script, count=1)
+    if substitutions != 1:
+        message = "The step script has no Python 3 interpreter command"
+        raise ValueError(message)
+    return rewritten
