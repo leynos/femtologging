@@ -320,10 +320,11 @@ ExecPlan files are excluded from every size count.
 Delivered (2026-11-29, EP-M2–EP-M10). The five Bumpy Road methods and every
 complex, large and argument-count finding in the capture modules are gone. The
 group, container-body, caller and group-member helpers live in child modules,
-so every file stays well under the 400-line ceiling. The publication half of
-issue #700 is delivered on main by PR #706, which rewrites the sdist step's
-interpreter command; this branch therefore carries only the code-health work
-and the ExecPlan.
+so every file stays well under the 400-line ceiling. PR #706 on main delivers
+the interpreter fix that lets the coverage lanes measure and produce the
+artefact; the actual CodeScene upload still depends on the missing environment
+token recorded below, so publication is not claimed. This branch therefore
+carries only the code-health work and the ExecPlan.
 
 Before the final rebase, the nine-gate run on `e8c5a7e1` passed `make build`,
 `make check-fmt`, the four Cargo lanes (1298 tests in the main binary),
@@ -438,7 +439,7 @@ Derived requirements and gaps:
 Trace links:
 
 ```plaintext
-REQ-publication -> GAP-hardcoded-interpreter -> main #706 -> tests/test_release_verification_behaviour.py
+REQ-publication -> GAP-hardcoded-interpreter -> main #706 + operator token -> tests/test_release_verification_behaviour.py
 REQ-bumpy-road -> GAP-complexity -> EP-M3..EP-M8 -> cs delta origin/main
 REQ-new-code -> GAP-complexity -> EP-M3, EP-M4 -> cs check walker.rs, frames.rs
 REQ-advisory -> GAP-duplication -> EP-M9 -> cs delta origin/main
@@ -542,8 +543,9 @@ interpreter"), which resolves #699 by rewriting the step's interpreter command
 to `sys.executable` in `tests/release_workflow_helpers.py` and by making the
 rebuild test read the command name from the step. That is the canonical fix, so
 the rebase dropped this branch's shim, its regression test and the module
-split. The publication requirement is delivered by main; this branch keeps no
-test-side change for it.
+split. The interpreter requirement is delivered by main; the upload itself
+still depends on the environment token, and this branch keeps no test-side
+change for it.
 
 ### `EP-M2` characterization tests
 
