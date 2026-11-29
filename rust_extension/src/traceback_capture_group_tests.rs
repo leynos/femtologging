@@ -365,25 +365,14 @@ fn an_unknown_length_scan_failure_reports_a_lower_bound() {
         let payload = capture_raised(
             py,
             c"
-class FailingChildren:
-    def __init__(self):
-        self.step = 0
-
-    def __iter__(self):
-        return self
-
-    def __next__(self):
-        self.step += 1
-        if self.step == 1:
-            return object()
-        if self.step == 2:
-            return ValueError('retained')
-        raise RuntimeError('iterator failed')
-
 class BrokenGroup(ExceptionGroup):
     @property
     def exceptions(self):
-        return FailingChildren()
+        def children():
+            yield object()
+            yield ValueError('retained')
+            raise RuntimeError('iterator failed')
+        return children()
 
 raise BrokenGroup('broken', [ValueError('child')])
 ",
