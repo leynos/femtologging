@@ -282,8 +282,10 @@ the proposed contract; these tasks do not describe released functionality.
   pre-approved `bytebudget` dependency for checked template/output byte
   accounting and admission, with no duplicate ad hoc byte counters. Success
   also requires exact-limit, overflow, multibyte-prefix, suffix-budget, and
-  failed-reservation invariants; fixed failure/truncation counters and
-  retained-text bounds match the
+  failed-reservation invariants. Exercise them with generated Unicode and
+  length cases in Hypothesis and generated accounting sequences in Rust
+  proptest alongside fixed boundary cases. Fixed failure/truncation counters
+  and retained-text bounds match the
   [call contract](./message-interpolation-and-layout-design.md#python-call-contract)
   and
   [failure model](./message-interpolation-and-layout-design.md#bounds-and-failure-model).

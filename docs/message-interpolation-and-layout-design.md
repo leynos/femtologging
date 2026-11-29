@@ -494,14 +494,23 @@ require unit and behavioural coverage for:
   unchanged state after rejected reservations, and balanced release after
   prefix trimming. Assert the emitted byte length as well as the recorded
   charge.
+- Use Hypothesis to exercise the Python boundary with generated Unicode text
+  and lengths around both byte limits. Assert valid UTF-8, the longest prefix
+  that fits with the suffix when truncated, unchanged exactly fitting output,
+  and rejection of oversized templates before interpolation. Use Rust proptest
+  to exercise the accounting against a reference model with generated reserve
+  and release sequences. Assert that rejections leave the charge unchanged,
+  that releases balance accepted charges, and that the budget is never
+  exceeded. These properties exercise the integration and complement the fixed
+  boundary cases.
 - Filter ordering and final-message views, bounded exception capture despite a
   message failure, handler snapshots, propagation, and adapter `getMessage()`.
 - Weak-reference lifetime tests after accepted calls, queue saturation,
   disconnected dispatch, and shutdown, plus mutation-after-return tests.
 - Brace parser/renderer unit tests without Python; configuration round trips,
   unchanged percent output, inaccessible metadata keys, invalid syntax before
-  live replacement, and `basicConfig` defaults, explicit handlers, `force`, and
-  no-op behaviour.
+  live replacement, and `basicConfig` defaults, explicit handlers, and
+  configured roots with and without `force`.
 
 Use the [benchmark design §11.1][budgets] on the same pinned host/interpreter,
 configuration, and significance method. Against the pre-change release, reject
