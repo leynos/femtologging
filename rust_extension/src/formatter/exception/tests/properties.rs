@@ -57,7 +57,7 @@ fn truncation_strategy() -> impl Strategy<Value = PayloadTruncation> {
         any::<u32>(),
         any::<u32>(),
         any::<u32>(),
-        prop::array::uniform8(any::<bool>()),
+        prop::array::uniform16(any::<bool>()),
     )
         .prop_map(
             |(args, notes, frames, exceptions, failed, flags)| PayloadTruncation {
@@ -71,6 +71,7 @@ fn truncation_strategy() -> impl Strategy<Value = PayloadTruncation> {
                 cause_omitted: flags[4],
                 context_omitted: flags[5],
                 exceptions_omitted: exceptions,
+                exceptions_omitted_is_lower_bound: flags[8],
                 members_truncated: flags[6],
                 failed_elements: failed,
                 budget_exhausted: flags[7],

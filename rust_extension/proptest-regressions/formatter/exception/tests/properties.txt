@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 55ab48ea21ebf4aecd4c95b3c151ee392187bd6236833246c4f7eb90e346b978 # shrinks to payload = ExceptionPayload { schema_version: 1, type_name: "", module: None, message: "", args_repr: [], notes: [], frames: [], cause: None, context: None, suppress_context: false, exceptions: [], truncation: Some(PayloadTruncation { message_truncated: false, args_omitted: 0, args_truncated: false, notes_omitted: 0, notes_truncated: false, frames_omitted: 0, frames_omitted_is_lower_bound: true, cause_omitted: false, context_omitted: false, exceptions_omitted: 1, exceptions_omitted_is_lower_bound: true, members_truncated: false, failed_elements: 0, budget_exhausted: true }) }
+cc 4f6f02fdd19ef197ea82c88657bcad6a712845923b67b344981024671b3a38d3 # shrinks to payload = ExceptionPayload { schema_version: 1, type_name: "", module: None, message: "", args_repr: [], notes: [], frames: [], cause: None, context: None, suppress_context: false, exceptions: [], truncation: Some(PayloadTruncation { message_truncated: false, args_omitted: 0, args_truncated: true, notes_omitted: 0, notes_truncated: false, frames_omitted: 0, frames_omitted_is_lower_bound: false, cause_omitted: false, context_omitted: true, exceptions_omitted: 1, exceptions_omitted_is_lower_bound: true, members_truncated: false, failed_elements: 1, budget_exhausted: true }) }, offset = 88

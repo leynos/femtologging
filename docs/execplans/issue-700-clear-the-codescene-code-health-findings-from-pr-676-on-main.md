@@ -215,7 +215,12 @@ ExecPlan files are excluded from every size count.
   and iterator-creation failures, the developer guide names `ContainerFrame`
   and the shallow-stack origin rule, and the users guide states the
   positive-count requirement for the structural group marker.
-- [ ] `EP-M10` final gate re-run on the review-fix head, PR merge.
+- [x] (2026-11-29) Rebased again onto main `e3756587`, which rewrote
+  `formatter/exception.rs` into a bounded writer with a reference renderer. The
+  group lower-bound wording moved into `exception/render.rs`, the reference
+  renderer and the property strategy gained the new field and qualifier, and
+  both helpers were split so CodeScene keeps the files at 10.00.
+- [ ] `EP-M10` final gate re-run on the rebased head, PR merge.
 - [ ] Post-merge: verify `Coverage (main)` publishes and uploads the report.
   Blocked on the `codescene` environment: its run on the base commit produced
   the artefact but skipped the upload because `CS_ACCESS_TOKEN` was absent
@@ -734,6 +739,9 @@ plus duplication in five other test modules
 - 2026-11-29: Third local review round: updated the developer guide's group
   member description and marked a budget-refused live-stack frame as a lower
   bound, with the stack harness extended to exercise it.
+- 2026-11-29: Rebased onto `e3756587` and reconciled the group marker with the
+  new bounded formatter and its reference renderer (D20); the delta is clean
+  and the lib suite passes 1364 tests.
 - D15. Reserve the argument-rendering vectors only when `should_render` is set.
   The earlier code allocated two empty vectors for every descendant captured
   after the aggregate budget was spent; moving the reservations inside the
@@ -766,4 +774,10 @@ plus duplication in five other test modules
   reported through `failed_elements` and `members_truncated`,
   `exceptions_omitted_is_lower_bound` says any count is a minimum, and the
   truncation summary reports the loss even when the structural tail is absent.
+  Date/Author: 2026-11-29, agent.
+- D20. Reconcile the group lower-bound wording with main's bounded formatter by
+  carrying it into `exception/render.rs` and its reference renderer, extending
+  the property strategy with the new field, and extracting a tail writer in
+  each so the added qualifier does not create nested conditional blocks. The
+  behaviour is unchanged from the reviewed head; only the host module moved.
   Date/Author: 2026-11-29, agent.

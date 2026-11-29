@@ -133,6 +133,9 @@ fn reference_group(payload: &ExceptionPayload, depth: usize, max_depth: usize) -
     let omitted = payload
         .truncation
         .map_or(0, |marker| marker.exceptions_omitted);
+    let is_lower_bound = payload
+        .truncation
+        .is_some_and(|marker| marker.exceptions_omitted_is_lower_bound);
     if payload.exceptions.is_empty() && omitted == 0 {
         return String::new();
     }
@@ -154,10 +157,19 @@ fn reference_group(payload: &ExceptionPayload, depth: usize, max_depth: usize) -
             }
         }
     }
-    if omitted > 0 {
-        output.push_str(&format!("  ... and {omitted} more exceptions ...\n"));
-    }
+    push_reference_group_tail(&mut output, omitted, is_lower_bound);
     output
+}
+
+/// Append the reference group tail, qualified when the count is a minimum.
+fn push_reference_group_tail(output: &mut String, omitted: u32, is_lower_bound: bool) {
+    if omitted == 0 {
+        return;
+    }
+    let qualifier = if is_lower_bound { "at least " } else { "" };
+    output.push_str(&format!(
+        "  ... and {qualifier}{omitted} more exceptions ...\n"
+    ));
 }
 
 /// Render one stack frame with the pre-refactor string construction.
