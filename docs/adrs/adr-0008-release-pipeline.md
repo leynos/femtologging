@@ -95,9 +95,9 @@ The workflow phases are:
   `pyproject.toml`, and reports whether the version is a pre-release. The Cargo
   crate remains `publish = false` and is shipped only within the wheel.
 - `build` calls the reusable native wheel and sdist build.
-- `attest` collects every wheel and exactly one sdist, generates build
-  provenance for those files, and carries them with a run-unique Sigstore
-  bundle in one `release-dist` artefact.
+- `attest` collects every wheel and exactly one sdist, generates separate
+  build provenance bundles for the wheels and sdist, and carries the files and
+  both run-unique Sigstore bundles in one `release-dist` artefact.
 - `draft-release` creates or reuses the tag's draft GitHub Release and carries
   its current assets forward for reconciliation.
 - `publish-pypi` runs in the `pypi` environment with only `contents: read` and
@@ -129,10 +129,11 @@ in-toto subjects, and `stage-github` attaches a bundle only when every subject
 digest is a published digest. A bundle that attests a rebuilt file whose
 canonical bytes came from PyPI is therefore skipped with a `::notice`. The
 `verify` command then requires every published artefact to be covered by a
-bundle that is actually attached: this run's staged bundle, or a bundle
-downloaded from the release that an earlier run attached. A carried-over
-artefact with no matching attestation fails verification and leaves the release
-as a draft rather than attaching a bundle for other bytes.
+bundle that is actually attached, either from this run or an earlier run. A
+separate sdist bundle lets a rerun attest a new sdist while preserving the
+provenance of wheels already on PyPI. A carried-over artefact with no matching
+attestation fails verification and leaves the release as a draft rather than
+attaching a bundle for other bytes.
 
 The `verify` check is structural, not cryptographic. It reads each bundle's
 in-toto subjects and compares their digests with the published bytes; it does

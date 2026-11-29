@@ -1540,9 +1540,10 @@ The workflow then proceeds through these jobs:
   duplicated, lacks `PKG-INFO` or another required member, or names a
   `License-File` in `PKG-INFO` that the archive does not contain, and installs
   a wheel and a rebuilt sdist.
-- `attest` collects every wheel and the single sdist, attests those files with
-  build provenance, and passes the files and Sigstore bundle to later jobs as
-  one artefact.
+- `attest` collects every wheel and the single sdist. It creates a build
+  provenance bundle for the wheels and a separate bundle for the sdist, then
+  passes the distributions and both bundles to later jobs as one artefact. The
+  sdist bundle can be attached on a rerun that carries over earlier wheels.
 - `draft-release` creates or reuses the tag's GitHub Release as a draft and
   snapshots any existing release assets.
 - `publish-pypi` runs in the `pypi` environment with Trusted Publishing. It
