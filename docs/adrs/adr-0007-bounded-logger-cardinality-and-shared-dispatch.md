@@ -318,10 +318,15 @@ PID check rejects it) or the child's replacement; neither blocks. The
 regression test `test_a_child_progresses_while_the_parent_is_dispatching` waits
 for two logging threads to enter their dispatch loops, forks ten times while
 they keep dispatching, and requires every child to rebind, deliver its own
-record to its own handler, and flush inside an alarm window.
-`POOL_STARTING_PROCESS` remains a separate lock-free `AtomicU32` for the same
-reason: it is an admission reservation held across worker starts, not a
-pointer, and a lock there would strand a fork child.
+record to its own handler, and flush inside an alarm window. The companion
+`test_a_child_progresses_while_a_parent_holds_a_shard_guard` uses a `test-util`
+hook that parks a dispatch caller after the shard's `ArcSwap` load returns,
+with the guard alive and the interpreter detached, then forks while it is
+parked and requires the child to rebind and deliver. That exercises a fork
+during the publication load directly rather than relying on the lock-free
+argument alone. `POOL_STARTING_PROCESS` remains a separate lock-free
+`AtomicU32` for the same reason: it is an admission reservation held across
+worker starts, not a pointer, and a lock there would strand a fork child.
 
 The lifetime contract is unchanged: published pools are never reclaimed,
 because a logger inherited from a parent can still dispatch through a shard

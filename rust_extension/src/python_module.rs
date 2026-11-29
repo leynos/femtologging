@@ -109,6 +109,8 @@ pub(crate) fn register_python_functions(m: &Bound<'_, PyModule>) -> PyResult<()>
     #[cfg(feature = "test-util")]
     {
         register_flush_wait_functions(m)?;
+        #[cfg(not(loom))]
+        register_fork_guard_test_functions(m)?;
         register_gil_release_test_functions(m)?;
         register_rotation_test_functions(m)?;
     }
@@ -148,6 +150,20 @@ fn register_flush_wait_functions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(wait_for_flush_entry_for_test, m)?)?;
     m.add_function(wrap_pyfunction!(cancel_flush_wait_for_test, m)?)?;
     m.add_function(wrap_pyfunction!(drain_flush_signals_for_test, m)?)?;
+    Ok(())
+}
+
+/// Register the test-only shard-guard fork hooks.
+#[cfg(all(feature = "test-util", not(loom)))]
+fn register_fork_guard_test_functions(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    use crate::logger::fork_guard_test::{
+        arm_fork_guard_for_test, disarm_fork_guard_for_test, fork_guard_entered_for_test,
+        release_fork_guard_for_test,
+    };
+    m.add_function(wrap_pyfunction!(arm_fork_guard_for_test, m)?)?;
+    m.add_function(wrap_pyfunction!(fork_guard_entered_for_test, m)?)?;
+    m.add_function(wrap_pyfunction!(release_fork_guard_for_test, m)?)?;
+    m.add_function(wrap_pyfunction!(disarm_fork_guard_for_test, m)?)?;
     Ok(())
 }
 

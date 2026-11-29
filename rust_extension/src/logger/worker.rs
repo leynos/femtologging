@@ -96,7 +96,10 @@ impl DispatchState {
     /// inherit a held lock and block its first dispatch. The copied `'static`
     /// reference borrows a pool leaked for the process lifetime.
     fn handles(&self) -> (&Shard, &std::sync::Arc<LoggerBudget>) {
-        let shard = **self.shard.load();
+        let guard = self.shard.load();
+        #[cfg(all(feature = "python", feature = "test-util", not(loom)))]
+        super::fork_guard_test::park_after_shard_load();
+        let shard = **guard;
         (shard, &self.budget)
     }
 }

@@ -13,11 +13,13 @@ import gc
 import os
 import signal
 import threading
+import time
 import typing as typ
 import warnings
 
 import pytest
 
+from femtologging import _femtologging_rs as rust
 from femtologging import get_logger, reset_manager
 
 if typ.TYPE_CHECKING:
@@ -237,9 +239,11 @@ def test_a_child_progresses_while_the_parent_is_dispatching() -> None:
     held it at ``fork``; this test waits for two parent logging threads to
     enter their dispatch loops, forks ten times while they keep dispatching,
     and requires every child to rebind, deliver its own record, and flush
-    inside an alarm window. CPython's GIL serialises a Python caller against
-    ``fork``, so the child-side progress and delivery checks are the
-    observable part; Rust callers are covered by the publication design.
+    inside an alarm window. The parent loop calls ``flush_handlers``, which
+    detaches the interpreter, so a Python caller can overlap ``fork`` while
+    inside the detached barrier; this test does not force a fork during an
+    ``ArcSwap`` load, which
+    ``test_a_child_progresses_while_a_parent_holds_a_shard_guard`` covers.
     """
     logger = get_logger("fork.active")
     logger.add_handler(_DiscardHandler())
@@ -258,3 +262,67 @@ def test_a_child_progresses_while_the_parent_is_dispatching() -> None:
             os.close(write_fd)
         os.close(read_fd)
     _assert_every_child_delivered(delivered)
+
+
+def _wait_until_guard_entered() -> None:
+    """Wait for a dispatch thread to park inside the shard load."""
+    deadline = time.monotonic() + 5
+    while not rust.fork_guard_entered_for_test():
+        assert time.monotonic() < deadline, (
+            "a dispatch thread must park inside the shard load"
+        )
+        time.sleep(0.01)
+
+
+def _run_guard_child(logger: _Loggable, write_fd: int) -> None:
+    """Disarm the inherited hook and prove a child lookup progresses."""
+    signal.alarm(10)
+    rust.disarm_fork_guard_for_test()
+    logger.info("child after guard")
+    child_logger = get_logger("fork.guard.child")
+    child_logger.add_handler(_PipeHandler(write_fd))
+    child_logger.info("guard child delivered")
+    flushed = child_logger.flush_handlers()
+    os._exit(0 if flushed else 1)
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="fork is only available on POSIX")
+def test_a_child_progresses_while_a_parent_holds_a_shard_guard() -> None:
+    """A fork while a parent holds an ArcSwap guard must not strand the child.
+
+    The hook parks a dispatch caller after the shard's ``ArcSwap`` load returns
+    and while its guard is alive, detaching the interpreter so the main thread
+    can fork. The child disarms the hook and must rebind, deliver a record and
+    flush; a child blocked by inherited publication state fails its alarm.
+    """
+    logger = get_logger("fork.guard")
+    logger.add_handler(_DiscardHandler())
+    logger.info("warm")
+    assert logger.flush_handlers(), "the warm-up flush must succeed"
+    rust.arm_fork_guard_for_test()
+    holder = threading.Thread(target=lambda: logger.info("hold the guard"), daemon=True)
+    holder.start()
+    _wait_until_guard_entered()
+    read_fd, write_fd = os.pipe()
+    delivered = b""
+    try:
+        child_pid = os.fork()
+        if child_pid == 0:
+            try:
+                _run_guard_child(logger, write_fd)
+            except BaseException:  # ruff: ignore[blind-except] - the child must exit, not unwind
+                os._exit(1)
+        _, status = os.waitpid(child_pid, 0)
+        assert os.waitstatus_to_exitcode(status) == 0, (
+            "the child must progress while the parent holds a shard guard"
+        )
+    finally:
+        rust.release_fork_guard_for_test()
+        holder.join(timeout=5)
+        os.close(write_fd)
+        delivered = _read_until_writers_close(read_fd)
+        os.close(read_fd)
+    assert not holder.is_alive(), "the parent caller must leave the shard load"
+    assert b"fork.guard.child:guard child delivered" in delivered, (
+        "the child must deliver its record after the guarded fork"
+    )
