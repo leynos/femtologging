@@ -1493,8 +1493,9 @@ Each capture concern has its own module and its own tests:
   with whether reading it failed, and `LinkEdge` carries one cause or context
   edge.
 - `walker/group.rs` owns exception-group children: width and depth ceilings,
-  cycle and node-allowance checks, and `MemberOutcome`, which distinguishes a
-  retained member from a failed or dropped one.
+  cycle and node-allowance checks, and member retention. A captured member is
+  returned as `Some(payload)` and a dropped one as `None`; a failed conversion
+  is counted in the marker.
 - `frames.rs` walks a traceback or live-stack chain and keeps the innermost
   window. `FrameCapture` carries the interpreter, limits, budget and marker
   through one pass, and `frames/caller.rs` is the only module that reads

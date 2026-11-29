@@ -343,7 +343,11 @@ fn collect_live_frames(
             prepared: &mut prepared,
         };
         if !append_frame(request, capture.limits, capture.budget, &mut frames) {
+            // The walk starts at the innermost frame, so a dropped frame need
+            // not be an outer one. The count stays exact, but the marker must
+            // not claim the loss sits before the retained outer frames.
             omitted += 1;
+            capture.marker.frames_omitted_is_lower_bound = true;
         }
     }
     (frames, omitted)

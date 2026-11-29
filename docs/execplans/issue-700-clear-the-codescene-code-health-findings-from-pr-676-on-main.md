@@ -191,6 +191,11 @@ ExecPlan files are excluded from every size count.
   and `retain_member` returns `Option<ExceptionPayload>` instead of a boxed
   enum. The scan-failure tests moved to `traceback_capture_group_scan_tests.rs`
   to keep both group test modules under the line ceiling.
+- [x] (2026-11-29) A third local review round found two more issues, both
+  fixed: the developer guide still described the removed `MemberOutcome`, and a
+  live-stack frame refused by the budget did not set
+  `frames_omitted_is_lower_bound`. The stack test harness now takes an optional
+  aggregate budget, and a new case proves the refusal is a lower bound.
 - [ ] `EP-M10` final gate re-run on the review-fix head, PR merge.
 - [ ] Post-merge: verify `Coverage (main)` publishes and uploads the report.
   Blocked on the `codescene` environment: its run on the base commit produced
@@ -707,6 +712,9 @@ plus duplication in five other test modules
   marker documentation), fixed two module-length failures it exposed
   (`_adapter_record.py`, the group tests), and recorded the trybuild
   interference disposition (D18).
+- 2026-11-29: Third local review round: updated the developer guide's group
+  member description and marked a budget-refused live-stack frame as a lower
+  bound, with the stack harness extended to exercise it.
 - D15. Reserve the argument-rendering vectors only when `should_render` is set.
   The earlier code allocated two empty vectors for every descendant captured
   after the aggregate budget was spent; moving the reservations inside the
