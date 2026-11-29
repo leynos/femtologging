@@ -14,7 +14,7 @@ use super::{
 fn a_fresh_budget_offers_the_full_value_cap() {
     let mut budget = CaptureBudget::new();
     assert_eq!(
-        budget.value_cap("payload", None),
+        budget.format_room("payload", None),
         Some(MAX_VALUE_BYTES),
         "a fresh budget must allow a full-size value"
     );
@@ -24,14 +24,14 @@ fn a_fresh_budget_offers_the_full_value_cap() {
 fn a_key_over_the_length_limit_is_omitted() {
     let mut budget = CaptureBudget::new();
     let key = "k".repeat(MAX_KEY_BYTES + 1);
-    assert_eq!(budget.value_cap(&key, None), None);
+    assert_eq!(budget.format_room(&key, None), None);
 }
 
 #[test]
 fn a_key_at_the_length_limit_is_admitted() {
     let mut budget = CaptureBudget::new();
     let key = "k".repeat(MAX_KEY_BYTES);
-    assert!(budget.value_cap(&key, None).is_some());
+    assert!(budget.format_room(&key, None).is_some());
 }
 
 #[test]
@@ -40,19 +40,19 @@ fn a_new_key_beyond_the_key_count_is_omitted() {
     for index in 0..MAX_CONTEXT_KEYS {
         let key = format!("k{index}");
         let cap = budget
-            .value_cap(&key, None)
+            .format_room(&key, None)
             .expect("the budget must admit keys up to its count limit");
         assert_eq!(cap, MAX_VALUE_BYTES);
         budget.admit(&key, 1, None);
     }
 
     assert_eq!(
-        budget.value_cap("overflow", None),
+        budget.format_room("overflow", None),
         None,
         "a new key past the count limit must be omitted"
     );
     assert!(
-        budget.value_cap("k0", Some(1)).is_some(),
+        budget.format_room("k0", Some(1)).is_some(),
         "replacing an existing key must not consume another slot"
     );
 }
@@ -63,7 +63,7 @@ fn the_aggregate_cap_truncates_then_omits() {
     let mut retained = 0;
     for index in 0..15 {
         let key = format!("k{index}");
-        let cap = budget.value_cap(&key, None).expect("value must fit");
+        let cap = budget.format_room(&key, None).expect("value must fit");
         assert_eq!(cap, MAX_VALUE_BYTES);
         budget.admit(&key, cap, None);
         retained += key.len() + cap;
@@ -71,13 +71,13 @@ fn the_aggregate_cap_truncates_then_omits() {
 
     let remaining = MAX_TOTAL_BYTES - retained;
     let cap = budget
-        .value_cap("new", None)
+        .format_room("new", None)
         .expect("a partial value must still fit");
     assert_eq!(cap, remaining - "new".len());
     budget.admit("new", cap, None);
 
     assert_eq!(
-        budget.value_cap("tail", None),
+        budget.format_room("tail", None),
         None,
         "an exhausted aggregate must omit the next field"
     );
@@ -87,12 +87,12 @@ fn the_aggregate_cap_truncates_then_omits() {
 #[test]
 fn replacing_a_value_frees_its_bytes() {
     let mut budget = CaptureBudget::new();
-    let cap = budget.value_cap("key", None).expect("value must fit");
+    let cap = budget.format_room("key", None).expect("value must fit");
     assert_eq!(cap, MAX_VALUE_BYTES);
     budget.admit("key", 1_000, None);
 
     let replacement_cap = budget
-        .value_cap("key", Some(1_000))
+        .format_room("key", Some(1_000))
         .expect("a replacement must fit");
     assert_eq!(replacement_cap, MAX_VALUE_BYTES);
     budget.admit("key", 10, Some(1_000));
@@ -109,7 +109,7 @@ fn the_budget_does_not_apply_the_reserved_name_rule() {
     let mut budget = CaptureBudget::new();
     for reserved in ["message", "name", "logger", "key_values"] {
         assert!(
-            budget.value_cap(reserved, None).is_some(),
+            budget.format_room(reserved, None).is_some(),
             "reserved-name rejection belongs to final logger admission, not capture"
         );
     }
@@ -118,7 +118,7 @@ fn the_budget_does_not_apply_the_reserved_name_rule() {
 #[test]
 fn a_capture_with_no_loss_reports_none() {
     let mut budget = CaptureBudget::new();
-    let cap = budget.value_cap("key", None).expect("value must fit");
+    let cap = budget.format_room("key", None).expect("value must fit");
     budget.admit("key", cap, None);
     assert!(!budget.loss().is_loss());
 }
@@ -173,4 +173,13 @@ fn an_over_long_key_is_omitted_by_admission() {
         budget.admit_replacement(&key, 1, None),
         ReplacementAdmission::Omitted
     );
+}
+
+#[test]
+fn format_room_exposes_short_rooms_below_the_marker_width() {
+    let mut budget = CaptureBudget::seeded(1, MAX_TOTAL_BYTES);
+    assert_eq!(budget.format_room("a", Some(1)), Some(1));
+    assert_eq!(budget.format_room("a", Some(0)), Some(0));
+    assert_eq!(budget.format_room("a", Some(2)), Some(2));
+    assert!(!budget.loss().is_loss());
 }

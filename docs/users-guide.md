@@ -2131,11 +2131,14 @@ _Table 2: Tracing field capture limits._
 
 Truncation keeps the retained prefix on a UTF-8 boundary and puts the `…`
 marker inside the limit, so a captured field never exceeds its documented size.
-The policy is truncate-then-omit, never reject: an oversized value is
-shortened, then the field is dropped once no bounded representation fits, and
-the event is still recorded. A message-less event builds its
-`tracing event (key=value, …)` fallback incrementally under the same message
-cap instead of duplicating its whole metadata payload.
+A complete value that fits the remaining room is retained even when that room
+is smaller than the marker; a field is omitted only when its value would need
+truncation and there is no room for the marker. Otherwise the policy is
+truncate-then-omit, never reject: an oversized value is shortened, then the
+field is dropped once no bounded representation fits, and the event is still
+recorded. A message-less event builds its `tracing event (key=value, …)`
+fallback incrementally under the same message cap instead of duplicating its
+whole metadata payload.
 
 When more than 16 spans are active, the layer keeps the spans closest to the
 root and drops the ones nearest the event, so `span.0` continues to name the
@@ -2146,10 +2149,13 @@ These limits bound capture, not final admission. A captured field whose name
 collides with a reserved record or metadata name, such as `logger` or `name`,
 is still rejected by the logger's structured-context validation and counted in
 `logger.get_context_dropped()`, as is Rust scoped context that exceeds its own
-limits. The tracing bridge reports its own truncation and omission through a
-rate-limited warning on standard error. Its count is tracing captures (event,
-span creation, span update or event merge) that truncated or omitted data, not
-whole records, so it is separate from `get_context_dropped()`.
+limits. Reserved names are always retained, even when the budget is exhausted,
+so capture cannot bypass that rejection. The tracing bridge reports its own
+truncation and omission through a rate-limited warning on standard error. Its
+count is tracing captures (event, span creation, span update or event merge)
+that truncated or omitted data, not whole records, so it is separate from
+`get_context_dropped()`; an event whose fields are truncated and whose span
+merge also loses data counts as two captures.
 
 ### Validate exception schema versions
 

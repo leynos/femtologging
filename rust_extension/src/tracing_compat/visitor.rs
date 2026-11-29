@@ -19,10 +19,13 @@ use tracing::Event;
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Record};
 
-use super::bounded_text::{BoundedText, format_debug, format_display, truncate_text};
+use super::bounded_text::{
+    BoundedText, TRUNCATION_MARKER, format_debug, format_display, truncate_text,
+};
 use super::capture_budget::{
     CaptureBudget, CaptureLoss, MAX_TRACING_MESSAGE_BYTES, ReplacementAdmission,
 };
+use crate::log_context::is_reserved_structured_key;
 
 /// Captured tracing values split into an event message and structured fields.
 #[derive(Debug, Default)]
@@ -110,16 +113,43 @@ impl FieldCaptureVisitor {
         self.key_values.insert(field.name().to_owned(), value);
     }
 
-    /// Admit a field, format its value with the available cap, and retain it.
+    /// Retain a reserved event field name even when the budget cannot fit it.
     ///
-    /// The cap is queried before `format` runs, so the formatter cannot allocate
-    /// more than the budget permits even for a hostile `Debug` implementation.
+    /// Final logger admission rejects any record whose structured map contains
+    /// a reserved name. If capture omitted such a field for budget reasons, that
+    /// rejection would silently disappear, so the key is retained with an empty
+    /// value and without budget admission; the whole record is dropped either
+    /// way. Span fields are exempt because merging prefixes their names, which
+    /// makes them ordinary keys.
+    fn retain_reserved_event_key(&mut self, field: &Field) -> bool {
+        if self.preserve_message_field || !is_reserved_structured_key(field.name()) {
+            return false;
+        }
+        self.key_values
+            .insert(field.name().to_owned(), String::new());
+        true
+    }
+
+    /// Admit a field, format its value with the available room, and retain it.
+    ///
+    /// The room is queried before `format` runs, so the formatter cannot
+    /// allocate more than the budget permits even for a hostile `Debug`
+    /// implementation. A complete value of zero, one or two bytes is retained
+    /// even when that room is below the truncation-marker width; only a value
+    /// that actually truncates without marker room is omitted.
     fn capture_field(&mut self, field: &Field, format: impl FnOnce(usize) -> BoundedText) {
+        if self.retain_reserved_event_key(field) {
+            return;
+        }
         let previous_len = self.key_values.get(field.name()).map(String::len);
-        let Some(cap) = self.budget.value_cap(field.name(), previous_len) else {
+        let Some(room) = self.budget.format_room(field.name(), previous_len) else {
             return;
         };
-        let text = format(cap);
+        let text = format(room);
+        if text.is_truncated() && room < TRUNCATION_MARKER.len() {
+            self.budget.record_omitted_field();
+            return;
+        }
         self.store_field(field, text);
     }
 
@@ -130,6 +160,9 @@ impl FieldCaptureVisitor {
     /// bytes is not refused merely because the remaining room cannot also hold
     /// the marker.
     fn capture_known_len(&mut self, field: &Field, value: String) {
+        if self.retain_reserved_event_key(field) {
+            return;
+        }
         let previous_len = self.key_values.get(field.name()).map(String::len);
         let retained = match self
             .budget
@@ -150,6 +183,9 @@ impl FieldCaptureVisitor {
 
     /// Admit a borrowed string field, retaining it in full when it fits.
     fn capture_str(&mut self, field: &Field, value: &str) {
+        if self.retain_reserved_event_key(field) {
+            return;
+        }
         let previous_len = self.key_values.get(field.name()).map(String::len);
         let retained = match self
             .budget

@@ -40,8 +40,16 @@ mod visitor;
 mod tests;
 
 #[cfg(test)]
+#[path = "capture_boundary_tests.rs"]
+mod capture_boundary_tests;
+
+#[cfg(test)]
 #[path = "capture_limits_tests.rs"]
 mod capture_limits_tests;
+
+#[cfg(test)]
+#[path = "field_count_tests.rs"]
+mod field_count_tests;
 
 #[cfg(test)]
 #[path = "span_limits_tests.rs"]
@@ -88,6 +96,18 @@ struct CapturedEvent {
     fields: visitor::CapturedFields,
     /// Transport marker observed before field capture.
     origin: RecordOrigin,
+}
+
+/// Losses from the two capture stages of one event.
+///
+/// Event field capture and active-span merging are separate captures in the
+/// diagnostic count unit, so they are returned separately and each can be
+/// reported once.
+struct EventCaptureLosses {
+    /// Event field capture, including fallback-message truncation.
+    fields: CaptureLoss,
+    /// Span metadata merged into the event.
+    spans: CaptureLoss,
 }
 
 /// A `tracing_subscriber::Layer` that forwards tracing events to femtologging.
@@ -175,29 +195,33 @@ impl FemtoTracingLayer {
     /// level, drops the event silently, matching the layer's enablement
     /// decision. `captured.origin` is the transport marker taken before field
     /// capture, so HTTP-worker diagnostics keep their provenance through the
-    /// queue. The returned loss also includes any capture performed before an
+    /// queue. The returned losses also include any capture performed before an
     /// early return, because bounding already happened on the caller's thread.
     fn dispatch_event<S>(
         py: Python<'_>,
         event: &Event<'_>,
         ctx: &Context<'_, S>,
         captured: CapturedEvent,
-    ) -> CaptureLoss
+    ) -> EventCaptureLosses
     where
         S: Subscriber + for<'span> LookupSpan<'span>,
     {
         let mut fields = captured.fields;
-        let mut loss = fields.loss;
+        let mut field_loss = fields.loss;
+        let no_span_loss = EventCaptureLosses {
+            fields: field_loss,
+            spans: CaptureLoss::default(),
+        };
 
         let Some((_, logger)) = Self::resolve_logger(py, event.metadata().target()) else {
-            return loss;
+            return no_span_loss;
         };
 
         let level = Self::map_level(*event.metadata().level());
         {
             let guarded = logger.borrow(py);
             if guarded.refuse_if_disabled() || !guarded.is_enabled_for(level) {
-                return loss;
+                return no_span_loss;
             }
         }
 
@@ -206,19 +230,21 @@ impl FemtoTracingLayer {
             None => {
                 let fallback = Self::fallback_message(&fields.key_values);
                 if fallback.is_truncated() {
-                    loss.record_truncated_value();
+                    field_loss.record_truncated_value();
                 }
                 fallback.into_string()
             }
         };
         let (metadata, span_loss) = Self::build_record_metadata(event, ctx, fields.key_values);
-        loss.merge(span_loss);
 
         let guarded = logger.borrow(py);
         let prebuilt = FemtoLogRecord::with_metadata(guarded.name(), level, &message, metadata)
             .with_origin(captured.origin);
         let _ = guarded.log_prebuilt(prebuilt);
-        loss
+        EventCaptureLosses {
+            fields: field_loss,
+            spans: span_loss,
+        }
     }
 
     /// Build a stable fallback message from captured fields when no message exists.
@@ -358,8 +384,11 @@ where
             fields: visitor::capture_event(event),
             origin,
         };
-        let loss = Python::attach(|py| Self::dispatch_event(py, event, &ctx, captured));
-        if loss.is_loss() {
+        let losses = Python::attach(|py| Self::dispatch_event(py, event, &ctx, captured));
+        if losses.fields.is_loss() {
+            diagnostics::record_capture_loss();
+        }
+        if losses.spans.is_loss() {
             diagnostics::record_capture_loss();
         }
     }

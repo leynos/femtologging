@@ -21,6 +21,9 @@
 use std::io::Write;
 use std::sync::LazyLock;
 
+#[cfg(test)]
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use crate::rate_limited_warner::{DEFAULT_WARN_INTERVAL, RateLimitedWarner};
 
 use super::capture_budget::{
@@ -31,6 +34,19 @@ use super::capture_budget::{
 /// Process-wide warner shared by every tracing capture site.
 static CAPTURE_LOSS_WARNER: LazyLock<RateLimitedWarner> =
     LazyLock::new(|| RateLimitedWarner::new(DEFAULT_WARN_INTERVAL));
+
+/// Number of capture-loss reports recorded in this process, for tests.
+#[cfg(test)]
+static CAPTURE_LOSS_CALLS: AtomicU64 = AtomicU64::new(0);
+
+/// Return how many capture-loss reports have been recorded in this process.
+///
+/// A test uses the delta around one bridged event to prove that event field
+/// capture and span merging are counted as separate captures.
+#[cfg(test)]
+pub(crate) fn capture_loss_calls_for_test() -> u64 {
+    CAPTURE_LOSS_CALLS.load(Ordering::Relaxed)
+}
 
 /// Describe the tracing capture policy and the losses it caused in one line.
 ///
@@ -54,6 +70,8 @@ pub(crate) fn capture_loss_message(count: u64) -> String {
 /// may be closed or full, and a logging path must not panic because it could
 /// not print its own diagnostic. A failed write is not retried.
 pub(crate) fn record_capture_loss() {
+    #[cfg(test)]
+    CAPTURE_LOSS_CALLS.fetch_add(1, Ordering::Relaxed);
     CAPTURE_LOSS_WARNER.record_drop();
     CAPTURE_LOSS_WARNER.warn_if_due(|count| {
         let message = capture_loss_message(count);

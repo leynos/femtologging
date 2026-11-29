@@ -151,6 +151,72 @@ fn an_explicit_root_event_ignores_the_entered_span() {
     );
 }
 
+#[rstest]
+#[serial]
+fn span_update_accumulation_stops_at_the_aggregate_payload() {
+    let logger_name = "tracing.limits.accumulate";
+    let value = "z".repeat(1_000);
+    let records = run_bridged_event_test(logger_name, || {
+        let span = tracing::info_span!(
+            target: "tracing.limits.accumulate",
+            "accumulated",
+            f00 = tracing::field::Empty,
+            f01 = tracing::field::Empty,
+            f02 = tracing::field::Empty,
+            f03 = tracing::field::Empty,
+            f04 = tracing::field::Empty,
+            f05 = tracing::field::Empty,
+            f06 = tracing::field::Empty,
+            f07 = tracing::field::Empty,
+            f08 = tracing::field::Empty,
+            f09 = tracing::field::Empty,
+            f10 = tracing::field::Empty,
+            f11 = tracing::field::Empty,
+            f12 = tracing::field::Empty,
+            f13 = tracing::field::Empty,
+            f14 = tracing::field::Empty,
+            f15 = tracing::field::Empty,
+            f16 = tracing::field::Empty
+        );
+        for name in [
+            "f00", "f01", "f02", "f03", "f04", "f05", "f06", "f07", "f08", "f09", "f10", "f11",
+            "f12", "f13", "f14", "f15", "f16",
+        ] {
+            span.record(name, value.as_str());
+        }
+        let _guard = span.enter();
+        tracing::info!(target: "tracing.limits.accumulate", "accumulated event");
+    })
+    .expect("accumulating span event should succeed");
+
+    let key_values = &only_record(&records).metadata().key_values;
+    for index in 0..16 {
+        assert_eq!(
+            key_values
+                .get(&format!("span.0.f{index:02}"))
+                .map(String::len),
+            Some(1_000),
+            "the first sixteen updates must be retained in full"
+        );
+    }
+    let last = key_values
+        .get("span.0.f16")
+        .expect("the boundary update should be retained in capped form");
+    assert!(
+        last.len() < 1_000 && last.ends_with(TRUNCATION_MARKER),
+        "the boundary update must be truncated, got {} bytes",
+        last.len()
+    );
+    let total: usize = key_values
+        .iter()
+        .map(|(key, value)| key.len() + value.len())
+        .sum();
+    assert!(
+        total <= MAX_TOTAL_BYTES,
+        "span accumulation and merging must stay within the aggregate, got {total} bytes"
+    );
+}
+
 #[test]
 fn the_documented_limits_stay_consistent() {
     // The bridge shares these numbers with structured context; pinning the

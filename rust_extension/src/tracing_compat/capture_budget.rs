@@ -128,35 +128,35 @@ impl CaptureBudget {
         self.loss
     }
 
-    /// Return the largest value that may be retained for `key`.
+    /// Return the raw room available for a value before its formatter runs.
     ///
     /// `previous_value_len` is `Some` when the key is already present, which
     /// frees its old value's bytes and does not consume another key slot.
-    /// `None` means the field must be omitted: the key is too long, the map is
-    /// at its key limit, or the remaining aggregate cannot hold even the
-    /// truncation marker. A refusal is tallied here, so the caller must not
-    /// record the omission a second time.
-    pub(crate) fn value_cap(
+    /// Unlike the known-candidate path, this does not require space for the
+    /// truncation marker: a formatter may produce a complete value of zero, one
+    /// or two bytes that fits. The caller formats under this cap and decides
+    /// whether a completed value is retained or a truncated value without
+    /// marker room is omitted. A refusal for key length, key count or key cost
+    /// is tallied here, so the caller must not record it again.
+    pub(crate) fn format_room(
         &mut self,
         key: &str,
         previous_value_len: Option<usize>,
     ) -> Option<usize> {
-        let cap = self.available_value_cap(key, previous_value_len);
-        if cap.is_none() {
+        let room = self.replacement_room(key, previous_value_len);
+        if room.is_none() {
             self.loss.omitted_fields += 1;
         }
-        cap
+        room
     }
 
     /// Decide how a known candidate value may be retained for `key`.
     ///
-    /// [`Self::value_cap`] insists on room for the truncation marker, which
-    /// refuses a small replacement once the aggregate is full: replacing a
-    /// 1,024-byte value with a 1-byte one frees 1,023 bytes, but the remaining
-    /// room after the key cost may be below the marker width even though the
-    /// replacement itself fits. When the candidate is already in hand, this
-    /// method admits it if it fits the remaining room in full. A candidate that
-    /// does not fit is capped for truncation or omitted, and a refusal is
+    /// When the candidate is already in hand, it is admitted in full if it
+    /// fits the remaining room, even when that room is below the truncation
+    /// marker width: replacing a 1,024-byte value with a one-byte one frees
+    /// enough room without needing a marker. A candidate that does not fit is
+    /// capped for truncation when marker room remains, or omitted. A refusal is
     /// tallied here so callers do not double count.
     pub(crate) fn admit_replacement(
         &mut self,
@@ -203,16 +203,11 @@ impl CaptureBudget {
         Some(MAX_VALUE_BYTES.min(remaining))
     }
 
-    /// Compute the value cap without recording a refusal.
-    fn available_value_cap(&self, key: &str, previous_value_len: Option<usize>) -> Option<usize> {
-        let room = self.replacement_room(key, previous_value_len)?;
-        (room >= TRUNCATION_MARKER.len()).then_some(room)
-    }
-
     /// Record that `value_len` bytes were retained for `key`.
     ///
-    /// Call this only after [`Self::value_cap`] admitted the field and the
-    /// retained value was bounded to that cap.
+    /// Call this only after [`Self::format_room`] or
+    /// [`Self::admit_replacement`] admitted the field and the retained value
+    /// was bounded to that room.
     pub(crate) fn admit(&mut self, key: &str, value_len: usize, previous_value_len: Option<usize>) {
         let is_new_key = previous_value_len.is_none();
         let freed = previous_value_len.unwrap_or(0);

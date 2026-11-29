@@ -1934,15 +1934,18 @@ Implement `log::Log` first for immediate ecosystem compatibility; a
   total) and adds a 16-span depth limit and a 16 KiB cap for an event message
   or its fallback rendering. Values are formatted through a byte-capped
   `fmt::Write` sink that stops a `Debug` implementation at the cap, preserves
-  UTF-8 boundaries and places the `…` marker inside the limit; a field that
-  cannot fit is omitted. Neither outcome rejects the record: final context
-  admission still decides that, and a reserved key or oversized Rust scoped
-  context can still reject a whole record and increment
-  `get_context_dropped()`. Capture losses are reported separately through a
-  rate-limited stderr warning whose count unit is a tracing capture (event,
-  span creation, span update or event merge), not a record. If an application
-  nests spans deeper than the depth limit, merging keeps the root-most spans so
-  `span.0` remains the real root.
+  UTF-8 boundaries and places the `…` marker inside the limit; a complete short
+  value that fits is retained even when the remaining room is smaller than the
+  marker, and a field that cannot fit is omitted. Neither outcome rejects the
+  record: final context admission still decides that, and a reserved key or
+  oversized Rust scoped context can still reject a whole record and increment
+  `get_context_dropped()`. Reserved event names are always retained, even when
+  the budget is exhausted, so capture cannot bypass that rejection. Capture
+  losses are reported separately through a rate-limited stderr warning whose
+  count unit is a tracing capture (event, span creation, span update or event
+  merge), not a record; event field capture and span merging are counted
+  separately. If an application nests spans deeper than the depth limit,
+  merging keeps the root-most spans so `span.0` remains the real root.
 
   The bridge also applies an explicit loop-prevention rule: targets that
   normalize to `femtologging` or start with `femtologging.` are ignored so
