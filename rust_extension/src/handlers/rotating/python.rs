@@ -202,7 +202,7 @@ impl PyRotatingFileHandler {
     /// # Examples
     ///
     /// ```ignore
-    /// let handler = PyRotatingFileHandler::py_new("service.log".to_owned(), None)?;
+    /// let handler = PyRotatingFileHandler::py_new("service.log", None)?;
     /// ```
     #[new]
     #[pyo3(text_signature = "(path, options=None)")]

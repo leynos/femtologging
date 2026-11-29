@@ -443,19 +443,18 @@ baseline: `unwrap_used`, `expect_used`, `indexing_slicing`, `string_slice`,
 `str_to_string`, the endian-byte lints, and `unsafe_code = "forbid"`.
 `missing_const_for_fn` is deliberately not enabled; ADR-0011 records why the
 builder macro cannot satisfy it. `clippy.toml` sets
-`allow-expect-in-tests = true`, whose documented scope is `#[test]` functions
-and `#[cfg(test)]` modules. Integration-test crates are separate compilation
-units without `cfg(test)` context, so it does not extend to them, not even to
-their `#[test]` bodies. Those crates therefore carry an `#[expect]` with a
-reason on the helper that needs it. A helper shared by several integration
-crates carries the expectation once in its own module. The library's unit-test
-helpers are covered by one `cfg_attr(test, ...)` in `src/lib.rs`, because
-almost all of its test code is helper functions and test-only modules. An
-`#[rstest]` or `#[fixture]` function cannot carry an attribute through the
-macro, so such helpers avoid `expect` and indexing rather than suppressing
-them. A new suppression must name the lint and a reason. The shared baseline's
-`allow_attributes` rule is not adopted; prefer `#[expect]` because it reports
-itself once the finding is fixed.
+`allow-expect-in-tests = true`, which covers `#[test]` function bodies and
+`#[cfg(test)]` modules. It does not cover helper functions, `#[fixture]`s, or
+code expanded by a test macro such as `#[rstest]`; those sites carry an
+`#[expect]` with a reason on the helper that needs it, and a helper shared by
+several integration crates carries the expectation once in its own module. The
+library's unit-test helpers are covered by one `cfg_attr(test, ...)` in
+`src/lib.rs`, because almost all of its test code is helper functions and
+test-only modules. An `#[rstest]` or `#[fixture]` function cannot carry an
+attribute through the macro, so such helpers avoid `expect` and indexing rather
+than suppressing them. A new suppression must name the lint and a reason. The
+shared baseline's `allow_attributes` rule is not adopted; prefer `#[expect]`
+because it reports itself once the finding is fixed.
 
 When updating either dependency, change the pin in the source manifest,
 regenerate `uv.lock` as described in

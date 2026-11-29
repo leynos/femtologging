@@ -117,10 +117,10 @@ warn-level lint into a build failure exactly as a denial would. Recording it as
 Test code is covered by two `cfg_attr` expectations on the library crate root
 (`all(test, not(loom))` and `all(test, loom)`) because almost all of its unit
 test code is helper functions and test-only modules. `clippy.toml` sets
-`allow-expect-in-tests = true`, whose documented scope is `#[test]` functions
-and `#[cfg(test)]` modules; integration-test crates are separate compilation
-units without `cfg(test)` context, so it does not extend to them, not even to
-their `#[test]` bodies. Those crates carry an item-scoped expectation on the
-helper that needs it, or a module-scoped expectation in a helper module shared
-by several crates. An `#[rstest]` or `#[fixture]` function cannot carry an
-attribute through the macro, so such helpers avoid `expect` and indexing.
+`allow-expect-in-tests = true`, which covers `#[test]` function bodies and
+`#[cfg(test)]` modules. It does not cover helper functions, `#[fixture]`s, or
+code expanded by a test macro such as `#[rstest]`, so those sites carry an
+item-scoped expectation, or a module-scoped one in a helper module shared by
+several integration crates. An `#[rstest]` or `#[fixture]` function cannot
+carry an attribute through the macro, so such helpers avoid `expect` and
+indexing.
