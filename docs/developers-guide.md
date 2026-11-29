@@ -1507,9 +1507,16 @@ Each capture concern has its own module and its own tests:
   sequence through `MemberScan`.
 - `notes.rs` scans `__notes__` through `NoteScan`, which holds the budget and
   marker for the scan.
-- `values/container.rs` renders built-in containers, and
-  `values/container/body.rs` accumulates the body and reclaims entries when the
-  truncation marker must fit.
+- `values/container.rs` renders built-in containers, classifying them through
+  `ContainerKind` and assembling each entry with `render_piece`. Its child
+  `values/container/body.rs` holds the `ContainerFrame` (bounded delimiters and
+  remaining body space) and `ContainerBody` (the accumulated text, entry
+  boundaries and marker reclamation).
+
+Only an exact `ValueError` naming the shallow stack, carrying no traceback, is
+treated as "no Python frame". An audit hook that raises the same message has
+crossed Python frames and carries a traceback, so it is reported as a lost
+frame instead of an empty stack; `frames/caller.rs` owns that check.
 
 CodeScene scores these files individually, so a change to one module should
 leave its whole-file health at 10.00.

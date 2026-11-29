@@ -275,8 +275,8 @@ raise BrokenGroup('broken', [ValueError('first')])
         assert_eq!(payload.exceptions[0].message, "first");
         let marker = marker(&payload);
         assert_eq!(
-            marker.exceptions_omitted, 1,
-            "the unmeasured tail proves at least one member is missing"
+            marker.exceptions_omitted, 0,
+            "a failed scan proves a loss without counting an unseen member"
         );
         assert!(marker.exceptions_omitted_is_lower_bound);
         assert_eq!(marker.failed_elements, 1);
@@ -310,7 +310,7 @@ raise Unreadable('g', [ValueError('child')])
         assert!(payload.exceptions.is_empty());
         let marker = marker(&payload);
         assert_eq!(marker.failed_elements, 1);
-        assert_eq!(marker.exceptions_omitted, 1);
+        assert_eq!(marker.exceptions_omitted, 0);
         assert!(marker.exceptions_omitted_is_lower_bound);
         assert!(
             marker.members_truncated,

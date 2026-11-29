@@ -208,6 +208,13 @@ ExecPlan files are excluded from every size count.
   reported `clipped: false` even when a nested key or value was cut, so the cut
   never reached the aggregate accounting. `render_piece` now combines both
   flags, with a container test.
+- [x] (2026-11-29) The approval follow-up's four items are addressed: a failed
+  group scan keeps its measured count and reports the loss through the
+  lower-bound flag and failure marker (D19), the plan's superseded seam
+  invariant is marked as such, the Python flag documentation names iteration
+  and iterator-creation failures, the developer guide names `ContainerFrame`
+  and the shallow-stack origin rule, and the users guide states the
+  positive-count requirement for the structural group marker.
 - [ ] `EP-M10` final gate re-run on the review-fix head, PR merge.
 - [ ] Post-merge: verify `Coverage (main)` publishes and uploads the report.
   Blocked on the `codescene` environment: its run on the base commit produced
@@ -505,8 +512,8 @@ fix.
   code sets is still set, on the same node, with the same count.
 - `INV-descendant`: only the root carries `args_repr`, `notes` and
   `budget_exhausted`; descendants keep message, frames, links and children.
-- `INV-seam`: the release-verification test sets `PATH` only for its own
-  `run_bash` call and forwards the absolute `sys.executable`.
+- `INV-seam` (superseded): main's #706 owns the release-verification
+  interpreter rewrite; this branch no longer changes that test.
 
 ### Axioms (trusted, not verified here)
 
@@ -752,3 +759,11 @@ plus duplication in five other test modules
   compile-time harness. A clean local rerun was started but exceeded the
   30-minute background limit under the shared compile pool; the hosted lane is
   the deciding evidence. Date/Author: 2026-11-29, agent.
+- D19. Keep `exceptions_omitted` a measured count when a scan fails. Two review
+  rounds gave opposite guidance — one asked for a positive placeholder so the
+  text tail appears, the next called that an invented count. The marker
+  contract is that counts are measured and flags qualify them: the failure is
+  reported through `failed_elements` and `members_truncated`,
+  `exceptions_omitted_is_lower_bound` says any count is a minimum, and the
+  truncation summary reports the loss even when the structural tail is absent.
+  Date/Author: 2026-11-29, agent.

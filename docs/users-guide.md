@@ -360,7 +360,9 @@ _Table 1: Default exception and stack capture limits._
   omissions use the same qualifier whenever the count is marked as a lower
   bound — a member iterable whose tail could not be measured, or a child
   collection that could not be read — and the marker then reads
-  `... and at least 2 more exceptions ...`. Output is otherwise unchanged.
+  `... and at least 2 more exceptions ...`. The structural marker is emitted
+  only for a positive count; a failed scan that proves no concrete omission is
+  reported by the truncation summary instead. Output is otherwise unchanged.
 - The logger's level is checked before anything is captured, and level and
   name filters at the front of the logger's filter list can also reject a
   record first. Once those accept it, capture runs before every other filter,

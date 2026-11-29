@@ -115,9 +115,10 @@ class PayloadTruncation(typ.TypedDict, total=False):
         Number of exception-group members proven dropped.
     exceptions_omitted_is_lower_bound : bool, optional
         Whether ``exceptions_omitted`` is a lower bound. Set when a generic
-        member iterable proves an unmeasured tail, or when the ``exceptions``
-        attribute cannot be read or returns ``None``; a generic iterable that
-        ends before the width ceiling is not a lower bound.
+        member iterable proves or fails with an unmeasured tail, when its
+        iterator cannot be created, or when the ``exceptions`` attribute cannot
+        be read or returns ``None``. A generic iterable that ends normally
+        before the width ceiling is not a lower bound.
     members_truncated : bool, optional
         Whether any exception-group member was shortened or dropped.
     failed_elements : int, optional

@@ -70,7 +70,7 @@ raise Unreadable('g', [ValueError('child')])
 
         assert!(payload.exceptions.is_empty());
         let marker = marker(&payload);
-        assert_eq!(marker.exceptions_omitted, 1);
+        assert_eq!(marker.exceptions_omitted, 0);
         assert_eq!(marker.failed_elements, 1);
         assert!(
             marker.exceptions_omitted_is_lower_bound,
@@ -80,11 +80,11 @@ raise Unreadable('g', [ValueError('child')])
 }
 
 #[rstest]
-fn a_failed_scan_after_the_width_limit_reports_an_omitted_member() {
+fn a_failed_scan_after_the_width_limit_keeps_the_count_measured() {
     Python::attach(|py| {
         // Two members are retained and the generator then raises while an
-        // unmeasured tail may remain. The text formatter only prints the group
-        // tail for a positive count, so the failure must contribute one.
+        // unmeasured tail may remain. The failure and the lower-bound flag
+        // report the loss; no unseen member is added to the count.
         let limits = CaptureLimits {
             max_group_width: 2,
             ..CaptureLimits::default()
@@ -108,7 +108,7 @@ raise BrokenGroup('broken', [ValueError('child')])
 
         assert_eq!(payload.exceptions.len(), 2);
         let marker = marker(&payload);
-        assert_eq!(marker.exceptions_omitted, 1);
+        assert_eq!(marker.exceptions_omitted, 0);
         assert!(marker.exceptions_omitted_is_lower_bound);
         assert!(marker.members_truncated);
     });
