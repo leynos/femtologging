@@ -25,6 +25,27 @@ from femtologging import get_logger, reset_manager
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+# Test-only hooks are absent from the typed stub because they exist only in
+# builds compiled with `test-util`; resolve them the way the flush tests do.
+arm_fork_guard_for_test = typ.cast(
+    "cabc.Callable[[], None]", getattr(rust, "arm_fork_guard_for_test", None)
+)
+disarm_fork_guard_for_test = typ.cast(
+    "cabc.Callable[[], None]", getattr(rust, "disarm_fork_guard_for_test", None)
+)
+fork_guard_entered_for_test = typ.cast(
+    "cabc.Callable[[], bool]", getattr(rust, "fork_guard_entered_for_test", None)
+)
+release_fork_guard_for_test = typ.cast(
+    "cabc.Callable[[], None]", getattr(rust, "release_fork_guard_for_test", None)
+)
+GUARD_HOOKS_AVAILABLE = (
+    callable(arm_fork_guard_for_test)
+    and callable(disarm_fork_guard_for_test)
+    and callable(fork_guard_entered_for_test)
+    and callable(release_fork_guard_for_test)
+)
+
 
 class _PipeHandler:
     """Write handled messages to the pipe shared with the parent."""
@@ -267,7 +288,7 @@ def test_a_child_progresses_while_the_parent_is_dispatching() -> None:
 def _wait_until_guard_entered() -> None:
     """Wait for a dispatch thread to park inside the shard load."""
     deadline = time.monotonic() + 5
-    while not rust.fork_guard_entered_for_test():
+    while not fork_guard_entered_for_test():
         assert time.monotonic() < deadline, (
             "a dispatch thread must park inside the shard load"
         )
@@ -277,7 +298,7 @@ def _wait_until_guard_entered() -> None:
 def _run_guard_child(logger: _Loggable, write_fd: int) -> None:
     """Disarm the inherited hook and prove a child lookup progresses."""
     signal.alarm(10)
-    rust.disarm_fork_guard_for_test()
+    disarm_fork_guard_for_test()
     logger.info("child after guard")
     child_logger = get_logger("fork.guard.child")
     child_logger.add_handler(_PipeHandler(write_fd))
@@ -295,11 +316,13 @@ def test_a_child_progresses_while_a_parent_holds_a_shard_guard() -> None:
     can fork. The child disarms the hook and must rebind, deliver a record and
     flush; a child blocked by inherited publication state fails its alarm.
     """
+    if not GUARD_HOOKS_AVAILABLE:
+        pytest.skip("the shard-guard hook requires the test-util feature")
     logger = get_logger("fork.guard")
     logger.add_handler(_DiscardHandler())
     logger.info("warm")
     assert logger.flush_handlers(), "the warm-up flush must succeed"
-    rust.arm_fork_guard_for_test()
+    arm_fork_guard_for_test()
     holder = threading.Thread(target=lambda: logger.info("hold the guard"), daemon=True)
     holder.start()
     _wait_until_guard_entered()
@@ -317,7 +340,7 @@ def test_a_child_progresses_while_a_parent_holds_a_shard_guard() -> None:
             "the child must progress while the parent holds a shard guard"
         )
     finally:
-        rust.release_fork_guard_for_test()
+        release_fork_guard_for_test()
         holder.join(timeout=5)
         os.close(write_fd)
         delivered = _read_until_writers_close(read_fd)
