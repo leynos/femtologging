@@ -248,3 +248,7 @@ impl Default for RateLimitedWarner {
 #[cfg(test)]
 #[path = "rate_limited_warner_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "rate_limited_warner_concurrency_tests.rs"]
+mod concurrency_tests;
