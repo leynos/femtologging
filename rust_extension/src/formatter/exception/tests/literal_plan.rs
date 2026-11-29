@@ -108,3 +108,39 @@ fn multiple_frames_render_each_exact_underline() {
 
     assert_exception_layout(&payload, expected);
 }
+
+#[test]
+fn the_documented_group_fixture_passes_through_two_group_levels() {
+    let mut inner = ExceptionPayload::new("E", "a\r\nb\rc\r");
+    inner.notes = vec!["one\n\ntwo\n".to_owned(), "end\r".to_owned()];
+    let mut group = ExceptionPayload::new("G", "inner\r");
+    group.notes = vec!["n\n\nz\n".to_owned()];
+    group.exceptions = vec![inner, ExceptionPayload::new("E", "")];
+    let mut outer = ExceptionPayload::new("Outer", "outer");
+    outer.exceptions = vec![group];
+
+    let expected = concat!(
+        "Traceback (most recent call last):\n",
+        "Outer: outer\n",
+        "  |\n",
+        "  +---- [1]   |     Traceback (most recent call last):\n",
+        "  |     G: inner\n",
+        "  |       n\n",
+        "  |     \n",
+        "  |     z\n",
+        "  |     \n",
+        "  |       |\n",
+        "  |       +---- [1]   |     Traceback (most recent call last):\n",
+        "  |       |     E: a\n",
+        "  |       |     b\rc\n",
+        "  |       |       one\n",
+        "  |       |     \n",
+        "  |       |     two\n",
+        "  |       |     \n",
+        "  |       |       end\n",
+        "  |       +---- [2]   |     Traceback (most recent call last):\n",
+        "  |       |     E: \n",
+    );
+
+    assert_exception_layout(&outer, expected);
+}

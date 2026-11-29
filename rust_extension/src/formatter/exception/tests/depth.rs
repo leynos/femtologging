@@ -23,6 +23,16 @@ enum ChainKind {
     Context,
 }
 
+impl ChainKind {
+    /// Return the separator that follows a retained link of this kind.
+    fn separator(self) -> &'static str {
+        match self {
+            Self::Cause => "The above exception was the direct cause of the following exception:",
+            Self::Context => "During handling of the above exception, another exception occurred:",
+        }
+    }
+}
+
 /// Build a chain with `edges` links of `kind` and uniquely named nodes.
 fn chain(edges: usize, kind: ChainKind) -> ExceptionPayload {
     let mut current = ExceptionPayload::new("Level0", "leaf");
@@ -80,6 +90,18 @@ fn assert_all_names_present(output: &str, expectation: &NameExpectation<'_>) {
     );
 }
 
+/// Assert that `names` appear in the given order.
+fn assert_retained_order(output: &str, names: &[&str], description: &str) {
+    let mut last = 0;
+    for name in names {
+        let Some(position) = output.find(name) else {
+            panic!("{description}: missing {name}");
+        };
+        assert!(position >= last, "{description}: {name} is out of order");
+        last = position;
+    }
+}
+
 #[rstest]
 #[case(ChainKind::Cause, 2, "cause at the limit")]
 #[case(ChainKind::Cause, 3, "cause below the limit")]
@@ -123,12 +145,15 @@ fn chain_beyond_the_limit_replaces_the_whole_excess_subtree(
     let marker = output
         .find(DEPTH_TRUNCATED_MARKER)
         .expect("the nesting marker should be present");
+    let separator = output
+        .find(kind.separator())
+        .expect("the chain separator should be present");
     let retained = output
         .find("Level2: group 2")
         .expect("the last permitted node should be present");
     assert!(
-        marker < retained,
-        "{description}: the marker stands where the excess link belonged, before the retained body: {output}"
+        marker < separator && separator < retained,
+        "{description}: the marker, separator and retained body must be ordered: {output}"
     );
 }
 
@@ -172,6 +197,28 @@ fn nested_groups_beyond_the_limit_mark_each_excess_member() {
     assert!(!output.contains("Level0: leaf"));
     assert!(!output.contains("Sibling1: sibling 1"));
     assert_eq!(output.matches(DEPTH_TRUNCATED_MARKER).count(), 2);
+    assert_retained_order(
+        &output,
+        &[
+            "Level3: group 3",
+            "Sibling3: sibling 3",
+            "Level2: group 2",
+            "Sibling2: sibling 2",
+            "Level1: group 1",
+        ],
+        "nested groups beyond the limit",
+    );
+
+    let first_marker = "+---- [1]   |     ... exception nesting truncated ...";
+    let second_marker = "+---- [2]   |     ... exception nesting truncated ...";
+    assert_eq!(output.matches(first_marker).count(), 1);
+    assert_eq!(output.matches(second_marker).count(), 1);
+    let first = output.find(first_marker).expect("first over-depth slot");
+    let second = output.find(second_marker).expect("second over-depth slot");
+    assert!(
+        first < second,
+        "the numbered member slots must stay in order: {output}"
+    );
 }
 
 #[test]
