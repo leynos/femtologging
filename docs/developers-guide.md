@@ -1714,6 +1714,35 @@ for the Loom all-targets lane the effective lib-test feature set is
 `python,log-compat,test-util`. A gate that reasons from the command line's
 feature names alone will miss code that unification compiles.
 
+### Manual dispatch and the trust model
+
+`heavy-tests` also accepts a manual dispatch with an optional `ref` input. The
+input names a branch, tag or commit SHA; the job checks that ref out and runs
+its Makefile commands, extension build, tests and Loom models. This is
+privileged code execution by design: the selected tree supplies
+`rust-toolchain.toml`, the manifests, the Makefile and every script the job
+runs, so a dispatch can differ from the default branch. Only users with
+workflow-dispatch rights can start the run, and they must pass only trusted
+refs. A manual dispatch never triggers `notify-failure`; only a scheduled
+failure opens or comments on the tracking issue, so use a dispatch to verify a
+suspected fix without touching that issue.
+
+The job token is limited to `contents: read`, checkout does not persist
+credentials in the Git configuration, and the cache uses runner-provided
+credentials. Actions can still read `github.token` at that scope, but no step
+can write to the repository. `notify-failure` declares its own `actions: read`
+and `issues: write` block and needs neither checkout nor persisted credentials.
+
+Every `uses:` reference in `heavy-tests.yml` is a full commit SHA followed by a
+version or revision comment, and Dependabot keeps those pins current. `run:`
+scripts receive values only through quoted environment variables, never through
+direct `${{ ... }}` interpolation, because GitHub expands expressions before
+the shell parses the script. Contributors who edit the workflow should run:
+
+```shell
+actionlint .github/workflows/heavy-tests.yml
+```
+
 ### Loom models
 
 Eleven Loom models in `rust_extension/tests/heavy/` check the handler and

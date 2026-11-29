@@ -6,12 +6,13 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Branch, tag, or SHA to test'
+        description: 'Branch, tag, or SHA to test. Runs the selected code; use trusted refs only'
         required: false
         default: ''
 
 # The heavy job only checks the repository out, so it runs with a read-only
-# token. `notify-failure` declares its own wider block.
+# token. Checkout does not persist credentials, and actions can still read
+# `github.token` at this scope. `notify-failure` declares its own wider block.
 permissions:
   contents: read
 
@@ -27,27 +28,28 @@ jobs:
       UV_CONFIG_FILE: ${{ github.workspace }}/.github/uv-test-util.toml
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ref != '' && github.event.inputs.ref || github.ref }}
+          persist-credentials: false
       - name: Set up Python 3.12
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '3.12'
       - name: Install Rust toolchain
         # setup-rust installs the toolchain rust-toolchain.toml pins and the
         # mold linker the build standard selects. `rustflags: ''` exports no
         # RUSTFLAGS: the Loom steps below assign their own, with the linker flag.
-        uses: leynos/shared-actions/.github/actions/setup-rust@ff1dd759dfffc0db3459e30e833f52437ee62b57
+        uses: leynos/shared-actions/.github/actions/setup-rust@ff1dd759dfffc0db3459e30e833f52437ee62b57 # shared-actions revision ff1dd759
         with:
           install-mold: 'true'
           rustflags: ''
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.3.2
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e  # v10.3.2
       - name: Install makeutil
         id: makeutil
         # A digest-verified prebuilt release rather than a from-source build.
-        uses: leynos/shared-actions/.github/actions/install-makeutil@8e6a325765ba382691d1b1c65fcccf1fc1d1b00c
+        uses: leynos/shared-actions/.github/actions/install-makeutil@8e6a325765ba382691d1b1c65fcccf1fc1d1b00c # shared-actions revision 8e6a3257
 
       - name: Verify makeutil
         # Prove the installed binary runs, matches the release the action
@@ -82,7 +84,7 @@ jobs:
         id: toolchain
         run: echo "version=$(rustc --version | tr ' ' '-')" >> "$GITHUB_OUTPUT"
       - name: Cache the Loom build
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: target/loom
           key: loom-${{ runner.os }}-${{ steps.toolchain.outputs.version }}-${{ hashFiles('rust_extension/Cargo.lock') }}-no-default-features-cfg-loom-release
