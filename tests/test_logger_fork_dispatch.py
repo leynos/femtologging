@@ -159,6 +159,7 @@ def test_a_child_progresses_while_the_parent_is_dispatching() -> None:
     stop = threading.Event()
 
     def log_until_stopped() -> None:
+        """Keep the parent's dispatch path active until the test finishes."""
         while not stop.is_set():
             logger.info("active")
             logger.flush_handlers()
@@ -179,7 +180,7 @@ def test_a_child_progresses_while_the_parent_is_dispatching() -> None:
                         logger.info(f"child {attempt}")
                         flushed = logger.flush_handlers()
                         os._exit(0 if flushed else 1)
-                    except BaseException:  # noqa: BLE001 - the child must exit, not unwind
+                    except BaseException:  # ruff: ignore[blind-except] - the child must exit, not unwind
                         os._exit(1)
                 _, status = os.waitpid(child_pid, 0)
                 exit_code = os.waitstatus_to_exitcode(status)
