@@ -353,7 +353,10 @@ _Table 1: Default exception and stack capture limits._
   does not name, such as a kept frame's filename, can still be shortened.
 - Text output shows omitted frames as `... 2 earlier frames omitted ...`. When
   capture stopped before the end of a chain, the count is a minimum and the
-  line reads `... at least 2 frames omitted ...`. Output is otherwise unchanged.
+  line reads `... at least 2 frames omitted ...`. Note omissions are always a
+  minimum for the same reason: the scan cannot classify every entry it did not
+  reach, so the summary reads `at least 3 notes omitted`. Output is otherwise
+  unchanged.
 - The logger's level is checked before anything is captured, and level and
   name filters at the front of the logger's filter list can also reject a
   record first. Once those accept it, capture runs before every other filter,

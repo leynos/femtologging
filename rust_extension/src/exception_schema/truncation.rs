@@ -69,7 +69,12 @@ pub struct PayloadTruncation {
     /// One or more retained argument representations were shortened.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub args_truncated: bool,
-    /// Number of notes dropped because the count ceiling was hit.
+    /// Number of notes proven dropped by the count or byte ceiling.
+    ///
+    /// The count is a lower bound. The scan classifies at most
+    /// `max_notes + 1` entries, so an entry it never reached is not evidence
+    /// that it was a note; consumers should render the count as "at least"
+    /// rather than as an exact total.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub notes_omitted: u32,
     /// One or more retained notes were shortened.

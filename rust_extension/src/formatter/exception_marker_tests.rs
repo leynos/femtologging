@@ -246,7 +246,7 @@ fn summary_reports_every_omission_without_a_structural_marker() {
 
     let expected = concat!(
         "... exception payload truncated (message truncated; 2 arguments omitted; ",
-        "argument representations truncated; 3 notes omitted; notes truncated; ",
+        "argument representations truncated; at least 3 notes omitted; notes truncated; ",
         "4 elements omitted after conversion failures; exception group members truncated; ",
         "capture budget exhausted) ...\n"
     );

@@ -224,7 +224,9 @@ def _format_exception_summary(truncation: cabc.Mapping[str, object]) -> str | No
     _append_flag_detail(
         details, truncation, "args_truncated", "argument representations truncated"
     )
-    _append_count_detail(details, truncation, "notes_omitted", "{} notes omitted")
+    _append_count_detail(
+        details, truncation, "notes_omitted", "at least {} notes omitted"
+    )
     _append_flag_detail(details, truncation, "notes_truncated", "notes truncated")
     _append_count_detail(
         details,

@@ -74,7 +74,7 @@ pub(super) fn format_exception_summary(truncation: Option<&PayloadTruncation>) -
     if marker.args_truncated {
         details.push("argument representations truncated".to_owned());
     }
-    push_count(&mut details, marker.notes_omitted, "notes omitted");
+    push_lower_bound_count(&mut details, marker.notes_omitted, "notes omitted");
     if marker.notes_truncated {
         details.push("notes truncated".to_owned());
     }
@@ -103,5 +103,16 @@ pub(super) fn format_exception_summary(truncation: Option<&PayloadTruncation>) -
 fn push_count(details: &mut Vec<String>, count: u32, label: &str) {
     if count > 0 {
         details.push(format!("{count} {label}"));
+    }
+}
+
+/// Push "at least N <label>" for a count that is a confirmed minimum.
+///
+/// A note scan stops at its work ceiling before it has classified every entry,
+/// so its count proves a loss without measuring it. Rendering the minimum as an
+/// exact total would understate what a reader is missing.
+fn push_lower_bound_count(details: &mut Vec<String>, count: u32, label: &str) {
+    if count > 0 {
+        details.push(format!("at least {count} {label}"));
     }
 }

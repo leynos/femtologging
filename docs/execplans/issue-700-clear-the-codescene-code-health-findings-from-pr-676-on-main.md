@@ -85,7 +85,7 @@ ExecPlan files are excluded from every size count.
 ## Risks
 
 - Risk: CodeScene scores are computed from whole-file statistics (mean
-  cyclomatic complexity, mean argument count), so a localised refactor may
+  cyclomatic complexity, mean argument count), so a localized refactor may
   leave a file below 9.00. Severity: medium. Likelihood: medium. Mitigation:
   iterate against `cs check` and `cs delta origin/main` until both are clean.
 - Risk: the refactor silently changes payload contents or markers.
@@ -125,10 +125,22 @@ ExecPlan files are excluded from every size count.
 - [x] (2026-11-29) `EP-M8` refactor `retain_notes` with a stateful `NoteScan`.
 - [x] (2026-11-29) `EP-M9` argument and duplication advisories; committed as
   `db829dfb`.
-- [x] (2026-11-29) Focused validation: the Python-gated lib suite passes
-  (1289 passed, 0 failed, 6 ignored) and `cs delta origin/main` reports every
-  affected file improved to 10.00 with no new issue.
-- [ ] `EP-M10` full gates, execplan closure and PR.
+- [x] (2026-11-29) Focused validation: the Python-gated lib suite passes and
+  `cs delta origin/main` reports every affected file improved to 10.00 with no
+  new issue.
+- [x] (2026-11-29) Hosted CodeScene confirms the result: the check reports
+  "Quality Gate Passed", six gates passed and fourteen files improved to 10.00
+  (walker.rs 8.37 → 10.00, frames.rs 8.82 → 10.00).
+- [x] (2026-11-29) CodeRabbit review round one found three pre-existing edge
+  cases; all three are fixed with regression tests (`9d6efdfa`).
+- [x] (2026-11-29) The Python lint pipeline caught the new test module at 484
+  lines; the sdist tests moved to `tests/test_release_sdist_verification.py`
+  (`87e9242b`). `make lint-python` now passes.
+- [x] (2026-11-29) CodeRabbit review round two found that `notes_omitted` was
+  documented and rendered as an exact count while the scan can only prove a
+  minimum. The schema doc, both formatters, the users guide and the marker test
+  now use the frames-style lower-bound contract.
+- [ ] `EP-M10` full gates, execplan closure and PR readiness.
 - [ ] Post-merge: verify `Coverage (main)` publishes and uploads the report.
 
 ## Surprises & discoveries
@@ -162,6 +174,26 @@ ExecPlan files are excluded from every size count.
   Evidence: a zero-byte output file with exit status 0, while the human delta
   printed 31 "Fixed issue" entries and no "New issue" entry. Impact: an empty
   JSON file means clean, and the human output is the evidence to quote.
+- Observation: the hosted workflows run `make lint`, whose Python tier
+  enforces Pylint's 400-line module ceiling. The shim took
+  `tests/test_release_verification_behaviour.py` to 484 lines, so the sdist
+  tests moved to their own module. Evidence: Pylint C0302 in
+  `/tmp/issue700/lint-python.out`, and `make lint-python` passing after the
+  split. Impact: a test file already near the ceiling needs a sibling module,
+  not more helpers.
+- Observation: the Loom all-targets Clippy lane compiles Python-gated code
+  through dev-dependency feature unification, so it caught the new
+  `MemberOutcome` enum's large variant before the Python lane did. Evidence:
+  the hosted annotation "large size difference between variants" and exit 101
+  at the Loom Clippy step. Impact: run a no-default-features clippy before
+  pushing enum changes.
+- Observation: CodeRabbit's local CLI identified three genuine pre-existing
+  edge-case defects in the capture code: a singleton tuple could exceed its
+  byte ceiling by one, a summarized group member left the member sequence
+  unmarked, and a failed depth-stop scan did not mark the group shortened.
+  Evidence: `coderabbit review --agent` findings; the new regression tests fail
+  against the previous behaviour. Impact: the review loop caught real defects
+  the deterministic gates cannot see, and each fix is small and covered.
 
 ## Decision log
 
@@ -192,6 +224,25 @@ ExecPlan files are excluded from every size count.
   and each Whitaker lane recompiles every feature set; the focused lib suite
   covers the behaviour after each step, and the full lint runs before the
   commit is published. Date/Author: 2026-11-29, agent.
+- D7. Fix the three edge cases CodeRabbit reported instead of rebutting them
+  as pre-existing. Rationale: each is a genuine violation of a documented
+  invariant (the byte ceiling, the truncation-marker contract, and the
+  group-level shortening signal), each fix is a few lines, and each has a
+  regression test that fails against the old behaviour. The refactor's
+  no-behaviour-change rule covered the decomposition; these are reviewed
+  corrections on top of it. Date/Author: 2026-11-29, agent.
+- D8. Move the sdist tests to `tests/test_release_sdist_verification.py`.
+  Rationale: Pylint's module ceiling is 400 lines and the original file was
+  already at 392 before the new shim. Grouping the sdist verification and
+  rebuild steps together keeps the feature cohesive and both modules small.
+  Date/Author: 2026-11-29, agent.
+- D9. Document `notes_omitted` as a lower bound and render it as "at least N
+  notes omitted" in both formatters, matching the frames contract. Rationale:
+  an exact count is unreachable without classifying every entry, which the
+  work ceiling forbids; a boolean flag would widen the schema for one field
+  when the wording already distinguishes the frames count. The existing
+  substring assertions ("3 notes omitted") still match the new wording, and the
+  exact Rust summary assertion was updated. Date/Author: 2026-11-29, agent.
 
 ## Outcomes & retrospective
 
