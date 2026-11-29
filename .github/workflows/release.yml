@@ -91,21 +91,29 @@ jobs:
           fi
           cp "${wheels[@]}" "${PUBLISH_DIRECTORY}/"
           cp "${sdists[0]}" "${PUBLISH_DIRECTORY}/"
-      - name: Attest release files
-        id: provenance
+      # A rerun may publish an sdist while carrying over wheels from PyPI.
+      - name: Attest release wheels
+        id: wheel-provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/publish/*
-      - name: Stage the run provenance bundle
+          subject-path: dist/publish/*.whl
+      - name: Attest the source distribution
+        id: sdist-provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/publish/*.tar.gz
+      - name: Stage the run provenance bundles
         shell: bash
         env:
-          BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}
-          BUNDLE_NAME: femtologging-${{ github.ref_name }}-run${{ github.run_id }}.sigstore.json
+          WHEEL_BUNDLE_PATH: ${{ steps.wheel-provenance.outputs.bundle-path }}
+          SDIST_BUNDLE_PATH: ${{ steps.sdist-provenance.outputs.bundle-path }}
+          BUNDLE_PREFIX: femtologging-${{ github.ref_name }}-run${{ github.run_id }}
           ATTESTATION_DIRECTORY: dist/attestations
         run: |
           set -euo pipefail
           mkdir -p "${ATTESTATION_DIRECTORY}"
-          cp "${BUNDLE_PATH}" "${ATTESTATION_DIRECTORY}/${BUNDLE_NAME}"
+          cp "${WHEEL_BUNDLE_PATH}" "${ATTESTATION_DIRECTORY}/${BUNDLE_PREFIX}.sigstore.json"
+          cp "${SDIST_BUNDLE_PATH}" "${ATTESTATION_DIRECTORY}/${BUNDLE_PREFIX}-sdist.sigstore.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         id: handoff
         with:

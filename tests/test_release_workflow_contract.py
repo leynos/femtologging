@@ -251,17 +251,18 @@ def test_version_checks_gate_every_publishing_job() -> None:
 
 def test_attestation_and_idempotent_pypi_upload_use_the_required_actions() -> None:
     """The attested files are handed forward and existing PyPI names are safe."""
-    attest = next(
+    attestations = [
         step
         for step in _release_steps("attest")
         if str(step.get("uses", "")).startswith("actions/attest-build-provenance@")
+    ]
+    assert all(_FULL_SHA.search(str(step["uses"])) for step in attestations), (
+        "Both attestation actions must be pinned to a full SHA."
     )
-    assert _FULL_SHA.search(str(attest["uses"])), (
-        "The attested files are handed forward and existing PyPI names are safe."
-    )
-    assert attest.get("with") == {"subject-path": "dist/publish/*"}, (
-        "The attested files are handed forward and existing PyPI names are safe."
-    )
+    assert [step.get("with") for step in attestations] == [
+        {"subject-path": "dist/publish/*.whl"},
+        {"subject-path": "dist/publish/*.tar.gz"},
+    ], "The source distribution must have provenance independent of rebuilt wheels."
     upload = next(
         step
         for step in _release_steps("publish-pypi")

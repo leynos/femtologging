@@ -481,7 +481,13 @@ features = ["python"]
 # `rust_extension/build.rs` extracts the tested examples from the user guide,
 # so an sdist must carry that guide or a source build fails before it compiles
 # anything. Wheels already contain the compiled extension and need neither.
-include = [{ path = "docs/users-guide.md", format = "sdist" }]
+# maturin names the repository's LICENSE in the sdist's `License-File` metadata
+# without packing it, and PyPI rejects an sdist whose `License-File` is absent,
+# so the sdist must carry LICENSE explicitly.
+include = [
+    { path = "docs/users-guide.md", format = "sdist" },
+    { path = "LICENSE", format = "sdist" },
+]
 
 [tool.pytest.ini_options]
 timeout = 30

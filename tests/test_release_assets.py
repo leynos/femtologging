@@ -187,26 +187,32 @@ def test_stage_github_uses_pypi_bytes_and_stages_only_absent_bundles(
     )
 
 
-def test_stage_github_rejects_bundles_attesting_unpublished_bytes(
+def test_stage_github_stages_sdist_bundle_when_rebuilt_wheel_is_rejected(
     tmp_path: Path,
 ) -> None:
-    """A bundle for a rebuilt file is not attached when PyPI holds other bytes."""
+    """Independent sdist provenance can accompany a carried-over PyPI wheel."""
     publish = tmp_path / "publish"
-    name = "femtologging.whl"
-    _write(publish / name, b"fresh local rebuild")
+    wheel = "femtologging.whl"
+    sdist = "femtologging.tar.gz"
+    wheel_digest = _write(publish / wheel, b"fresh local rebuild")
+    sdist_digest = _write(publish / sdist, b"new source distribution")
     index = tmp_path / "index.json"
-    _write_index(index, {name: (b"canonical PyPI bytes", "https://files.test/wheel")})
+    _write_index(index, {wheel: (b"canonical PyPI bytes", "https://files.test/wheel")})
     assets = tmp_path / "assets.json"
     _write_assets(assets, {})
     bundles = tmp_path / "bundles"
-    bundle = "femtologging-run-12.sigstore.json"
-    _write_bundle(bundles / bundle, {name: _digest(b"fresh local rebuild")})
+    sdist_bundle = "femtologging-run-12-sdist.sigstore.json"
+    _write_bundle(
+        bundles / "femtologging-run-12.sigstore.json",
+        {wheel: wheel_digest},
+    )
+    _write_bundle(bundles / sdist_bundle, {sdist: sdist_digest})
     output = tmp_path / "github-upload"
 
     stage_github(State.load(publish, index, assets), bundles, output)
 
-    assert not (output / bundle).exists(), (
-        "A bundle attesting bytes the release does not publish is never attached."
+    assert {path.name for path in output.glob("*.sigstore.json")} == {sdist_bundle}, (
+        "Only the new sdist bundle matches the published distribution bytes."
     )
 
 

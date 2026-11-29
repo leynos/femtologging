@@ -635,6 +635,13 @@ is ignored by Git, so regenerate it by rebuilding. The build script needs
 distribution must carry `docs/users-guide.md`, which is why `pyproject.toml`
 adds it to the sdist include list.
 
+The sdist must also carry `LICENSE`. maturin writes `License-File: LICENSE`
+into the sdist's `PKG-INFO` without packing the file, and PyPI rejects an sdist
+whose `License-File` is missing from the archive, so `pyproject.toml` lists
+`LICENSE` in `[tool.maturin] include` with `format = "sdist"`.
+`tests/test_ci_build_wheels_sdist_license.py` pins that entry and exercises the
+CI check described in [Publishing a release](#publishing-a-release).
+
 ### Rust log bridge and handler waits
 
 With `log-compat`, each logger shares its live level atomic with a Python-free
@@ -1485,10 +1492,13 @@ The workflow then proceeds through these jobs:
   installs and imports the wheels it produced before uploading them, so a wheel
   that cannot install never becomes an artefact. The build workflow also runs
   in pull-request CI; its verification job fails if the sdist is absent or
-  duplicated and installs a wheel and a rebuilt sdist.
-- `attest` collects every wheel and the single sdist, attests those files with
-  build provenance, and passes the files and Sigstore bundle to later jobs as
-  one artefact.
+  duplicated, lacks `PKG-INFO` or another required member, or names a
+  `License-File` in `PKG-INFO` that the archive does not contain, and installs
+  a wheel and a rebuilt sdist.
+- `attest` collects every wheel and the single sdist. It creates a build
+  provenance bundle for the wheels and a separate bundle for the sdist, then
+  passes the distributions and both bundles to later jobs as one artefact. The
+  sdist bundle can be attached on a rerun that carries over earlier wheels.
 - `draft-release` creates or reuses the tag's GitHub Release as a draft and
   snapshots any existing release assets.
 - `publish-pypi` runs in the `pypi` environment with Trusted Publishing. It

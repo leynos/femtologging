@@ -226,3 +226,17 @@ the shipped stub, and compiles standalone default-feature Rust probes that must
 fail to resolve `TestConfig` and `with_writer_for_test()`. The probes stay
 outside trybuild because the crate's own dev-dependency enables `test-util` for
 every `cargo test` build, so a generated trybuild crate would inherit it.
+
+## Addendum: source distribution licence and provenance (2026-11-29)
+
+The source distribution must include the repository's `LICENSE`. Maturin
+declares the file in `PKG-INFO` but needs an explicit sdist include entry in
+`pyproject.toml` to pack it. The wheel build workflow requires `PKG-INFO` and
+checks each `License-File` header against the members of the archive. Pull
+request CI runs the same check as the release workflow.
+
+The attest phase now creates separate provenance bundles for the wheels and the
+source distribution. When a rerun publishes a missing source distribution, the
+GitHub Release can use its new bundle alongside the provenance of wheels
+already on PyPI. Every carried-over wheel still needs an attestation that
+matches its published bytes.
