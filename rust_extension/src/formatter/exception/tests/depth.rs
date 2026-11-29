@@ -5,6 +5,8 @@
 //! exactly one over-depth subtree, and the contexts that the formatter skips
 //! before the budget can apply to them.
 
+use rstest::rstest;
+
 use super::super::writer::DEPTH_TRUNCATED_MARKER;
 use super::super::{
     MAX_EXCEPTION_FORMAT_BYTES, MAX_EXCEPTION_FORMAT_DEPTH, format_exception_with_limits,
@@ -42,24 +44,34 @@ fn render_at_depth(payload: &ExceptionPayload, max_depth: usize) -> String {
     format_exception_with_limits(payload, limits_with(MAX_EXCEPTION_FORMAT_BYTES, max_depth))
 }
 
-#[test]
-fn cause_chain_below_the_limit_renders_every_link() {
-    let output = render_at_depth(&cause_chain(2), 3);
-
-    for name in ["Level0: leaf", "Level1: group 1", "Level2: group 2"] {
-        assert!(output.contains(name), "missing {name}: {output}");
+/// Assert that every retained name is present and no nesting marker was written.
+fn assert_all_names_present(output: &str, names: &[&str], description: &str) {
+    for name in names {
+        assert!(
+            output.contains(name),
+            "{description}: missing {name}: {output}"
+        );
     }
-    assert!(!output.contains(DEPTH_TRUNCATED_MARKER));
+    assert!(
+        !output.contains(DEPTH_TRUNCATED_MARKER),
+        "{description}: unexpected nesting marker: {output}"
+    );
 }
 
-#[test]
-fn cause_chain_at_the_limit_renders_the_last_permitted_node() {
-    let output = render_at_depth(&cause_chain(2), 2);
+#[rstest]
+#[case(2, "at the limit")]
+#[case(3, "below the limit")]
+fn cause_chain_within_the_limit_renders_every_link(
+    #[case] max_depth: usize,
+    #[case] description: &str,
+) {
+    let output = render_at_depth(&cause_chain(2), max_depth);
 
-    for name in ["Level0: leaf", "Level1: group 1", "Level2: group 2"] {
-        assert!(output.contains(name), "missing {name}: {output}");
-    }
-    assert!(!output.contains(DEPTH_TRUNCATED_MARKER));
+    assert_all_names_present(
+        &output,
+        &["Level0: leaf", "Level1: group 1", "Level2: group 2"],
+        description,
+    );
 }
 
 #[test]
@@ -85,36 +97,26 @@ fn cause_chain_beyond_the_limit_replaces_the_whole_excess_subtree() {
     );
 }
 
-#[test]
-fn nested_groups_below_the_limit_render_every_member() {
-    let output = render_at_depth(&nested_groups(2), 3);
+#[rstest]
+#[case(2, "at the limit")]
+#[case(3, "below the limit")]
+fn nested_groups_within_the_limit_render_every_member(
+    #[case] max_depth: usize,
+    #[case] description: &str,
+) {
+    let output = render_at_depth(&nested_groups(2), max_depth);
 
-    for name in [
-        "Level0: leaf",
-        "Level1: group 1",
-        "Level2: group 2",
-        "Sibling1: sibling 1",
-        "Sibling2: sibling 2",
-    ] {
-        assert!(output.contains(name), "missing {name}: {output}");
-    }
-    assert!(!output.contains(DEPTH_TRUNCATED_MARKER));
-}
-
-#[test]
-fn nested_groups_at_the_limit_render_the_last_permitted_level() {
-    let output = render_at_depth(&nested_groups(2), 2);
-
-    for name in [
-        "Level0: leaf",
-        "Level1: group 1",
-        "Level2: group 2",
-        "Sibling1: sibling 1",
-        "Sibling2: sibling 2",
-    ] {
-        assert!(output.contains(name), "missing {name}: {output}");
-    }
-    assert!(!output.contains(DEPTH_TRUNCATED_MARKER));
+    assert_all_names_present(
+        &output,
+        &[
+            "Level0: leaf",
+            "Level1: group 1",
+            "Level2: group 2",
+            "Sibling1: sibling 1",
+            "Sibling2: sibling 2",
+        ],
+        description,
+    );
 }
 
 #[test]

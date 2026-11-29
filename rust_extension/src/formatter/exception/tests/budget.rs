@@ -15,6 +15,12 @@ use super::super::{
 use super::{limits_with, limits_with_bytes};
 use crate::exception_schema::{ExceptionPayload, StackFrame};
 
+/// Assert that `output` is `body`, a line feed, and the truncation marker.
+fn assert_truncated_output(output: &str, body: &str, max_bytes: usize) {
+    assert_eq!(output, format!("{body}\n{OUTPUT_TRUNCATED_MARKER}"));
+    assert_eq!(output.len(), max_bytes);
+}
+
 #[test]
 fn content_at_the_total_limit_is_kept() {
     let max_bytes = TRUNCATION_RESERVE + 8;
@@ -34,11 +40,7 @@ fn content_past_the_limit_stops_within_the_total_budget() {
     assert_eq!(writer.write_text(&"x".repeat(max_bytes + 1)), Err(Stopped));
 
     let output = writer.into_string();
-    assert_eq!(
-        output,
-        format!("{}\n{OUTPUT_TRUNCATED_MARKER}", "x".repeat(8))
-    );
-    assert_eq!(output.len(), max_bytes);
+    assert_truncated_output(&output, &"x".repeat(8), max_bytes);
 }
 
 #[test]
@@ -117,8 +119,7 @@ fn budget_stop_makes_later_writes_no_ops() {
     assert_eq!(writer.write_text("z"), Err(Stopped));
 
     let output = writer.into_string();
-    assert_eq!(output, format!("x\n{OUTPUT_TRUNCATED_MARKER}"));
-    assert_eq!(output.len(), max_bytes);
+    assert_truncated_output(&output, "x", max_bytes);
 }
 
 #[test]
@@ -129,8 +130,7 @@ fn repeated_writes_stop_at_the_budget() {
     assert_eq!(writer.write_repeated(b'^', usize::MAX), Err(Stopped));
 
     let output = writer.into_string();
-    assert_eq!(output, format!("^^^^^^^^^^\n{OUTPUT_TRUNCATED_MARKER}"));
-    assert_eq!(output.len(), max_bytes);
+    assert_truncated_output(&output, &"^".repeat(10), max_bytes);
 }
 
 #[test]

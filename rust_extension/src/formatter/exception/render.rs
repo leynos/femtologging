@@ -23,7 +23,13 @@ pub(super) fn render_exception(
     writer: &mut dyn ExceptionWrite,
 ) -> Result<(), Stopped> {
     render_chain(payload, depth, limits, writer)?;
-    render_exception_body(payload, writer)?;
+    FramedPayload {
+        header: "Traceback (most recent call last):\n",
+        frames: &payload.frames,
+        truncation: payload.truncation.as_ref(),
+        tail: FrameTail::Exception(payload),
+    }
+    .render(writer)?;
     render_notes(&payload.notes, writer)?;
     render_exception_group(payload, depth, limits, writer)?;
     writer.write_text(&format_exception_summary(payload.truncation.as_ref()))
@@ -82,17 +88,39 @@ pub(super) fn displays_context(payload: &ExceptionPayload) -> bool {
     payload.cause.is_none() && payload.context.is_some() && !payload.suppress_context
 }
 
-/// Render the traceback header, frames, and exception header line.
-fn render_exception_body(
-    payload: &ExceptionPayload,
-    writer: &mut dyn ExceptionWrite,
-) -> Result<(), Stopped> {
-    writer.write_text("Traceback (most recent call last):\n")?;
-    write_frame_omission(writer, payload.truncation.as_ref())?;
-    for frame in &payload.frames {
-        render_frame(frame, writer)?;
+/// What follows the retained frames of a traceback or stack rendering.
+enum FrameTail<'a> {
+    /// The exception header line follows the frames.
+    Exception(&'a ExceptionPayload),
+    /// The standalone stack summary follows the frames.
+    Stack,
+}
+
+/// The structural parts of a traceback or stack rendering.
+struct FramedPayload<'a> {
+    /// The header line that introduces the frames.
+    header: &'a str,
+    /// Frames ordered outermost first.
+    frames: &'a [StackFrame],
+    /// Omissions that occurred before the frames.
+    truncation: Option<&'a PayloadTruncation>,
+    /// What follows the retained frames.
+    tail: FrameTail<'a>,
+}
+
+impl FramedPayload<'_> {
+    /// Render the header, omitted frames, retained frames, and tail.
+    fn render(&self, writer: &mut dyn ExceptionWrite) -> Result<(), Stopped> {
+        writer.write_text(self.header)?;
+        write_frame_omission(writer, self.truncation)?;
+        for frame in self.frames {
+            render_frame(frame, writer)?;
+        }
+        match self.tail {
+            FrameTail::Exception(payload) => render_exception_header(payload, writer),
+            FrameTail::Stack => writer.write_text(&format_exception_summary(self.truncation)),
+        }
     }
-    render_exception_header(payload, writer)
 }
 
 /// Render the exception header line (module, type, and message).
@@ -158,12 +186,13 @@ pub(super) fn render_stack(
     payload: &StackTracePayload,
     writer: &mut dyn ExceptionWrite,
 ) -> Result<(), Stopped> {
-    writer.write_text("Stack (most recent call last):\n")?;
-    write_frame_omission(writer, payload.truncation.as_ref())?;
-    for frame in &payload.frames {
-        render_frame(frame, writer)?;
+    FramedPayload {
+        header: "Stack (most recent call last):\n",
+        frames: &payload.frames,
+        truncation: payload.truncation.as_ref(),
+        tail: FrameTail::Stack,
     }
-    writer.write_text(&format_exception_summary(payload.truncation.as_ref()))
+    .render(writer)
 }
 
 /// Render the frame-omission marker, if capture dropped frames.

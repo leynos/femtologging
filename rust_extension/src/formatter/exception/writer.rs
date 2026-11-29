@@ -274,10 +274,7 @@ impl<'a> MemberWriter<'a> {
     ///
     /// Returns [`Stopped`] once the underlying byte budget is spent.
     pub(super) fn finish(&mut self) -> Result<(), Stopped> {
-        if self.pending_cr {
-            self.pending_cr = false;
-            self.write_content_fragment("\r")?;
-        }
+        self.flush_held_cr()?;
         if !self.at_line_start {
             self.at_line_start = true;
             self.parent.write_text("\n")?;
@@ -293,11 +290,51 @@ impl<'a> MemberWriter<'a> {
         if text.is_empty() {
             return Ok(());
         }
+        self.flush_held_cr()?;
+        self.write_content_fragment(text)
+    }
+
+    /// Flush a held carriage return as ordinary content.
+    fn flush_held_cr(&mut self) -> Result<(), Stopped> {
         if self.pending_cr {
             self.pending_cr = false;
             self.write_content_fragment("\r")?;
         }
-        self.write_content_fragment(text)
+        Ok(())
+    }
+
+    /// Resolve a carriage return held from the previous fragment.
+    ///
+    /// A fragment that starts with LF completes a CRLF terminator, so the held
+    /// carriage return is dropped and the rest of the fragment is returned.
+    /// Any other fragment makes the carriage return ordinary content.
+    fn resolve_pending_cr<'text>(&mut self, text: &'text str) -> Result<&'text str, Stopped> {
+        if !self.pending_cr {
+            return Ok(text);
+        }
+        if let Some(rest) = text.strip_prefix('\n') {
+            self.pending_cr = false;
+            self.write_newline()?;
+            Ok(rest)
+        } else {
+            self.flush_held_cr()?;
+            Ok(text)
+        }
+    }
+
+    /// Write the content before a carriage return and hold the terminator.
+    fn write_cr_boundary(&mut self, text: &str, start: usize, end: usize) -> Result<(), Stopped> {
+        self.write_content(&text[start..end])?;
+        self.flush_held_cr()?;
+        self.pending_cr = true;
+        Ok(())
+    }
+
+    /// Write the content before a line feed and end the line.
+    fn write_lf_boundary(&mut self, text: &str, start: usize, end: usize) -> Result<(), Stopped> {
+        self.write_content(&text[start..end])?;
+        self.pending_cr = false;
+        self.write_newline()
     }
 
     /// Write a non-empty content fragment with this level's line prefix.
@@ -321,7 +358,7 @@ impl<'a> MemberWriter<'a> {
 }
 
 impl ExceptionWrite for MemberWriter<'_> {
-    fn write_text(&mut self, mut text: &str) -> Result<(), Stopped> {
+    fn write_text(&mut self, text: &str) -> Result<(), Stopped> {
         if text.is_empty() {
             return Ok(());
         }
@@ -330,16 +367,7 @@ impl ExceptionWrite for MemberWriter<'_> {
         // terminator when this fragment starts with LF, and ordinary content
         // otherwise. Consuming the LF here, rather than recursing, keeps a
         // long run of line feeds from growing the call stack.
-        if self.pending_cr {
-            if let Some(rest) = text.strip_prefix('\n') {
-                self.pending_cr = false;
-                self.write_newline()?;
-                text = rest;
-            } else {
-                self.pending_cr = false;
-                self.write_content_fragment("\r")?;
-            }
-        }
+        let text = self.resolve_pending_cr(text)?;
         if text.is_empty() {
             return Ok(());
         }
@@ -348,21 +376,11 @@ impl ExceptionWrite for MemberWriter<'_> {
         for (index, byte) in text.bytes().enumerate() {
             match byte {
                 b'\r' => {
-                    self.write_content(&text[start..index])?;
-                    if self.pending_cr {
-                        // The segment before this carriage return was empty,
-                        // so the held one was not followed by LF: it is
-                        // ordinary content.
-                        self.pending_cr = false;
-                        self.write_content_fragment("\r")?;
-                    }
-                    self.pending_cr = true;
+                    self.write_cr_boundary(text, start, index)?;
                     start = index + 1;
                 }
                 b'\n' => {
-                    self.write_content(&text[start..index])?;
-                    self.pending_cr = false;
-                    self.write_newline()?;
+                    self.write_lf_boundary(text, start, index)?;
                     start = index + 1;
                 }
                 _ => {}
