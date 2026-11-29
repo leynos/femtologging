@@ -152,3 +152,19 @@ value = [1, BadRepr(), 3]
         assert!(rendered.failed, "the failed conversion is still reported");
     });
 }
+
+#[test]
+fn a_cut_dictionary_value_marks_the_container_as_clipped() {
+    Python::attach(|py| {
+        let value = py
+            .eval(c"{'k': [12345678, 1]}", None, None)
+            .expect("dict should build");
+        let rendered = render(&value, 19, 0).expect("a dict should render");
+
+        assert!(
+            rendered.clipped,
+            "a nested byte cut must reach the outer container: {:?}",
+            rendered.text
+        );
+    });
+}

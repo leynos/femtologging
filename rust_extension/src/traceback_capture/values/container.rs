@@ -181,7 +181,10 @@ fn render_piece(piece: &Piece<'_>, limit: usize, depth: usize) -> Option<Bounded
                 text,
                 truncated: key.truncated || value.truncated,
                 failed: key.failed || value.failed,
-                clipped: false,
+                // A key or value cut by the space this entry allowed it is a
+                // cut by the body's byte allowance, which the aggregate
+                // accounting reads.
+                clipped: key.clipped || value.clipped,
             })
         }
     }

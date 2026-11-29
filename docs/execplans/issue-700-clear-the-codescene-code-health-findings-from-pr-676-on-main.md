@@ -204,6 +204,10 @@ ExecPlan files are excluded from every size count.
   showed the group as complete. A failed scan now proves at least one
   unmeasured member, with the lower-bound flag, and the three affected tests
   record it.
+- [x] (2026-11-29) A further local review round found that a dictionary entry
+  reported `clipped: false` even when a nested key or value was cut, so the cut
+  never reached the aggregate accounting. `render_piece` now combines both
+  flags, with a container test.
 - [ ] `EP-M10` final gate re-run on the review-fix head, PR merge.
 - [ ] Post-merge: verify `Coverage (main)` publishes and uploads the report.
   Blocked on the `codescene` environment: its run on the base commit produced
