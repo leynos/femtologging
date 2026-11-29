@@ -12,8 +12,8 @@ affect an application are the limits on logger names, the workers that loggers
 now share, and what `disable_existing_loggers` does to the loggers a
 configuration omits. Table 1 sorts every change by what it asks of the
 application. A row that does not match the application can be skipped, and
-every Python example here is run by the project's test suite, so it works as
-printed.
+every Python example here is run by the project's test suite against the source
+that contains this guide, so it works as printed there.
 
 Femtologging 0.2.0 is currently published as a beta, and installers skip
 pre-releases unless asked. Request it explicitly, and pin the exact beta so
@@ -24,6 +24,11 @@ deliberate choice:
 ```bash
 python -m pip install "femtologging==0.2.0b1"
 ```
+
+The 0.2.0b1 beta predates some changes in this guide, including the
+timed-rotating exception normalization in
+[task 24](#24-catch-runtimeerror-from-the-timed-rotating-handler). That task's
+examples run against the source that contains this guide, not the beta.
 
 The beta has one known issue: close each socket or HTTP handler from a single
 thread, because a second thread's `flush()` or `close()` on the same handler
@@ -41,6 +46,7 @@ raises `RuntimeError` while the first `close()` is waiting. The
 | Required if called | [Test hooks](#5-stop-using-the-test-only-hooks)                                   | Build with `test-util` if any test-only hook is used                                     |
 | Required if called | [Rust API](#6-handle-the-fallible-rust-apis)                                      | Handle the new `Result` values, `flush_until()`, and `SchemaVersionError` variants       |
 | Required if called | [Handler parameter limit](#23-handler-parameter-values-are-size-limited)          | Shorten raw handler `args` or `kwargs` values that exceed 65,536 characters              |
+| Required if called | [Timed-rotating handler errors](#25-catch-runtimeerror-from-the-timed-rotating-handler) | Catch `RuntimeError` from the timed-rotating `handle()` after 0.2.0b1; the beta raises `ValueError` |
 | Required if called | [Timed-rotating handler errors](#25-catch-runtimeerror-from-the-timed-rotating-handler) | Catch `RuntimeError` from the timed-rotating `handle()` after 0.2.0b1; the beta raises `ValueError` |
 | Review if enabled  | [`disable_existing_loggers`](#7-name-the-loggers-that-must-keep-emitting)         | Name every logger that must keep emitting                                                |
 | Review if enabled  | [Thread-local state](#8-move-handler-state-off-threadinglocal)                    | Move handler state from `threading.local` to `contextvars`                               |
@@ -1000,7 +1006,8 @@ the [0.1.0 migration guide](v0-1-0-migration-guide.md).
 - [ ] Add a lock wherever a file handler call was relied on to keep other
   threads out.
 - [ ] Catch `RuntimeError` from every file-family `handle()` call, including
-  the timed-rotating handler.
+  the timed-rotating handler, in releases after 0.2.0b1; that beta still raises
+  `ValueError` from the timed-rotating handler.
 - [ ] Check that shutdown does not assume a stream handler's worker has
   finished when `close()` returns.
 - [ ] Update tests, parsers, and `max_bytes` settings that expect raw line
