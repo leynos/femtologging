@@ -75,7 +75,7 @@ impl BoundedWriter {
             while keep > 0 && !text.is_char_boundary(keep) {
                 keep -= 1;
             }
-            self.output.push_str(&text[..keep]);
+            self.output.push_str(text.get(..keep).unwrap_or_default());
         }
         if !self.output.is_empty() && !self.output.ends_with('\n') {
             self.output.push('\n');
