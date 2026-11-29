@@ -109,7 +109,7 @@ ExecPlan files are excluded from every size count.
 - [x] (2026-11-29) Renamed the branch, set the Lody session title, and posted
   the session link on issue #700.
 - [x] (2026-11-29) `EP-M1` interpreter-independent release-verification test
-  and regression test; committed as `aefb950c`. Runtime validation in the 3.12
+  and regression test; committed as `cbb795b1`. Runtime validation in the 3.12
   venv is pending the rebuild.
 - [x] (2026-11-29) `EP-M2` characterization tests for group, note,
   shortened-tuple and group-member behaviour.
@@ -124,7 +124,7 @@ ExecPlan files are excluded from every size count.
   to `values/container/body.rs`.
 - [x] (2026-11-29) `EP-M8` refactor `retain_notes` with a stateful `NoteScan`.
 - [x] (2026-11-29) `EP-M9` argument and duplication advisories; committed as
-  `db829dfb`.
+  `b311158f`.
 - [x] (2026-11-29) Focused validation: the Python-gated lib suite passes and
   `cs delta origin/main` reports every affected file improved to 10.00 with no
   new issue.
@@ -132,10 +132,10 @@ ExecPlan files are excluded from every size count.
   "Quality Gate Passed", six gates passed and fourteen files improved to 10.00
   (walker.rs 8.37 → 10.00, frames.rs 8.82 → 10.00).
 - [x] (2026-11-29) CodeRabbit review round one found three pre-existing edge
-  cases; all three are fixed with regression tests (`9d6efdfa`).
+  cases; all three are fixed with regression tests (`38d092c8`).
 - [x] (2026-11-29) The Python lint pipeline caught the new test module at 484
   lines; the sdist tests moved to `tests/test_release_sdist_verification.py`
-  (`87e9242b`). `make lint-python` now passes.
+  (`16c7fa08`). `make lint-python` now passes.
 - [x] (2026-11-29) CodeRabbit review round two found that `notes_omitted` was
   documented and rendered as an exact count while the scan can only prove a
   minimum. The schema doc, both formatters, the users guide and the marker test
@@ -569,3 +569,8 @@ plus duplication in five other test modules
   needed. Rounds four and five added the probe, failed-entry and failed-read
   marker fixes, and round six the audit-hook origin check. Remaining work is
   unchanged.
+- 2026-11-29: Rebased onto `main` at `619b9e31` (Pack LICENSE into the source
+  distribution). The replayed commits have new SHAs, which the progress entries
+  above now name, and `tests/test_release_sdist_verification.py` gained main's
+  `PKG-INFO` member and case. The comparison base for the delta and the
+  assessments is now `619b9e31`.
