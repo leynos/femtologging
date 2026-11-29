@@ -319,7 +319,11 @@ fn emit_handler_filter_chain(filter: Arc<dyn FemtoFilter>, expected_acceptance: 
         "payload-is-not-traced",
     );
     let accepted = FemtoLogger::filter_handlers_for_test(&mut record, vec![attachment]);
-    assert_eq!(accepted.len(), usize::from(expected_acceptance));
+    assert_eq!(
+        accepted.len(),
+        usize::from(expected_acceptance),
+        "the acceptance result must match the expected filter outcome"
+    );
 }
 
 fn raising_callback_filter() -> Arc<dyn FemtoFilter> {

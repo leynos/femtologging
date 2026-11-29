@@ -16,7 +16,6 @@
         clippy::unwrap_used,
         clippy::indexing_slicing,
         clippy::string_slice,
-        clippy::missing_assert_message,
         clippy::panic_in_result_fn,
         clippy::needless_pass_by_value,
         clippy::integer_division,
@@ -26,9 +25,7 @@
         reason = "unit-test helpers assert fixtures and index data their own setup sized"
     )
 )]
-// The Loom test compilation keeps the same policy, minus
-// `missing_assert_message`, whose only test sites are excluded under `--cfg
-// loom`; expecting it there would be unfulfilled.
+// The Loom test compilation keeps the same policy.
 #![cfg_attr(
     all(test, loom),
     expect(

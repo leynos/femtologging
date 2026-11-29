@@ -8,6 +8,7 @@ use pyo3::Borrowed;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::fmt;
+use std::io::Write;
 use std::str::FromStr;
 
 /// Severity of a log record, ordered from least (`Trace`) to most (`Critical`) severe.
@@ -77,14 +78,19 @@ impl FemtoLevel {
 
     /// Parse a string into a level, warning on invalid input.
     ///
-    /// The warning goes through the `log` facade rather than straight to
-    /// standard error, so a host application decides where it is delivered.
-    /// The message keeps the original wording and names the fallback.
+    /// The warning is written directly to standard error, which is what this
+    /// public helper has always done: it must not lose the warning when no
+    /// `log` implementation is installed. A closed or full stderr ends the
+    /// diagnostic rather than panicking on a path that may run while a logger
+    /// is being configured.
     pub fn parse_or_warn(s: &str) -> Self {
         match s.parse() {
             Ok(lvl) => lvl,
             Err(_) => {
-                log::warn!("Warning: unrecognized log level '{s}', defaulting to INFO");
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "Warning: unrecognized log level '{s}', defaulting to INFO"
+                );
                 Self::Info
             }
         }

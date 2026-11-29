@@ -307,12 +307,18 @@ The first draft used a read/write lock for each slot. A review finding showed
 why that is unsound across `fork`: the child copies the lock word but not the
 parent thread that holds it, so a lock held at fork time strands the child in
 its first lookup or rebind, and no `fork` hook exists to clear it. `ArcSwap`
-keeps the same leaked-reference shape while using only compare-and-swap and
-atomic loads, so no lock state is inherited. A child's load observes either the
-parent's pool (whose PID check rejects it) or the child's replacement; neither
-blocks. `POOL_STARTING_PROCESS` remains a separate lock-free `AtomicU32` for
-the same reason: it is an admission reservation held across worker starts, not
-a pointer, and a lock there would strand a fork child.
+keeps the same leaked-reference shape with a lock-free writer and wait-free
+reader strategy: compare-and-swap, atomic reference counts, and a prepend-only
+debt list, with no mutex or read/write lock. A fork can therefore inherit only
+atomic counters and stale debt slots, which at worst delay reclamation of a
+retired `Arc`; no child operation waits on a vanished thread. A child's load
+observes either the parent's pool (whose PID check rejects it) or the child's
+replacement; neither blocks. The regression test
+`test_a_child_progresses_while_the_parent_is_dispatching` keeps two logging
+threads active across repeated forks and requires every child to log and flush
+inside an alarm window. `POOL_STARTING_PROCESS` remains a separate lock-free
+`AtomicU32` for the same reason: it is an admission reservation held across
+worker starts, not a pointer, and a lock there would strand a fork child.
 
 The lifetime contract is unchanged: published pools are never reclaimed,
 because a logger inherited from a parent can still dispatch through a shard

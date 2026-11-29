@@ -35,10 +35,13 @@ fn assert_flush_fails_at_clock_offsets(
     });
     let outcome = logger.flush_handlers_with_clock(TEST_FLUSH_BUDGET, clock);
 
-    assert!(!outcome.finish(
-        &logger.flush_diagnostics,
-        FlushFailureStage::CallerReturnDeadlineExceeded,
-    ));
+    assert!(
+        !outcome.finish(
+            &logger.flush_diagnostics,
+            FlushFailureStage::CallerReturnDeadlineExceeded,
+        ),
+        "a caller-return deadline miss must not be confirmed"
+    );
     assert_single_flush_failure(&logger.flush_diagnostics, expected_stage);
 }
 

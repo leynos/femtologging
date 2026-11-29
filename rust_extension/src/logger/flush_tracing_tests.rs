@@ -104,7 +104,10 @@ pub(super) fn assert_unconfirmed_flush_trace(collector: &InternalEventCollector)
             collector: collector.clone(),
         }))
         .expect("flush tracing handler should attach");
-    assert!(!logger.flush_handlers());
+    assert!(
+        !logger.flush_handlers(),
+        "the flush must not report success when the handler does not confirm"
+    );
     // The worker traces its result before acknowledging, so a caller that
     // returned on the acknowledgement timeout can still observe the trace
     // afterwards. Wait for that event rather than stopping recording and
@@ -121,10 +124,13 @@ pub(super) fn assert_unconfirmed_flush_trace(collector: &InternalEventCollector)
         .iter()
         .find(|event| is_flush_worker_complete(event))
         .expect("the worker should trace its flush result");
-    assert_eq!(worker_event.fields["outcome"], "unconfirmed");
     assert_eq!(
-        worker_event.fields["failure_stage"],
-        "handler_flush_unconfirmed"
+        worker_event.fields["outcome"], "unconfirmed",
+        "the worker event must report the unconfirmed outcome"
+    );
+    assert_eq!(
+        worker_event.fields["failure_stage"], "handler_flush_unconfirmed",
+        "the worker event must name the unconfirmed handler stage"
     );
     assert_flush_event_fields(
         worker_event,
@@ -149,7 +155,10 @@ pub(super) fn assert_unconfirmed_flush_trace(collector: &InternalEventCollector)
         .rev()
         .find(|event| is_flush_caller_complete(event))
         .expect("the caller should trace its final flush outcome");
-    assert_eq!(caller_event.fields["outcome"], "unconfirmed");
+    assert_eq!(
+        caller_event.fields["outcome"], "unconfirmed",
+        "the caller event must report the unconfirmed outcome"
+    );
     // The worker's callback runs synchronously, so a worker paused inside it
     // can reach the caller's deadline before reporting its own verdict. That
     // is the timeout sequence the wait above deliberately tolerates, and the

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import gc
 import os
+import signal
+import threading
 import typing as typ
 import warnings
 
@@ -32,6 +34,18 @@ class _PipeHandler:
     def handle(self, logger_name: str, _level: str, message: str) -> None:
         """Write the logger name and message to the pipe."""
         os.write(self.write_fd, f"{logger_name}:{message}\n".encode())
+
+
+class _DiscardHandler:
+    """Count handled messages without blocking on a shared stream."""
+
+    def __init__(self) -> None:
+        """Create a handler that discards every record."""
+        self.handled = 0
+
+    def handle(self, _logger_name: str, _level: str, _message: str) -> None:
+        """Record that one message reached the handler."""
+        self.handled += 1
 
 
 class _Loggable(typ.Protocol):
@@ -126,3 +140,54 @@ def test_a_child_process_rebinds_inherited_and_new_loggers() -> None:
         "a logger constructed in the child must use the child's worker"
     )
     assert b"flush:True:True\n" in output, "the child's workers must answer flush"
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="fork is only available on POSIX")
+def test_a_child_progresses_while_the_parent_is_dispatching() -> None:
+    """A fork during active dispatch must not strand the child's lookup path.
+
+    The pool and each logger's shard are published with a lock-free `ArcSwap`.
+    A read/write lock could be inherited in a locked state when another thread
+    held it at ``fork``; this test keeps the parent's dispatch path busy across
+    repeated forks and requires every child to log and flush within its alarm
+    window. A child that blocks in the inherited publication state fails the
+    test by timing out rather than by asserting.
+    """
+    logger = get_logger("fork.active")
+    handler = _DiscardHandler()
+    logger.add_handler(handler)
+    stop = threading.Event()
+
+    def log_until_stopped() -> None:
+        while not stop.is_set():
+            logger.info("active")
+            logger.flush_handlers()
+
+    threads = [
+        threading.Thread(target=log_until_stopped, daemon=True) for _ in range(2)
+    ]
+    for thread in threads:
+        thread.start()
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            for attempt in range(10):
+                child_pid = os.fork()
+                if child_pid == 0:
+                    try:
+                        signal.alarm(10)
+                        logger.info(f"child {attempt}")
+                        flushed = logger.flush_handlers()
+                        os._exit(0 if flushed else 1)
+                    except BaseException:  # noqa: BLE001 - the child must exit, not unwind
+                        os._exit(1)
+                _, status = os.waitpid(child_pid, 0)
+                exit_code = os.waitstatus_to_exitcode(status)
+                assert exit_code == 0, (
+                    f"child {attempt} did not log and flush after the fork: "
+                    f"exit {exit_code}"
+                )
+    finally:
+        stop.set()
+        for thread in threads:
+            thread.join(timeout=5)

@@ -8,14 +8,11 @@
 //! must reach the non-HTTP sink but never the collector endpoint.
 
 #![expect(
-    clippy::print_stdout,
-    reason = "the child process reports its scripted protocol to the parent test over standard output"
-)]
-#![expect(
     clippy::expect_used,
     reason = "the child harness panics on a fixture that a failed test must surface"
 )]
 
+use std::io::Write;
 use std::num::NonZeroU64;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -66,16 +63,25 @@ fn get_url_encoded_transport_feedback_child() {
     run_feedback_child(HTTPMethod::GET, false);
 }
 
+/// Write one line of the child's protocol to standard output.
+///
+/// The parent test reads these lines; a closed stdout ends the child's
+/// reporting, so the write result is deliberately ignored rather than
+/// panicking on a stream the parent has already stopped reading.
+fn emit(line: &str) {
+    let _ = writeln!(std::io::stdout(), "{line}");
+}
+
 /// Configure the transport, emit both records, and verify network quiescence.
 fn run_feedback_child(method: HTTPMethod, use_json: bool) {
-    println!("child-start");
+    emit("child-start");
     let collector = TestCollector::spawn(HARD_REQUEST_CAP).expect("local collector should bind");
     let temp_dir = tempfile::tempdir().expect("collector directory should be created");
     let collector_path = temp_dir.path().join("non-http-records.log");
     let expected_method = method.as_str();
 
     install_child_configuration(&collector, &collector_path, method, use_json);
-    println!("config-ready");
+    emit("config-ready");
 
     log::info!(target: "test.application", "{APPLICATION_MARKER} application record");
     log::debug!(
@@ -91,7 +97,7 @@ fn run_feedback_child(method: HTTPMethod, use_json: bool) {
     );
     assert_payloads_are_application_records(&observed, expected_method);
 
-    println!("flush-begin");
+    emit("flush-begin");
     let (root_flushed, transport_flushed) = flush_loggers();
     assert!(
         root_flushed,
@@ -101,19 +107,19 @@ fn run_feedback_child(method: HTTPMethod, use_json: bool) {
         transport_flushed,
         "the non-HTTP collector should acknowledge flush"
     );
-    println!("flush-end");
+    emit("flush-end");
 
     assert_collected_non_http_records(&collector_path);
     assert_quiet_after_expected_deliveries(&collector);
 
     Python::attach(|_| manager::reset_manager());
-    println!("close-end");
+    emit("close-end");
     collector
         .stop_and_join(Duration::from_secs(2))
         .expect("collector thread should stop");
-    println!("server-stopped");
-    println!("request-count=2");
-    println!("child-complete");
+    emit("server-stopped");
+    emit("request-count=2");
+    emit("child-complete");
 }
 
 /// Install the global bridge and configure the four loggers under test.
