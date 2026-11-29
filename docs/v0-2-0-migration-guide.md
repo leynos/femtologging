@@ -582,7 +582,8 @@ Two related changes:
 
 - Once a `close()` has started, other threads see a closed handler: `handle()`
   raises `RuntimeError`, `flush()` returns `False`, and a second `close()`
-  waits for the first. The timed-rotating handler now raises the same class; see
+  waits for the first. The timed-rotating handler raises the same class from
+  the release that contains this normalization; 0.2.0b1 predates it. See
   [task 25](#25-catch-runtimeerror-from-the-timed-rotating-handler).
 - `close()` now waits at most one second for the worker, then logs a warning
   and returns. Call it explicitly at shutdown: the destructor holds the GIL
@@ -899,6 +900,10 @@ This affects code that catches `ValueError` from a timed-rotating `handle()`
 call. The message text is unchanged: `Handler error:` followed by `queue full`,
 `handler send timed out after …`, or `handler is closed`.
 
+The 0.2.0b1 beta predates this change: its timed-rotating binding still raises
+`ValueError`. Keep catching `ValueError` on that beta, and apply this section
+when moving to the release that contains the normalization.
+
 ### Before: the old clause only covered the timed-rotating class
 
 <!-- tested-example: migration-timed-rotating-error-before -->
@@ -907,7 +912,7 @@ from femtologging import FemtoTimedRotatingFileHandler
 
 
 def old_style_guard(call) -> str:
-    """Report a handler failure using the pre-0.2.0 timed-rotating class."""
+    """Report a handler failure using the timed-rotating class before this change."""
     try:
         call()
     except ValueError:
