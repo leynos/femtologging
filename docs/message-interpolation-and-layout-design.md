@@ -267,12 +267,14 @@ The distinction is intentional: extending layouts would reinterpret strings
 that currently render literally and would require a separate migration choice.
 
 - Built-in fields remain `name`, `levelname`, `levelno`, `message`, and
-  `asctime`. Other names are looked up in admitted structured metadata. Missing
-  fields render as an empty string without a construction or rendering error.
-  In particular, `created`, `lineno`, `pathname`, `funcName`, `thread`, and
-  `process` are not automatic aliases for record attributes. They are empty
-  unless the same name exists in admitted structured metadata. Do not add
-  aliases or reject these names at construction in this workstream.
+  `asctime` and take precedence over record key-values. Other names are looked
+  up directly in the record's `key_values`. Missing fields render as an empty
+  string without a construction or rendering error. Names such as `created`,
+  `lineno`, `pathname`, `funcName`, `thread`, and `process` have no built-in
+  field mapping and normal context and `extra` admission rejects them as
+  reserved. Direct Rust construction with `FemtoLogRecord::with_metadata` can
+  supply them because that constructor skips admission. The renderer uses such
+  values when present. Preserve this lookup policy in both styles.
 - Directives remain `%(field)s`, `%(field)d`, `%(field)f`, and `%%`. String
   conversion uses the field text; integer conversion parses a signed 64-bit
   integer; float conversion parses a 64-bit float and prints six fractional
@@ -473,6 +475,12 @@ this integration. Pin today's `basicConfig(format=...)` rejection as
 `TypeError` before adding support. Assert output after deterministic drain, not
 just a configuration snapshot, and control time when asserting timestamps or
 rollover behaviour.
+
+Also pin the admission boundary. Assert that Python context and `extra` reject
+reserved names such as `created` and `lineno`. A native formatter test must
+render those same names from a record built directly with
+`FemtoLogRecord::with_metadata` and show that a metadata entry cannot override
+a built-in field such as `message`.
 
 Use Rust proptest to generate malformed percent directives from known invalid
 forms, followed by a separator and a valid field or `%%`. Compare rendered

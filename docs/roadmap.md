@@ -329,11 +329,14 @@ the proposed contract; these tasks do not describe released functionality.
   malformed syntax, and literal width/precision via `dictConfig()`. Exercise
   `FormatterBuilder` with stream, file, rotating, and timed-rotating handlers.
   Cover percent parser recovery with generated malformed directives and valid
-  suffixes in Rust proptest. Replace the brace-looking registration-only BDD
-  scenario with percent rendering through `FormatterBuilder`, `ConfigBuilder`,
-  and `dictConfig()`. Pin current `basicConfig(format=...)` rejection as
-  `TypeError`; no new-feature prerequisite or runtime change belongs to this
-  task. See [existing-layout baseline][layout-baseline].
+  suffixes in Rust proptest. Assert reserved-name rejection at normal Python
+  admission and rendering from directly constructed Rust metadata, with
+  built-in fields taking precedence. Replace the brace-looking
+  registration-only BDD scenario with percent rendering through
+  `FormatterBuilder`, `ConfigBuilder`, and `dictConfig()`. Pin current
+  `basicConfig(format=...)` rejection as `TypeError`; no new-feature
+  prerequisite or runtime change belongs to this task. See
+  [existing-layout baseline][layout-baseline].
 - [ ] 3.5.7. Wire INI formatter definitions and handler references through
   `fileConfig()` to `dictConfig()` and `ConfigBuilder.with_formatter`. Requires
   3.5.3, 3.5.4, 3.5.6. Remove the guards that disable the existing parser.
