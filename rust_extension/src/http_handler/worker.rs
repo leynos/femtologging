@@ -47,8 +47,9 @@ use crate::{
 use super::{
     config::{HTTPHandlerConfig, SerializationFormat},
     queue::{
-        HTTPCommand, discard_rest, flush_drops, flush_drops_naming_cause, warn_cumulative_drops,
-        warn_discarded, warn_drops_naming_cause,
+        HTTPCommand, discard_rest, flush_drops, warn_cumulative_drops, warn_discarded,
+        warn_drops_naming_cause, warn_permanent_drops, warn_serialization_drops,
+        warn_shutdown_drops,
     },
     response::ResponseClass,
     serialize::{serialize_json, serialize_url_encoded},
@@ -141,7 +142,7 @@ impl Worker {
             Ok(p) => p,
             Err(err) => {
                 warn!("FemtoHTTPHandler serialization error: {err}");
-                self.warn_serialization_drops();
+                warn_serialization_drops(&self.warner);
                 return;
             }
         };
@@ -161,11 +162,11 @@ impl Worker {
     fn send_request(&mut self, payload: &str) {
         loop {
             if self.signal.is_aborted() {
-                self.warn_shutdown_drops();
+                warn_shutdown_drops(&self.warner);
                 return;
             }
             let Some(attempt) = self.agent_for_attempt() else {
-                self.warn_shutdown_drops();
+                warn_shutdown_drops(&self.warner);
                 return;
             };
             let now = Instant::now();
@@ -183,7 +184,7 @@ impl Worker {
                 }
                 Ok(ResponseClass::Permanent) => {
                     warn!("FemtoHTTPHandler received permanent error (4xx), dropping record");
-                    self.warn_permanent_drops();
+                    warn_permanent_drops(&self.warner);
                     return;
                 }
                 Err(err) => match self.should_retry(err, now) {
@@ -251,7 +252,7 @@ impl Worker {
     fn should_retry(&mut self, err: &'static str, now: Instant) -> bool {
         warn!("FemtoHTTPHandler request failed: {err}");
         if self.signal.is_shutting_down() {
-            self.warn_shutdown_drops();
+            warn_shutdown_drops(&self.warner);
             return false;
         }
         let Some(delay) = self.backoff.next_sleep(now) else {
@@ -261,26 +262,10 @@ impl Worker {
         match self.signal.wait(delay) {
             WaitOutcome::Elapsed => true,
             WaitOutcome::ShutdownRequested | WaitOutcome::Aborted => {
-                self.warn_shutdown_drops();
+                warn_shutdown_drops(&self.warner);
                 false
             }
         }
-    }
-
-    /// Count a serialization drop; invalid input increments the drop count.
-    fn warn_serialization_drops(&self) {
-        warn_drops_naming_cause(&self.warner, "serialization failure");
-    }
-
-    /// Count a permanent failure; a non-retryable 4xx increments the drop count.
-    fn warn_permanent_drops(&self) {
-        warn_drops_naming_cause(&self.warner, "permanent error");
-    }
-
-    /// Count an abandoned retry; close increments the shutdown drop count.
-    fn warn_shutdown_drops(&self) {
-        self.warner.record_drop();
-        flush_drops_naming_cause(&self.warner, "abandoned retry during shutdown");
     }
 
     /// Handles a flush command by immediately acknowledging completion.

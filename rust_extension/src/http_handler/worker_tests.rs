@@ -135,8 +135,8 @@ fn a_flush_reports_the_workers_suppressed_drop_before_acknowledging() {
     worker.warner = RateLimitedWarner::with_clock(Duration::from_secs(5), Arc::new(FixedClock));
     // Two delivery failures inside one interval: the first warns, the second is
     // suppressed and stays pending, which is the count a flush has to report.
-    worker.warn_permanent_drops();
-    worker.warn_permanent_drops();
+    warn_permanent_drops(&worker.warner);
+    warn_permanent_drops(&worker.warner);
     let _ = take_logged_messages();
 
     let (ack_tx, ack_rx) = bounded(0);
@@ -169,7 +169,7 @@ fn shutdown_drop_is_logged_inside_the_warning_interval() {
     worker.warner.record_drop();
     worker.warner.warn_if_due(|_| {});
 
-    worker.warn_shutdown_drops();
+    warn_shutdown_drops(&worker.warner);
 
     let messages = crate::handlers::file::test_support::take_logged_messages();
     assert!(messages.iter().any(|entry| {
