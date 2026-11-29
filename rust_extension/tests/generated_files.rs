@@ -111,14 +111,22 @@ impl Crate {
 /// Create a temporary crate root with the generated directory in place.
 #[fixture]
 fn crate_root() -> Crate {
-    let temp = tempfile::tempdir()
-        .unwrap_or_else(|err| panic!("a temporary directory should exist: {err}"));
-    let path =
-        Utf8Path::from_path(temp.path()).unwrap_or_else(|| panic!("temporary paths are UTF-8"));
-    let dir = Dir::open_ambient_dir(path, ambient_authority())
-        .unwrap_or_else(|err| panic!("the crate root should open: {err}"));
-    dir.create_dir_all(GENERATED_DIR)
-        .unwrap_or_else(|err| panic!("the generated directory should be created: {err}"));
+    let temp = match tempfile::tempdir() {
+        Ok(temp) => temp,
+        Err(err) => panic!("a temporary directory should exist: {err}"),
+    };
+    let path = match Utf8Path::from_path(temp.path()) {
+        Some(path) => path,
+        None => panic!("temporary paths are UTF-8"),
+    };
+    let dir = match Dir::open_ambient_dir(path, ambient_authority()) {
+        Ok(dir) => dir,
+        Err(err) => panic!("the crate root should open: {err}"),
+    };
+    match dir.create_dir_all(GENERATED_DIR) {
+        Ok(()) => {}
+        Err(err) => panic!("the generated directory should be created: {err}"),
+    }
     Crate { _temp: temp, dir }
 }
 
@@ -172,9 +180,10 @@ fn publishing_replaces_a_module_without_leaving_a_temporary_file(crate_root: Cra
 #[rstest]
 fn each_publication_takes_its_own_temporary_name() {
     let examples = examples(&["example"]);
-    let example = examples
-        .first()
-        .unwrap_or_else(|| panic!("the example should be extracted"));
+    let example = match examples.first() {
+        Some(example) => example,
+        None => panic!("the example should be extracted"),
+    };
 
     let first = temporary_name(example);
     let second = temporary_name(example);

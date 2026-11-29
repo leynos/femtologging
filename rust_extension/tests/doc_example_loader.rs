@@ -48,12 +48,15 @@ fn a_marked_rust_fence_is_extracted() {
 #[case("rust,no_run,edition2021")]
 fn info_string_options_keep_the_language(#[case] opening: &str) {
     let guide = format!("<!-- tested-example: example -->\n```{opening}\nfn demo() {{}}\n```\n");
-    let examples =
-        extract_examples(&guide).unwrap_or_else(|err| panic!("the guide should be valid: {err}"));
+    let examples = match extract_examples(&guide) {
+        Ok(examples) => examples,
+        Err(err) => panic!("the guide should be valid: {err}"),
+    };
     assert_eq!(examples.len(), 1, "the fence should still be Rust");
-    let example = examples
-        .first()
-        .unwrap_or_else(|| panic!("the guide should hold one example"));
+    let example = match examples.first() {
+        Some(example) => example,
+        None => panic!("the guide should hold one example"),
+    };
     assert_eq!(
         example.source, "fn demo() {}\n",
         "the fence body should be published unchanged"
