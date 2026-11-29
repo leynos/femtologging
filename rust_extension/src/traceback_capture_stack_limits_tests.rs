@@ -59,7 +59,16 @@ fn capture_stack_with_test_limits(
     Ok((functions, omitted, lower_bound))
 }
 
-/// Run `source` in a fresh namespace with the stack helper and `max_frames`
+/// The ceilings one stack-capture test applies.
+#[derive(Clone, Copy)]
+struct StackCeilings {
+    /// Maximum frames retained.
+    max_frames: usize,
+    /// Aggregate byte allowance, or `None` for the default.
+    max_aggregate_bytes: Option<usize>,
+}
+
+/// Run `source` in a fresh namespace with the stack helper and `ceilings`
 /// installed, then call the zero-argument `entry` and read back its result.
 ///
 /// The helper is deliberately absent from the real extension module, so the test
@@ -76,8 +85,7 @@ fn capture_stack_from(
     py: Python<'_>,
     source: &std::ffi::CStr,
     entry: &str,
-    max_frames: usize,
-    max_aggregate_bytes: Option<usize>,
+    ceilings: StackCeilings,
 ) -> (Vec<String>, Option<u32>, bool) {
     let globals = PyDict::new(py);
     let module = PyModule::new(py, "_capture_limit_test_support")
@@ -90,10 +98,10 @@ fn capture_stack_from(
         .set_item("capture_stack_with_test_limits", helper)
         .expect("helper should be visible to the script");
     globals
-        .set_item("max_frames", max_frames)
+        .set_item("max_frames", ceilings.max_frames)
         .expect("the ceiling should be visible to the script");
     globals
-        .set_item("max_aggregate_bytes", max_aggregate_bytes)
+        .set_item("max_aggregate_bytes", ceilings.max_aggregate_bytes)
         .expect("the aggregate allowance should be visible to the script");
     py.run(source, Some(&globals), None)
         .expect("stack helper script should run");
@@ -132,8 +140,10 @@ def capstack():
     return capture_stack_with_test_limits(max_frames, max_aggregate_bytes)
 ",
             "level_four",
-            3,
-            None,
+            StackCeilings {
+                max_frames: 3,
+                max_aggregate_bytes: None,
+            },
         );
 
         assert_eq!(
@@ -177,8 +187,10 @@ def one():
     return capture_stack_with_test_limits(max_frames, max_aggregate_bytes)
 ",
             "four",
-            2,
-            None,
+            StackCeilings {
+                max_frames: 2,
+                max_aggregate_bytes: None,
+            },
         );
 
         assert_eq!(functions.len(), 2, "the ceiling should bound the payload");
@@ -201,8 +213,10 @@ def inner():
     return capture_stack_with_test_limits(max_frames, max_aggregate_bytes)
 ",
             "outer",
-            8,
-            None,
+            StackCeilings {
+                max_frames: 8,
+                max_aggregate_bytes: None,
+            },
         );
 
         assert_eq!(
@@ -237,8 +251,10 @@ def outer():
     return inner()
 ",
             "outer",
-            8,
-            Some(1),
+            StackCeilings {
+                max_frames: 8,
+                max_aggregate_bytes: Some(1),
+            },
         );
 
         assert!(

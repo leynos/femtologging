@@ -196,6 +196,9 @@ ExecPlan files are excluded from every size count.
   live-stack frame refused by the budget did not set
   `frames_omitted_is_lower_bound`. The stack test harness now takes an optional
   aggregate budget, and a new case proves the refusal is a lower bound.
+- [x] (2026-11-29) Hosted CodeScene caught the stack harness's new fifth
+  parameter (`capture_stack_from`); the two ceilings now travel in a
+  `StackCeilings` value, restoring the file to 10.00.
 - [ ] `EP-M10` final gate re-run on the review-fix head, PR merge.
 - [ ] Post-merge: verify `Coverage (main)` publishes and uploads the report.
   Blocked on the `codescene` environment: its run on the base commit produced
