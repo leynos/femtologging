@@ -123,8 +123,11 @@ pub use exception_schema::{
     MAX_EXCEPTION_PAYLOAD_NODES, MIN_EXCEPTION_SCHEMA_VERSION, PayloadTruncation,
     SchemaVersionError, SchemaVersioned, StackFrame, StackTracePayload, validate_schema_version,
 };
-/// Re-export formatter types.
-pub use formatter::{DefaultFormatter, ExceptionFormat, FemtoFormatter};
+/// Re-export formatter types and payload output limits.
+pub use formatter::{
+    DefaultFormatter, ExceptionFormat, FemtoFormatter, MAX_EXCEPTION_FORMAT_BYTES,
+    MAX_EXCEPTION_FORMAT_DEPTH,
+};
 /// Re-export the base handler trait, wrapper, and flush deadline context.
 pub use handler::{FemtoHandler, FemtoHandlerTrait, FlushContext, HandlerError};
 /// Test-only file-handler construction seam.
