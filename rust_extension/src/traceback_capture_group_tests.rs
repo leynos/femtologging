@@ -278,3 +278,38 @@ raise BrokenGroup('broken', [ValueError('first')])
         assert!(marker.members_truncated);
     });
 }
+
+#[rstest]
+fn a_failed_depth_stop_scan_marks_the_group_as_shortened() {
+    Python::attach(|py| {
+        // With no group depth left, the children are only counted. A count
+        // that cannot even be taken is a loss the group must report, exactly as
+        // the normal member path does.
+        let limits = crate::traceback_capture::CaptureLimits {
+            max_group_depth: 0,
+            ..crate::traceback_capture::CaptureLimits::default()
+        };
+        let payload = capture_raised(
+            py,
+            c"
+class Unreadable(ExceptionGroup):
+    @property
+    def exceptions(self):
+        return 42
+
+raise Unreadable('g', [ValueError('child')])
+",
+            &limits,
+        );
+
+        assert!(payload.exceptions.is_empty());
+        let marker = marker(&payload);
+        assert_eq!(marker.failed_elements, 1);
+        assert_eq!(marker.exceptions_omitted, 0);
+        assert!(
+            marker.members_truncated,
+            "an unreadable child collection shortens the group"
+        );
+        assert!(!marker.budget_exhausted);
+    });
+}

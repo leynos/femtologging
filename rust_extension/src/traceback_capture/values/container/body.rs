@@ -66,9 +66,13 @@ impl ContainerBody {
         }
     }
 
-    /// Bytes a complete singleton tuple's trailing comma needs.
+    /// Bytes a prospective singleton tuple's trailing comma needs.
+    ///
+    /// The reservation is made before any entry is admitted: the comma is added
+    /// after the last entry, so a one-entry tuple whose entry exactly fills the
+    /// body would otherwise exceed the ceiling by that byte.
     fn reserved_comma(&self, frame: &ContainerFrame<'_>) -> usize {
-        usize::from(is_single_tuple(frame.kind, 0, self.offered))
+        usize::from(is_single_tuple(frame.kind, 1, self.offered))
     }
 
     /// Render one entry; returns false when the cut stops the loop.

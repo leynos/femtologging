@@ -261,3 +261,23 @@ fn a_group_member_sequence_reports_a_truncated_tail() {
         assert!(marker(&payload).args_truncated);
     });
 }
+
+#[test]
+fn a_summarized_group_member_marks_the_sequence_as_truncated() {
+    Python::attach(|py| {
+        // A nested exception is replaced by a short summary, so the assembled
+        // member sequence fits its byte ceiling even though the member's own
+        // representation was cut. The marker must still report the shortening.
+        let payload = capture_raised(
+            py,
+            c"raise ExceptionGroup('g', [ValueError('x')])",
+            &CaptureLimits::default(),
+        );
+
+        assert_eq!(payload.args_repr[1], "[ValueError(...)]");
+        assert!(
+            marker(&payload).args_truncated,
+            "a member replaced by a summary shortens the member sequence"
+        );
+    });
+}

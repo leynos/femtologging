@@ -102,3 +102,22 @@ fn a_shortened_tuple_keeps_what_fits(
         assert!(rendered.clipped);
     });
 }
+
+#[test]
+fn a_singleton_tuple_reserves_its_trailing_comma() {
+    Python::attach(|py| {
+        let tuple = PyTuple::new(py, [1]).expect("tuple should build");
+
+        let complete = render(tuple.as_any(), 4, 0).expect("a tuple should render");
+        assert_eq!(complete.text, "(1,)", "a four-byte ceiling fits the comma");
+        assert!(!complete.truncated);
+
+        let tight = render(tuple.as_any(), 3, 0).expect("a tuple should render");
+        assert!(
+            tight.text.len() <= 3,
+            "the comma reservation must keep the rendering inside the ceiling: {:?}",
+            tight.text
+        );
+        assert!(tight.truncated, "a cut rendering must say so");
+    });
+}

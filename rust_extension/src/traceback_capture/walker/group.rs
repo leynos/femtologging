@@ -66,7 +66,7 @@ impl Walker<'_> {
         let bounded = bounded_sequence(children, 0);
         record_scan_failure(bounded.failed, marker);
         marker.exceptions_omitted = as_u32(bounded.omitted);
-        marker.members_truncated = bounded.omitted > 0;
+        marker.members_truncated = bounded.omitted > 0 || bounded.failed;
         self.exhausted |= bounded.omitted > 0;
     }
 

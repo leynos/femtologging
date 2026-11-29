@@ -30,6 +30,8 @@ struct MemberScan {
     failed: u32,
     /// Members represented so far.
     kept: usize,
+    /// Whether a retained member's representation was shortened.
+    shortened: bool,
     /// Whether the width ceiling stopped the scan.
     tail: bool,
 }
@@ -61,7 +63,10 @@ impl MemberScan {
     /// Render one member's representation, or its failure placeholder.
     fn push_repr(&mut self, item: &Bound<'_, PyAny>, limits: &CaptureLimits) {
         match values::repr_bounded(item, limits.max_arg_bytes) {
-            Some(text) if !text.failed => self.rendered.push_str(&text.text),
+            Some(text) if !text.failed => {
+                self.shortened |= text.truncated;
+                self.rendered.push_str(&text.text);
+            }
             _ => {
                 self.failed = self.failed.saturating_add(1);
                 self.rendered.push_str("<repr conversion failed>");
@@ -78,7 +83,7 @@ impl MemberScan {
             self.rendered.push_str(TRUNCATION_SUFFIX);
         }
         self.rendered.push(']');
-        let was_shortened = self.tail || self.rendered.len() > limit;
+        let was_shortened = self.tail || self.shortened || self.rendered.len() > limit;
         let bounded = values::clamp(self.rendered, limit);
         BoundedText {
             truncated: bounded.truncated || was_shortened,
