@@ -1,0 +1,422 @@
+# Clear the CodeScene code-health findings from PR #676 on main
+
+This ExecPlan (execution plan) is a living document. The sections `Constraints`,
+`Tolerances`, `Risks`, `Progress`, `Surprises & discoveries`, `Decision log`,
+`Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
+be kept up to date as work proceeds.
+
+Status: IN PROGRESS
+
+Branch: `issue-700-clear-the-codescene-code-health-findings-from-pr-676-on-main`
+
+Issue: <https://github.com/leynos/femtologging/issues/700>
+
+## Purpose / big picture
+
+PR #676 ("Bound exception payload capture and contain stringification")
+squash-merged into `main` as commit `4a5daa23` while its CodeScene delta check
+was red. CodeScene never analyses `main` commits directly, and the
+`Coverage (main)` workflow that publishes the trunk report has failed before
+producing its `codescene-report` artefact since before that merge (see issue
+699). The delta findings introduced by #676 are therefore neither tracked nor
+cleared on the trunk.
+
+This plan does three things:
+
+1. Restore main-branch CodeScene publication by making the release-verification
+   test independent of an installed CPython 3.12, while leaving the production
+   CPython 3.12 wheel contract untouched. This closes issue #699's test-lane
+   half without editing any workflow file.
+2. Refactor the five methods that CodeScene flags with "Bumpy Road Ahead" (and
+   the associated complex, large and argument-count findings) into small,
+   ordered helpers that preserve the captured-payload semantics exactly.
+3. Remove the remaining argument-count and code-duplication advisories in the
+   capture, formatter, logger and frame-filter modules, using small value
+   types and local test helpers rather than CodeScene configuration.
+
+A reader can observe success by running `cs delta origin/main` on the finished
+branch and seeing no findings, by running the focused capture tests and the
+full repository gates green, and by watching the post-merge `Coverage (main)`
+run publish the `codescene-report` artefact and upload it.
+
+## Constraints
+
+- Do not edit workflow files under `.github/workflows/` or ADR-0009. The
+  publication fix must be test-side only.
+- Preserve the production contract that release wheels are built and probed
+  with CPython 3.12; only the *test* that replays a workflow step becomes
+  interpreter-independent.
+- Payload semantics must not change: traversal and spend order (type/module,
+  message, frames, args, notes, descendants), shared budgets, root-only
+  `budget_exhausted`, active-path identity checks, sibling depth inheritance,
+  the visit allowance that does not mark exhaustion, and every omission,
+  failure and truncation flag.
+- The public exception and stack schema (schema version 1) is unchanged.
+- Files must stay under 400 lines (`AGENTS.md`).
+- Clippy warnings are denied; Whitaker's cognitive-complexity ceiling is 9.
+- Comments and documentation use en-GB-oxendict spelling.
+- Never read or mutate the process environment ambiently (ADR-0006).
+- Do not add repository-wide CodeScene configuration; that belongs to #633.
+  Suppressions, if any survive, are PR-level and must record a reason.
+- Commit only changes that pass the gates; run gates sequentially for this
+  worktree only and let Cargo and the compile pool queue the work.
+
+## Tolerances (exception triggers)
+
+- Files: if implementation changes more than 24 non-ExecPlan files, stop and
+  escalate.
+- Code: if the change exceeds 1200 net lines of code (production source and
+  tests), stop and escalate. Count with
+  `git diff --numstat origin/main -- 'rust_extension/**' 'tests/**'`.
+- Configuration: no configuration change is expected. If one exceeds 20 net
+  lines, stop and escalate.
+- Documentation: if non-ExecPlan documentation changes exceed 80 net lines,
+  stop and escalate.
+- Interface: if a public Python API or the payload schema must change, stop and
+  escalate.
+- Dependencies: no new dependency is authorized; stop if one is needed.
+- Iterations: if a gate still fails after three fix attempts for the same root
+  cause, stop and escalate.
+- Ambiguity: if local and hosted CodeScene disagree, record both and stop
+  rather than guessing.
+
+ExecPlan files are excluded from every size count.
+
+## Risks
+
+- Risk: CodeScene scores are computed from whole-file statistics (mean
+  cyclomatic complexity, mean argument count), so a localised refactor may
+  leave a file below 9.00. Severity: medium. Likelihood: medium. Mitigation:
+  iterate against `cs check` and `cs delta origin/main` until both are clean.
+- Risk: the refactor silently changes payload contents or markers.
+  Severity: high. Likelihood: medium. Mitigation: add characterization tests
+  first, then refactor; run the focused capture suite after each method.
+- Risk: hosted CodeScene uses a different base or engine version than the local
+  CLI. Severity: low. Likelihood: medium. Mitigation: compare against
+  `origin/main`, record the CLI version, and reconcile on the PR.
+- Risk: the `Coverage (main)` 3.13/3.14 lanes fail for another reason after the
+  test fix. Severity: medium. Likelihood: medium. Mitigation: validate the
+  sdist tests under a 3.13 or 3.14 interpreter before pushing.
+- Risk: the compile pool is shared and busy, making gate runs slow.
+  Severity: low. Likelihood: high. Mitigation: start each gate once and let it
+  queue; do not retry or duplicate builds.
+
+## Progress
+
+- [x] (2026-11-29) Reconnaissance: reproduced the delta with
+  `cs delta 4a5daa23^ 4a5daa23 --output-format json`; read every affected
+  module and test.
+- [x] (2026-11-29) Renamed the branch, set the Lody session title, and posted
+  the session link on issue #700.
+- [ ] `EP-M1` interpreter-independent release-verification test and regression
+  test.
+- [ ] `EP-M2` characterization tests for group, note, shortened-tuple and
+  group-member behaviour.
+- [ ] `EP-M3` refactor `Walker::retain_group`.
+- [ ] `EP-M4` refactor `collect_traceback_frames`.
+- [ ] `EP-M5` refactor `build_message`.
+- [ ] `EP-M6` refactor `group_members_text`.
+- [ ] `EP-M7` refactor `finish_body` with `render_entries`.
+- [ ] `EP-M8` refactor `retain_notes`.
+- [ ] `EP-M9` argument and duplication advisories.
+- [ ] `EP-M10` full gates, CodeScene delta, execplan closure and PR.
+- [ ] Post-merge: verify `Coverage (main)` publishes and uploads the report.
+
+## Surprises & discoveries
+
+- Observation: the local delta reports more findings than the issue table.
+  Besides the listed ones it also reports `render_args` as a complex method,
+  `joined_args` as a Bumpy Road, `retain_notes` as a large method, and
+  argument-count and module-aggregate findings on `walker.rs` and `frames.rs`.
+  Evidence: `/tmp/issue700/cs-baseline.json` from `cs delta 4a5daa23^
+  4a5daa23`. Impact: the refactor must clear whole-file findings, not only the
+  five named Bumpy Road methods, or the two files stay below 9.00.
+- Observation: `frames.rs` reaches S=34 mean-argument units across 7 functions
+  at 4.86 average, above the 4.00 advisory threshold. Evidence: `cs check
+  rust_extension/src/traceback_capture/frames.rs`. Impact: grouping the
+  capture context reduces both collectors' argument counts at once.
+
+## Decision log
+
+- D1. Keep the publication fix test-side. Rationale: the issue's suggested
+  work and the coding plan forbid workflow edits, and the workflow already
+  separates measurement from upload. Date/Author: 2026-11-29, agent.
+- D2. Introduce a small capture-context value (Python handle, limits, budget,
+  marker) shared by the frame collectors. Rationale: it removes repeated
+  argument lists from `frames.rs` and lowers the module's mean argument count
+  without hiding state that the collectors genuinely share. Date/Author:
+  2026-11-29, agent.
+- D3. Use local test helpers and `rstest` cases for the duplication findings
+  rather than suppressions. Rationale: the flagged parallels are structural,
+  not intentional assertion tables, except where noted in EP-M9. Date/Author:
+  2026-11-29, agent.
+
+## Outcomes & retrospective
+
+To be completed at EP-M10 and after the post-merge coverage run.
+
+## Context and orientation
+
+`rust_extension/src/traceback_capture/` implements the bounded exception
+payload used by `rust_extension/src/logger/`. The walker
+(`walker.rs`) traverses an exception graph; `frames.rs` and `frame_build.rs`
+turn tracebacks into schema frames; `message.rs` and `message/build.rs` render
+the message and arguments; `notes.rs` collects `__notes__`;
+`values/container.rs` renders built-in containers; and
+`formatter/python/payload.rs` converts the schema into Python dicts.
+
+The tests that pin this behaviour live beside the modules
+(`traceback_capture_*_tests.rs`, `message_tests.rs`,
+`values/container_tests.rs`) and in
+`tests/test_release_verification_behaviour.py` for the release workflow.
+
+`tests/test_release_verification_behaviour.py::test_checked_in_sdist_verification`
+replays the workflow step "Check source distribution members and release
+features" from `.github/workflows/build-wheels.yml`, which invokes
+`python3.12` directly. The step runs correctly only where an executable named
+`python3.12` is on `PATH`, which is true on the 3.12 lane and false on the
+3.13/3.14 lanes, so `Coverage (main)` fails before the 3.14 lane can upload
+`codescene-report`. `tests/build_tools_support.py` already provides
+`fake_executable`, and the rebuild test already creates a `python3.12` shim;
+only the verification test lacks one.
+
+Budget survey: the affected production files total about 1600 lines, and the
+existing execplans in `docs/execplans/` show refactors of comparable modules
+landing within a few hundred net lines. No previous plan in this repository
+repeatedly raised a line budget, so the code budget above is a contingency
+estimate rather than a measured ceiling.
+
+## Conformance basis
+
+No Terms of Reference or technical-design document exists for this work. The
+governing artefacts are:
+
+- `AGENTS.md` (style, file size, testing and committing rules), inspected at
+  the branch base `3b38eeec`.
+- `docs/developers-guide.md` (gate commands and build standard), same base.
+- ADR-0006 "Environment seam taxonomy" (`docs/adrs/adr-0006-environment-seam-taxonomy.md`).
+- Issue #700 and its linked CodeScene report for PR #676.
+
+Derived requirements and gaps:
+
+- `REQ-publication`: `Coverage (main)` publishes the CodeScene report again.
+- `REQ-bumpy-road`: the critical Bumpy Road rule passes for the five listed
+  methods.
+- `REQ-new-code`: no new file scores below 9.00.
+- `REQ-advisory`: advisory findings are fixed or explicitly suppressed with a
+  recorded reason.
+- `GAP-hardcoded-interpreter`: the sdist verification test requires
+  `python3.12` on `PATH`.
+- `GAP-complexity`: five Bumpy Road methods and several complex, large and
+  argument-heavy helpers.
+- `GAP-duplication`: six modules with flagged duplicated structure.
+
+Trace links:
+
+```plaintext
+REQ-publication -> GAP-hardcoded-interpreter -> EP-M1 -> tests/test_release_verification_behaviour.py
+REQ-bumpy-road -> GAP-complexity -> EP-M3..EP-M8 -> cs delta origin/main
+REQ-new-code -> GAP-complexity -> EP-M3, EP-M4 -> cs check walker.rs, frames.rs
+REQ-advisory -> GAP-duplication -> EP-M9 -> cs delta origin/main
+```
+
+## Verification plan
+
+### Abstract model
+
+A capture is a traversal of an exception graph under `CaptureLimits`, spending
+one shared `CaptureBudget` in a fixed field order and recording omissions in a
+per-node `PayloadTruncation`. The refactor must be observationally identical:
+for every input and limit set, the resulting payload and marker must equal the
+pre-refactor output.
+
+### Invariants and lemmas
+
+- `INV-order`: fields are read and charged in the order type/module, message,
+  frames, args, notes, cause, context, group members.
+- `INV-budget`: only retained bytes and nodes are charged; a refused charge
+  leaves the budget unchanged and records exhaustion.
+- `INV-marker`: every omission, failure and truncation flag that the current
+  code sets is still set, on the same node, with the same count.
+- `INV-descendant`: only the root carries `args_repr`, `notes` and
+  `budget_exhausted`; descendants keep message, frames, links and children.
+- `INV-seam`: the release-verification test sets `PATH` only for its own
+  `run_bash` call and forwards the absolute `sys.executable`.
+
+### Axioms (trusted, not verified here)
+
+- `AXIOM-cpython`: CPython's `BaseException.args`, `__str__` and
+  `co_positions()` behave as documented for 3.12–3.15.
+- `AXIOM-pyo3`: PyO3 0.30.1 attribute and call semantics are as documented.
+- `AXIOM-cs`: the local `cs` CLI computes the same delta as hosted CodeScene
+  for the same base and head.
+
+### Methods per obligation
+
+- Obligation: `INV-order`, `INV-budget`, `INV-marker`, `INV-descendant`.
+  Method: existing unit and behavioural tests plus new characterization tests
+  written before each refactor. Rationale: the behaviour is fully specified by
+  the current tests; new tests pin branches the existing suite does not reach.
+  Domain: exception groups, notes, shortened tuples, group-member iterators.
+  Artefact: `rust_extension/src/traceback_capture_*_tests.rs` and
+  `message_tests.rs`. Evidence:
+  `cargo test --manifest-path rust_extension/Cargo.toml --no-default-features
+  --features python --lib traceback_capture -- --test-threads=1` passes before
+  and after each refactor. Non-vacuity: the new tests must fail against a
+  deliberately broken helper (for example a reordered charge) before the
+  corresponding refactor, and each asserted marker is set by the current code.
+- Obligation: `INV-seam`. Method: a Windows-skipped regression test that runs
+  the real step with no `python3.12` on `PATH` and asserts a nonzero exit and a
+  command-not-found diagnostic. Rationale: it proves the shim is what makes the
+  step pass. Artefact: `tests/test_release_verification_behaviour.py`. Evidence:
+  the new test fails on the pre-fix test body and passes after. Non-vacuity: the
+  positive test asserts the shim recorded an invocation.
+- Obligation: CodeScene thresholds. Method: local `cs check` and
+  `cs delta origin/main`, then hosted checks on the PR. Rationale: the gate is
+  the hosted result; the local CLI is the same engine. Evidence: zero findings
+  in `cs delta origin/main --output-format json` and green CodeScene checks on
+  the PR head. Non-vacuity: the baseline run on `4a5daa23^..4a5daa23` shows the
+  findings the refactor must remove.
+
+### Formal verification decision
+
+No new invariant requires model checking or formal proof: the change is a
+behaviour-preserving decomposition plus a test seam, verified by the existing
+suite, characterization tests and the CodeScene gate. Stronger methods would
+not verify the third-party APIs the capture depends on.
+
+### Suggested BDD features
+
+The repository has no BDD runner; the focused Rust tests and pytest cases below
+exercise the same scenarios. Proposed text, for documentation only:
+
+```gherkin
+Feature: Bounded exception capture stays observable after refactoring
+  Scenario: A group with more members than the width ceiling
+    Given an exception group holding five members and a width ceiling of two
+    When the payload is captured
+    Then two members are retained and three are reported omitted
+  Scenario: A release step that calls python3.12
+    Given no python3.12 executable on PATH
+    When the sdist verification step runs
+    Then it fails with a command-not-found diagnostic
+```
+
+## Plan of work
+
+### `EP-M1` interpreter-independent release-verification test
+
+In `tests/test_release_verification_behaviour.py`, create
+`tmp_path/bin/python3.12` with `fake_executable` from
+`tests/build_tools_support.py`, forwarding stdin and all arguments to the
+shell-quoted absolute `sys.executable` and recording each invocation. Override
+`PATH` only for the relevant `run_bash` call, with the shim directory first and
+`os.defpath` after it. Keep the three parametrized cases and exact assertions,
+and assert that the shim ran. Add a Windows-skipped regression test that runs
+the real extracted step without `python3.12` on `PATH` and asserts a nonzero
+exit and a command-not-found diagnostic. Leave
+`test_checked_in_sdist_rebuild_requires_one_wheel` unchanged.
+
+### `EP-M2` characterization tests
+
+Add tests before changing production capture code: group width/depth omission
+counts, note scan and charge rules, shortened-tuple rendering, and
+group-member iterator behaviour. Confirm they pass on unmodified production
+code.
+
+### `EP-M3`..`EP-M8` method refactors
+
+Refactor in this order, running the focused capture suite and `make lint-rust`
+after each:
+
+1. `Walker::retain_group` — split width/depth handling from member retention.
+2. `collect_traceback_frames` — extract the chain scan and the conversion loop.
+3. `build_message` — turn the dispatch chain into ordered helpers.
+4. `group_members_text` — extract the member reader and the bracket assembly.
+5. `finish_body` with `render_entries` — bundle container layout in a value.
+6. `retain_notes` — extract the scan state and the retention step.
+
+Also reduce `capture_exception_payload`, `Walker::visit` and
+`Walker::retain_link` argument counts, and `lookup_source_line`, so the module
+aggregates fall below their advisory thresholds.
+
+### `EP-M9` argument and duplication advisories
+
+In `frame_build.rs`, pass a source-location value containing the original
+`co_filename` and the resolved line number alongside `FrameRequest`. In
+`formatter/python/payload.rs`, extract a conditional-field setter shared by the
+string-list and frame-list setters. In the listed tests, extract local helpers
+and `rstest` cases while keeping distinct assertions independently
+identifiable. Split `exception_payload_preserves_markers_at_every_level` into
+builders and per-level assertions.
+
+### `EP-M10` verification and delivery
+
+Run `make check-fmt`, the four focused capture lanes, `make test`,
+`make lint-rust`, and `cs delta origin/main`. Update this ExecPlan, commit,
+push, open a draft PR, run CodeRabbit reviews, and merge when the PR reaches
+equilibrium.
+
+## Concrete steps
+
+Working directory: repository root.
+
+```plaintext
+Red:  python -m pytest tests/test_release_verification_behaviour.py -k sdist
+      -> the new no-python3.12 regression test fails for the intended reason
+Green: same command with the shim in place -> all sdist cases pass
+Focused Rust:
+      PYO3_USE_ABI3_FORWARD_COMPATIBILITY=0 cargo test \
+        --manifest-path rust_extension/Cargo.toml --no-default-features \
+        --features python --lib traceback_capture -- --test-threads=1
+Gates: make check-fmt; make test; make lint-rust
+CodeScene: cs delta origin/main --output-format json
+```
+
+## Validation and acceptance
+
+- The sdist verification test passes under Python 3.13 or 3.14 with
+  `env -u PYTHONPATH`.
+- The regression test fails when the shim is absent.
+- The focused capture suite passes after each refactor.
+- `cs delta origin/main --output-format json` reports no findings.
+- `cs check` reports at least 9.00 for `walker.rs` and `frames.rs`.
+- `make test` and `make lint-rust` pass.
+- Post-merge `Coverage (main)` publishes `codescene-report` and uploads it on
+  both affected lanes.
+
+## Idempotence and recovery
+
+Every step is re-runnable. The shim lives in `tmp_path` and disappears with the
+test. Refactors are committed one method at a time so a failed milestone can be
+reverted without losing earlier work.
+
+## Artefacts and notes
+
+Baseline delta summary (reconnaissance):
+
+```plaintext
+walker.rs 8.36: retain_group complex(13)/bumpy(3); module mean complexity 5.00;
+                mean args 4.57; capture_exception_payload(5), visit(5), retain_link(6)
+frames.rs 8.81: collect_traceback_frames complex(11), args(5); module mean 4.86
+container.rs 9.14: render_entries large(73)/args(6); finish_body bumpy/args(7)
+frame_build.rs 9.68: lookup_source_line args(6)
+message.rs 9.22: group_members_text complex(13)/bumpy; render_args complex(10)
+message/build.rs 9.09: build_message bumpy; joined_args bumpy; module mean 4.22
+notes.rs 9.44: retain_notes complex(13)/bumpy/large(73)
+payload.rs 9.38: duplication set_string_list_item/set_frame_list_item
+frame_filter_truncation_tests.rs 9.55: large method(79)
+plus duplication in five other test modules
+```
+
+## Interfaces and dependencies
+
+- New internal value types only: a capture context for the frame collectors and
+  a source-location value for `frame_build.rs`. Both stay `pub(super)`/private.
+- No new dependencies.
+- `tests/build_tools_support.fake_executable` is reused rather than duplicated.
+
+## Revision note
+
+- 2026-11-29: Initial plan written from the issue, the task's coding plan and
+  local `cs` reconnaissance. No revisions yet.
