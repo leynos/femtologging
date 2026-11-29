@@ -24,8 +24,8 @@ import pytest
 import femtologging
 from scripts import release_wheel_http, release_wheel_probe
 from tests import conftest
+from tests import release_workflow_helpers as release_helpers
 from tests.make_contract_helpers import sole_workflow_step
-from tests.release_workflow_helpers import run_bash
 
 _REQUIRED = {
     "PKG-INFO",
@@ -70,7 +70,11 @@ def test_checked_in_sdist_verification(
         "verify-wheel-install",
         "Check source distribution members and release features",
     )
-    result = run_bash(str(step["run"]), tmp_path, {"SDIST_PATH": str(archive)})
+    result = release_helpers.run_bash(
+        release_helpers.with_running_interpreter(str(step["run"])),
+        tmp_path,
+        {"SDIST_PATH": str(archive)},
+    )
     if expected is None:
         assert result.returncode == 0, result.stderr
     else:
@@ -351,9 +355,14 @@ def test_checked_in_sdist_rebuild_requires_one_wheel(
     """The real rebuild step rejects missing or duplicate build outputs."""
     import os
 
+    step = sole_workflow_step(
+        ".github/workflows/build-wheels.yml",
+        "verify-wheel-install",
+        "Rebuild the sdist and install it in a fresh environment",
+    )
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    python = bin_dir / "python3.12"
+    python = bin_dir / release_helpers.python_interpreter_command(str(step["run"]))
     python.write_text(
         '#!/bin/bash\nmkdir -p "$3/bin"\n'
         'printf "#!/bin/bash\\nexit 0\\n" > "$3/bin/python"\n'
@@ -369,12 +378,7 @@ def test_checked_in_sdist_rebuild_requires_one_wheel(
     )
     python.chmod(0o755)
     uv.chmod(0o755)
-    step = sole_workflow_step(
-        ".github/workflows/build-wheels.yml",
-        "verify-wheel-install",
-        "Rebuild the sdist and install it in a fresh environment",
-    )
-    result = run_bash(
+    result = release_helpers.run_bash(
         str(step["run"]),
         tmp_path,
         {

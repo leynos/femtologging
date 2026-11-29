@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
+import shlex
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] the tests execute checked-in workflow scripts
 import sys
@@ -177,3 +179,76 @@ def write_argument_recorder(directory: Path, name: str, body: str) -> Path:
     executable.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
     executable.chmod(0o755)
     return executable
+
+
+# The release workflow pins CPython 3.12 because its job installs it, but the
+# test lanes run several interpreters. Match only a command at the start of a
+# line so heredoc content is left untouched.
+_PYTHON_COMMAND = re.compile(r"(?m)^([ \t]*)(python3(?:\.\d+)?)(?=[ \t])")
+
+
+def _find_python_command(script: str) -> re.Match[str]:
+    """Return the first line-leading Python 3 command in *script*.
+
+    Returns
+    -------
+    re.Match[str]
+        The match whose second group is the command word.
+
+    Raises
+    ------
+    ValueError
+        If *script* has no Python 3 interpreter command.
+    """
+    match = _PYTHON_COMMAND.search(script)
+    if match is None:
+        message = "The step script has no Python 3 interpreter command"
+        raise ValueError(message)
+    return match
+
+
+def python_interpreter_command(script: str) -> str:
+    r"""Return the Python 3 command a checked-in step script invokes.
+
+    The release job and the test lanes name the interpreter in the workflow
+    step rather than in the test. Reading the name from the script keeps test
+    doubles aligned with the checked-in command.
+
+    Returns
+    -------
+    str
+        The command word, for example ``python3.12``.
+
+    Examples
+    --------
+    >>> python_interpreter_command("python3.12 -V\n")
+    'python3.12'
+    """
+    return _find_python_command(script).group(2)
+
+
+def with_running_interpreter(script: str) -> str:
+    """Run a checked-in step with the interpreter running the tests.
+
+    The release job installs CPython 3.12 for the sdist verification, but the
+    coverage lanes also run 3.13 and 3.14. Rewriting only the interpreter
+    command keeps the checked-in archive checks under test on every lane.
+
+    Returns
+    -------
+    str
+        *script* with its Python 3 command replaced by the quoted
+        ``sys.executable``.
+
+    Examples
+    --------
+    >>> script = '''set -euo pipefail
+    ... python3.12 - <<'PY'
+    ... '''
+    >>> with_running_interpreter(script).splitlines()[1].endswith(" - <<'PY'")
+    True
+    """
+    match = _find_python_command(script)
+    start, end = match.span()
+    replacement = f"{match.group(1)}{shlex.quote(sys.executable)}"
+    return f"{script[:start]}{replacement}{script[end:]}"
