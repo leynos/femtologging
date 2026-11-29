@@ -5,7 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE (implementation and local gates green; the PR merge and the
+post-merge coverage verification are tracked in `EP-M10`)
 
 Branch: `issue-700-clear-the-codescene-code-health-findings-from-pr-676-on-main`
 
@@ -283,17 +284,28 @@ ExecPlan files are excluded from every size count.
 
 ## Outcomes & retrospective
 
-Interim (2026-11-29, EP-M1–EP-M9). The five Bumpy Road methods and every
+Delivered (2026-11-29, EP-M1–EP-M10). The five Bumpy Road methods and every
 complex, large and argument-count finding in the capture modules are gone. The
 local delta reports fourteen files improved from scores between 8.36 and 9.68
 to 10.00, with no new issue. The group, container-body, caller and group-member
 helpers live in child modules, so every file stays well under the 400-line
-ceiling. The Python-gated lib suite passes with 1289 tests.
+ceiling.
 
-The main lesson is that CodeScene's module-level rules are assessed per changed
-module: a test-only change to a file with pre-existing duplication reports that
-duplication as introduced, so touching a module means clearing its module-wide
-findings too.
+The final gate run on `e8c5a7e1` (after the rebase onto `619b9e31`) passed all
+nine steps: `make build`, `make check-fmt`, the four Cargo lanes (1298 tests in
+the main binary, 1565-1623 across all binaries), `pytest --doctest-modules`
+(2447 passed, 15 skipped), `make lint-rust` (including Whitaker) and
+`make typecheck`. The sdist tests also pass under CPython 3.12 and 3.14 with
+`env -u PYTHONPATH`. The hosted `CodeScene Code Health Review` reported
+"Quality Gate Passed", six gates passed and fourteen files at 10.00 on the
+pre-rebase head; the code content is unchanged by the rebase.
+
+The main lessons are that CodeScene's module-level rules are assessed per
+changed module — a test-only change to a file with pre-existing duplication
+reports that duplication as introduced — and that review rounds keep finding
+marker-contract edge cases long after the deterministic gates are green. Each
+such fix was small, local and covered by a test whose assertion failed against
+the previous behaviour.
 
 ## Context and orientation
 
@@ -307,10 +319,11 @@ Python dicts.
 
 The tests that pin this behaviour live beside the modules
 (`traceback_capture_*_tests.rs`, `message_tests.rs`,
-`values/container_tests.rs`) and in
-`tests/test_release_verification_behaviour.py` for the release workflow.
+`values/container_tests.rs`). The release workflow's sdist steps are covered by
+`tests/test_release_sdist_verification.py`, and the wheel probe by
+`tests/test_release_verification_behaviour.py`.
 
-`tests/test_release_verification_behaviour.py::test_checked_in_sdist_verification`
+`tests/test_release_sdist_verification.py::test_checked_in_sdist_verification`
 replays the workflow step "Check source distribution members and release
 features" from `.github/workflows/build-wheels.yml`, which invokes `python3.12`
 directly. The step runs correctly only where an executable named `python3.12`
@@ -355,7 +368,7 @@ Derived requirements and gaps:
 Trace links:
 
 ```plaintext
-REQ-publication -> GAP-hardcoded-interpreter -> EP-M1 -> tests/test_release_verification_behaviour.py
+REQ-publication -> GAP-hardcoded-interpreter -> EP-M1 -> tests/test_release_sdist_verification.py
 REQ-bumpy-road -> GAP-complexity -> EP-M3..EP-M8 -> cs delta origin/main
 REQ-new-code -> GAP-complexity -> EP-M3, EP-M4 -> cs check walker.rs, frames.rs
 REQ-advisory -> GAP-duplication -> EP-M9 -> cs delta origin/main
@@ -410,9 +423,9 @@ pre-refactor output.
 - Obligation: `INV-seam`. Method: a Windows-skipped regression test that runs
   the real step with no `python3.12` on `PATH` and asserts a nonzero exit and a
   command-not-found diagnostic. Rationale: it proves the shim is what makes the
-  step pass. Artefact: `tests/test_release_verification_behaviour.py`.
-  Evidence: the new test fails on the pre-fix test body and passes after.
-  Non-vacuity: the positive test asserts the shim recorded an invocation.
+  step pass. Artefact: `tests/test_release_sdist_verification.py`. Evidence:
+  the new test fails on the pre-fix test body and passes after. Non-vacuity:
+  the positive test asserts the shim recorded an invocation.
 - Obligation: CodeScene thresholds. Method: local `cs check` and
   `cs delta origin/main`, then hosted checks on the PR. Rationale: the gate is
   the hosted result; the local CLI is the same engine. Evidence: zero findings
@@ -448,16 +461,15 @@ Feature: Bounded exception capture stays observable after refactoring
 
 ### `EP-M1` interpreter-independent release-verification test
 
-In `tests/test_release_verification_behaviour.py`, create
-`tmp_path/bin/python3.12` with `fake_executable` from
-`tests/build_tools_support.py`, forwarding stdin and all arguments to the
-shell-quoted absolute `sys.executable` and recording each invocation. Override
-`PATH` only for the relevant `run_bash` call, with the shim directory first and
-`os.defpath` after it. Keep the three parametrized cases and exact assertions,
-and assert that the shim ran. Add a Windows-skipped regression test that runs
-the real extracted step without `python3.12` on `PATH` and asserts a nonzero
-exit and a command-not-found diagnostic. Leave
-`test_checked_in_sdist_rebuild_requires_one_wheel` unchanged.
+In `tests/test_release_sdist_verification.py`, create `tmp_path/bin/python3.12`
+with `fake_executable` from `tests/build_tools_support.py`, forwarding stdin
+and all arguments to the shell-quoted absolute `sys.executable` and recording
+each invocation. Override `PATH` only for the relevant `run_bash` call, with
+the shim directory first and `os.defpath` after it. Keep the existing
+parametrized cases and exact assertions, and assert that the shim ran. Add a
+Windows-skipped regression test that runs the real extracted step without
+`python3.12` on `PATH` and asserts a nonzero exit and a command-not-found
+diagnostic. Leave `test_checked_in_sdist_rebuild_requires_one_wheel` unchanged.
 
 ### `EP-M2` characterization tests
 
@@ -523,8 +535,8 @@ CodeScene: cs delta origin/main --output-format json
 - `cs delta origin/main --output-format json` reports no findings.
 - `cs check` reports at least 9.00 for `walker.rs` and `frames.rs`.
 - `make test` and `make lint-rust` pass.
-- Post-merge `Coverage (main)` publishes `codescene-report` and uploads it on
-  both affected lanes.
+- Post-merge `Coverage (main)` publishes the `codescene-report` artefact and
+  uploads it from the 3.14 lane, and every required lane advances its baseline.
 
 ## Idempotence and recovery
 
@@ -574,3 +586,7 @@ plus duplication in five other test modules
   above now name, and `tests/test_release_sdist_verification.py` gained main's
   `PKG-INFO` member and case. The comparison base for the delta and the
   assessments is now `619b9e31`.
+- 2026-11-29: Marked the implementation complete after the nine-gate run on
+  `e8c5a7e1`, and pointed the plan's current-workflow references at the split
+  sdist module. Delivery (merge and the post-merge coverage check) remains in
+  `EP-M10`.
