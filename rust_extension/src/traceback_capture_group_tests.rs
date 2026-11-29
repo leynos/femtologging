@@ -275,9 +275,10 @@ raise BrokenGroup('broken', [ValueError('first')])
         assert_eq!(payload.exceptions[0].message, "first");
         let marker = marker(&payload);
         assert_eq!(
-            marker.exceptions_omitted, 0,
-            "a failed read is not an omission caused by the width ceiling"
+            marker.exceptions_omitted, 1,
+            "the unmeasured tail proves at least one member is missing"
         );
+        assert!(marker.exceptions_omitted_is_lower_bound);
         assert_eq!(marker.failed_elements, 1);
         assert!(marker.members_truncated);
     });
@@ -309,7 +310,8 @@ raise Unreadable('g', [ValueError('child')])
         assert!(payload.exceptions.is_empty());
         let marker = marker(&payload);
         assert_eq!(marker.failed_elements, 1);
-        assert_eq!(marker.exceptions_omitted, 0);
+        assert_eq!(marker.exceptions_omitted, 1);
+        assert!(marker.exceptions_omitted_is_lower_bound);
         assert!(
             marker.members_truncated,
             "an unreadable child collection shortens the group"

@@ -68,9 +68,12 @@ impl Walker<'_> {
     fn record_depth_stop(&mut self, children: &Bound<'_, PyAny>, marker: &mut PayloadTruncation) {
         let bounded = bounded_sequence(children, 0);
         record_scan_failure(bounded.failed, marker);
-        marker.exceptions_omitted = as_u32(bounded.omitted);
+        // A failed scan has not measured its tail, so it proves at least one
+        // member is missing even when no member was dropped outright.
+        let omitted = bounded.omitted.max(usize::from(bounded.failed));
+        marker.exceptions_omitted = as_u32(omitted);
         marker.exceptions_omitted_is_lower_bound |= bounded.is_lower_bound;
-        marker.members_truncated = bounded.omitted > 0 || bounded.failed;
+        marker.members_truncated = omitted > 0;
         self.exhausted |= bounded.omitted > 0;
     }
 
@@ -101,8 +104,11 @@ impl Walker<'_> {
         // dropped outright. `members_truncated` is the only such signal at the
         // group level: each member reports its own omissions on itself, and a
         // dropped member has no payload left to report them.
-        marker.exceptions_omitted = as_u32(tally.omitted);
-        marker.members_truncated |= tally.member_cut || tally.omitted > 0 || bounded.failed;
+        // A failed scan has not measured its tail, so it proves at least one
+        // member is missing even when no member was dropped outright.
+        let omitted = tally.omitted.max(usize::from(bounded.failed));
+        marker.exceptions_omitted = as_u32(omitted);
+        marker.members_truncated |= tally.member_cut || omitted > 0;
         retained
     }
 

@@ -199,6 +199,11 @@ ExecPlan files are excluded from every size count.
 - [x] (2026-11-29) Hosted CodeScene caught the stack harness's new fifth
   parameter (`capture_stack_from`); the two ceilings now travel in a
   `StackCeilings` value, restoring the file to 10.00.
+- [x] (2026-11-29) A further local review round found that a scan failing after
+  the width limit kept `exceptions_omitted` at zero, so the text formatter
+  showed the group as complete. A failed scan now proves at least one
+  unmeasured member, with the lower-bound flag, and the three affected tests
+  record it.
 - [ ] `EP-M10` final gate re-run on the review-fix head, PR merge.
 - [ ] Post-merge: verify `Coverage (main)` publishes and uploads the report.
   Blocked on the `codescene` environment: its run on the base commit produced
