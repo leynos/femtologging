@@ -43,7 +43,9 @@ class ReentrantMessage:
     def __str__(self) -> str:
         """Log through the inner logger while this conversion is active."""
         inner = STATE.inner
-        require(inner is not None, "the inner logger was not set up")
+        if inner is None:
+            message = "the inner logger was not set up"
+            raise RuntimeError(message)
         before = inner.get_message_format_errors()
         STATE.inner_result = inner.info("nested %s", "value")
         STATE.error_delta = inner.get_message_format_errors() - before
