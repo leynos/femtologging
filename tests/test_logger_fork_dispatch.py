@@ -319,7 +319,8 @@ def test_a_child_progresses_while_a_parent_holds_a_shard_guard() -> None:
     inherited release mutex) and must rebind, deliver a record and flush; a
     child blocked by inherited publication state fails its alarm. This exercises
     a fork while a publication guard is held, not a fork inside the load or
-    store operation itself, which remains unverified.
+    store operation itself; that case is audited in ADR-0007 rather than
+    tested here.
     """
     if not GUARD_HOOKS_AVAILABLE:
         pytest.skip("the shard-guard hook requires the test-util feature")

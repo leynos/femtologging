@@ -2084,8 +2084,9 @@ its own record. The companion
 `test_a_child_progresses_while_the_parent_is_dispatching` forks while two
 logging threads keep dispatching, but holds no publication guard across the
 fork. The guard test is the one that forks while a publication guard is held;
-neither test forces a fork inside the load or store operation itself, which
-remains unverified rather than a known defect.
+neither test forces a fork inside the load or store operation itself, which ADR
+0007 audits from the library's implementation rather than claiming a test
+covers it.
 
 Dropping a logger follows the same per-logger in-flight check and does not
 queue a flush marker. The pool itself lives for the process lifetime. If the

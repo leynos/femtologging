@@ -6,8 +6,8 @@
 //! [`super::worker::DispatchState::handles`] calls [`park_after_shard_load`]
 //! once the guard has been returned. The hook is compiled only for `python` +
 //! `test-util` builds; production builds contain no call at all. A fork
-//! *inside* the load or store operation is not forced by this hook and stays
-//! unverified rather than being covered here.
+//! *inside* the load or store operation is not forced by this hook; ADR-0007
+//! audits that case rather than claiming this hook covers it.
 //!
 //! The parked thread detaches the interpreter before waiting, so the parent's
 //! main thread can call `fork` while the guard is held. The child disarms the

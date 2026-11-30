@@ -307,27 +307,32 @@ The first draft used a read/write lock for each slot. A review finding showed
 why that is unsound across `fork`: the child copies the lock word but not the
 parent thread that holds it, so a lock held at fork time strands the child in
 its first lookup or rebind, and no `fork` hook exists to clear it. `ArcSwap`
-keeps the same leaked-reference shape with a lock-free writer and lock-free
-readers that are wait-free in the common case (upstream documents a rare
-exception when a thread's fast slots are exhausted): compare-and-swap, atomic
-reference counts, and a prepend-only debt list, with no mutex or read/write
-lock. A fork can therefore inherit only atomic counters and stale debt slots,
-which at worst delay reclamation of a retired `Arc`; no child operation waits
-on a vanished thread. A child's load observes either the parent's pool (whose
-PID check rejects it) or the child's replacement; neither blocks. The
-regression test `test_a_child_progresses_while_the_parent_is_dispatching` waits
-for two logging threads to enter their dispatch loops, forks ten times while
-they keep dispatching, and requires every child to rebind, deliver its own
-record to its own handler, and flush inside an alarm window. The companion
+keeps the same leaked-reference shape with a lock-free writer and readers that
+are wait-free: compare-and-swap, atomic reference counts, and a prepend-only
+debt list, with no mutex or read/write lock in the default strategy. Upstream
+documents two qualifications: a reader is lock-free rather than wait-free at
+most once in roughly `usize::MAX / 4` accesses, and a thread holding more
+guards than its fast slots (currently eight) takes a slightly slower path that
+is still wait-free. Neither qualification blocks. A fork can therefore inherit
+only atomic counters and stale debt slots, which at worst delay reclamation of
+a retired `Arc`; no child operation waits on a vanished thread. A child's load
+observes either the parent's pool (whose PID check rejects it) or the child's
+replacement; neither blocks. The interrupted cases are audited in the
+2026-11-30 addendum. The regression test
+`test_a_child_progresses_while_the_parent_is_dispatching` waits for two logging
+threads to enter their dispatch loops, forks ten times while they keep
+dispatching, and requires every child to rebind, deliver its own record to its
+own handler, and flush inside an alarm window. The companion
 `test_a_child_progresses_while_a_parent_holds_a_shard_guard` uses a `test-util`
 hook that parks a dispatch caller after the shard's `ArcSwap` load returns,
 with the guard alive and the interpreter detached, then forks while it is
 parked and requires the child to rebind and deliver. That exercises a fork
 while a publication guard is held; it does not force a fork inside the load or
-store operation itself, which remains unverified rather than a known defect.
-`POOL_STARTING_PROCESS` remains a separate lock-free `AtomicU32` for the same
-reason: it is an admission reservation held across worker starts, not a
-pointer, and a lock there would strand a fork child.
+store operation itself. The addendum audits that case from the library's
+implementation rather than claiming a test covers it. `POOL_STARTING_PROCESS`
+remains a separate lock-free `AtomicU32` for the same reason: it is an
+admission reservation held across worker starts, not a pointer, and a lock
+there would strand a fork child.
 
 The lifetime contract is unchanged: published pools are never reclaimed,
 because a logger inherited from a parent can still dispatch through a shard
@@ -374,16 +379,34 @@ it is not a concurrency proof. The Python regression tests named above cover
 the fork behaviour that Loom cannot reach.
 
 A fork that lands *inside* a load or store is still not forced by any test.
-What supports it is the library's shape rather than an experiment: `arc-swap`
-publishes through atomic swaps of a whole pointer, and its only blocking
-primitive is its optional `lock` feature, which this crate does not enable.
-Slots, debt and epoch counters are atomics, so a child inherits ordinary memory
-and no held lock. A parent thread that had charged a reader count leaves the
-child a count that defers reclamation of a retired `Arc`; a store cut short
-before its debt publication leaves a retired `Arc` unnamed and so leaked. Both
-outcomes leak or delay, and neither hands the child a dangling pointer or a
-wait. `test_a_child_progresses_while_the_parent_is_dispatching` also forks ten
-times while two threads dispatch continuously, so those forks land inside a
-load or store window with high probability, though not deterministically. This
-is an argued position supported by a stress test, not a verified interleaving,
-and it is recorded as such.
+What supports it is an audit of the two operations rather than an experiment.
+`arc-swap` 1.9.5 publishes by swapping a whole pointer, and its only
+mutex-based strategy is the `rwlock-strategy` feature, which this crate does
+not enable and which is selected only by an explicit `RwLock<()>` strategy
+parameter, never by the `ArcSwap`/`ArcSwapOption` aliases this crate uses. The
+default strategy touches only atomics; the fast slots are a thread-local cache
+guarded by an atomic storage counter, and a reader that finds no free slot
+falls through to the debt list, which is itself an append-only atomic structure.
+
+Walking the interrupted cases against that structure:
+
+- **A child inherits a charged reader count.** The count defers reclamation of
+  a retired `Arc`, so the child leaks that allocation rather than freeing it.
+- **A child inherits a store that swapped the pointer but had not yet published
+  its debt.** The retired `Arc` is unnamed by any debt slot, so it leaks.
+- **A child inherits a thread-local fast slot that names a pointer its own
+  thread never loaded.** The name is still a published pointer, so a
+  dereference is sound; at worst the slot pins one more allocation.
+- **A child inherits a parent `Guard` whose owner did not survive the fork.**
+  The guard is simply never dropped, so the pointer it names stays referenced.
+  That leaks one allocation and cannot block.
+
+None of these waits on a vanished thread, and none presents a dangling pointer.
+The observable consequence is bounded leak of retired allocations in a child
+that forked mid-operation, which is the same lifetime policy this decision
+already states: published pools are never reclaimed.
+`test_a_child_progresses_while_the_parent_is_dispatching` forks ten times while
+two threads dispatch continuously. It does not measure how often a fork lands
+inside a load or store, so the ADR does not claim it does; the audit above is
+what covers that interleaving, and it is recorded as an audit rather than as a
+verified interleaving.
