@@ -1747,10 +1747,12 @@ The workflow properties above are checked by actionlint, the existing workflow
 contracts and hosted dispatches, with the limits each implies: actionlint and
 ShellCheck validate the workflow and shell syntax, the existing contracts cover
 the install, notification and Loom lanes, and the hosted dispatches exercise a
-full run. None of them rejects a mutable action reference, so the action pins
-are maintained by review. This change does not add a contract test that asserts
-on workflow file text, because such a test duplicates the workflow source
-without exercising it.
+full run. None of them rejects a mutable reference for the `actions/checkout`,
+`actions/setup-python`, `astral-sh/setup-uv` or `actions/cache` pins, so those
+are maintained by review; `tests/makeutil_contract.py` checks the
+`install-makeutil` pin exactly. This change does not add a contract test that
+asserts on workflow file text, because such a test duplicates the workflow
+source without exercising it.
 
 ### Loom models
 
