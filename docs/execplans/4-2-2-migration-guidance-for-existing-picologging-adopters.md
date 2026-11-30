@@ -492,8 +492,20 @@ for incomplete gates; queued or timed-out work is not a pass.
 - [x] (2026-11-30) EP-M1: partitioned `_verified_ids()` so a source-side
   `-output` fence is checked by the baseline run rather than the target runner,
   and a target-side one still by the target runner.
-- [ ] EP-M2: target-side behavioural scenario, snapshots, and end-to-end
-  evidence.
+- [x] (2026-11-30) EP-M2: added a `pytest-bdd` scenario outline covering the
+  migration guide's printing target workflows (`picologging-after-message`,
+  `-config-boundary`, `-shutdown`, `-drops`), so each runs in a fresh
+  interpreter and is compared with its published `-output` fence.
+- [x] (2026-11-30) EP-M2: added
+      `tests/__snapshots__/test_picologging_migration.ambr`
+  with four Syrupy snapshots for the deterministic printed diagnostics. Only
+  pairs that print something are listed; an example that asserts in place has
+  no diagnostic text to pin.
+- [x] (2026-11-30) EP-M2: the shutdown example is the fresh-process end-to-end
+  workflow the plan requires. It writes a temporary local file, flushes, checks
+  the boolean, detaches and closes, and asserts the exact file contents; it
+  relies on no sleep and no interpreter finalization. It is not evidence about
+  remote delivery.
 - [ ] EP-M3: Documentation reconciliation and roadmap completion.
 
 ## Surprises & discoveries

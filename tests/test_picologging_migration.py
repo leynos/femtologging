@@ -33,7 +33,20 @@ from tests.documentation_examples import (
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
+    from syrupy.assertion import SnapshotAssertion
+
 GUIDE = "docs/picologging-migration-guide.md"
+#: The target-side examples whose published output is also snapshotted. Only a
+#: pair that prints something is listed: an example that asserts in place has
+#: no diagnostic text to pin, and snapshotting its empty output would record
+#: nothing. The snapshot turns a change to either side into a reviewed diff
+#: rather than text a reader has to notice.
+SNAPSHOT_EXAMPLE_IDS = (
+    "picologging-after-message",
+    "picologging-after-config-boundary",
+    "picologging-after-shutdown",
+    "picologging-after-drops",
+)
 EXAMPLES = load_documented_examples()
 SOURCE_EXAMPLES = [
     example for example in EXAMPLES if example.language == PICOLOGGING_LANGUAGE
@@ -130,6 +143,36 @@ def test_target_output_fences_pair_with_target_examples() -> None:
         and example.id.removesuffix(OUTPUT_SUFFIX) not in known
     ]
     assert not orphaned, f"output fences with no example: {orphaned}"
+
+
+@pytest.mark.parametrize("identifier", SNAPSHOT_EXAMPLE_IDS)
+def test_target_example_diagnostics_match_snapshot(
+    identifier: str, snapshot: SnapshotAssertion
+) -> None:
+    """A target example's printed diagnostics are pinned by a snapshot.
+
+    The published ``-output`` fence is the reader's contract; the snapshot is
+    the reviewer's, because it turns an unnoticed edit into a diff. Only
+    deterministic output is snapshotted, which is why every listed example
+    prints a fixed string rather than a timestamp or a path.
+    """
+    example = documented_example(identifier)
+    assert example.language == "python", (
+        f"{identifier} must be a target-side fence to have a target snapshot"
+    )
+    expected = documented_example(f"{identifier}-output")
+    assert expected.body == snapshot, f"{identifier} drifted from its snapshot"
+
+
+def test_snapshot_list_names_published_pairs() -> None:
+    """Every snapshotted identifier is a target pair with a published output."""
+    problems = []
+    for identifier in SNAPSHOT_EXAMPLE_IDS:
+        try:
+            documented_example(f"{identifier}{OUTPUT_SUFFIX}")
+        except KeyError:
+            problems.append(identifier)
+    assert not problems, f"snapshotted examples with no published output: {problems}"
 
 
 def test_baseline_environment_is_minimal() -> None:
