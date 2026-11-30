@@ -15,8 +15,14 @@ import typing as typ
 
 import pytest
 
-from femtologging._placeholders import _expand_placeholders, _iter_placeholders
+import femtologging._placeholders as placeholders
+from femtologging._placeholders import (
+    _expand_placeholders,
+    _ExpansionBudget,
+    _iter_placeholders,
+)
 from femtologging.file_config import (
+    _MAX_EXPANDED_HANDLER_ARGS_CHARS,
     _MAX_HANDLER_PARAMETER_CHARS,
     _check_parameter_size,
     _ini_to_dict_config,
@@ -139,6 +145,20 @@ def _config_sections(
     ]
 
 
+def _expand(
+    value: str,
+    defaults: dict[str, str],
+    *,
+    limit: int = _MAX_EXPANDED_HANDLER_ARGS_CHARS,
+) -> str:
+    """Expand *value* with a fresh budget, as one translation would."""
+    return _expand_placeholders(
+        value,
+        defaults,
+        _ExpansionBudget(limit).reserve_for(handler_id="h", field="args"),
+    )
+
+
 def _assert_matches_oracle(value: str) -> None:
     """Assert the scanner's spans and names agree with ``finditer``."""
     expected = [
@@ -155,7 +175,7 @@ def test_expand_placeholders_matches_the_documented_semantics(
     value: str, defaults: dict[str, str], expected: str
 ) -> None:
     """Valid, malformed, and nested forms expand exactly as documented."""
-    assert _expand_placeholders(value, defaults) == expected, (
+    assert _expand(value, defaults) == expected, (
         f"expanding {value!r} must yield {expected!r}"
     )
 
@@ -165,7 +185,7 @@ def test_expand_placeholders_reports_the_first_unknown_name() -> None:
     value = "%(known)s then %(missing)s then %(also_missing)s"
 
     with pytest.raises(ValueError, match="unknown placeholder 'missing'") as raised:
-        _expand_placeholders(value, {"known": "K"})
+        _expand(value, {"known": "K"})
 
     expected = f"unknown placeholder 'missing' in {value!r}"
     assert str(raised.value) == expected, (
@@ -178,7 +198,7 @@ def test_expand_placeholders_reports_a_missing_name_after_a_percent_sign() -> No
     value = "%%(missing)s"
 
     with pytest.raises(ValueError, match="unknown placeholder 'missing'") as raised:
-        _expand_placeholders(value, {})
+        _expand(value, {})
 
     expected = f"unknown placeholder 'missing' in {value!r}"
     assert str(raised.value) == expected, (
@@ -194,7 +214,7 @@ def test_expand_placeholders_handles_many_unterminated_openers() -> None:
         "the fixture must stay inside the handler parameter limit"
     )
 
-    assert _expand_placeholders(value, {}) == value, (
+    assert _expand(value, {}) == value, (
         "unterminated openers must pass through unchanged"
     )
 
@@ -389,3 +409,225 @@ def test_ini_to_dict_config_checks_size_before_placeholder_names() -> None:
 def test_iter_placeholders_matches_regex_finditer(value: str) -> None:
     """Scanner offsets and names agree with the regex oracle."""
     _assert_matches_oracle(value)
+
+
+def _handlers_config(
+    handlers: dict[str, dict[str, str]],
+    *,
+    limit: int,
+    monkeypatch: pytest.MonkeyPatch,
+    handler_ids: cabc.Sequence[str] | None = None,
+    ini_defaults: dict[str, str] | None = None,
+    user_defaults: cabc.Mapping[str, object] | None = None,
+) -> dict[str, typ.Any]:
+    """Translate *handlers* with a patched cumulative expansion limit."""
+    monkeypatch.setattr(
+        "femtologging.file_config._MAX_EXPANDED_HANDLER_ARGS_CHARS", limit
+    )
+    ordered = list(handler_ids) if handler_ids is not None else list(handlers)
+    sections: list[tuple[str, list[tuple[str, str]]]] = []
+    if ini_defaults is not None:
+        sections.append(("DEFAULT", list(ini_defaults.items())))
+    sections.extend([
+        ("loggers", [("keys", "root")]),
+        ("handlers", [("keys", ", ".join(ordered))]),
+        *(
+            (f"handler_{hid}", list(entries.items()))
+            for hid, entries in handlers.items()
+        ),
+        ("logger_root", [("handlers", ", ".join(ordered))]),
+    ])
+    return _ini_to_dict_config(sections, user_defaults, disable_existing=True)
+
+
+_STREAM_HANDLER = "femtologging.StreamHandler"
+
+
+def test_expansion_accepts_exactly_the_cumulative_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A translation of exactly the budget is assembled and returned."""
+    config = _handlers_config(
+        {"h": {"class": _STREAM_HANDLER, "args": "[%(x)s%(x)s]"}},
+        limit=8,
+        monkeypatch=monkeypatch,
+        ini_defaults={"x": "abc"},
+    )
+
+    assert config["handlers"]["h"]["args"] == "[abcabc]", (
+        "one literal plus two replacements plus one literal must fit exactly"
+    )
+
+
+def test_expansion_rejects_one_code_point_over_the_cumulative_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One code point beyond the budget raises before assembly."""
+    with pytest.raises(ValueError, match="cumulative limit is 8") as raised:
+        _handlers_config(
+            {"h": {"class": _STREAM_HANDLER, "args": "[%(x)s%(x)s]y"}},
+            limit=8,
+            monkeypatch=monkeypatch,
+            ini_defaults={"x": "abc"},
+        )
+
+    message = str(raised.value)
+    assert "handler 'h' args" in message, "the diagnostic must name handler and field"
+    assert "9 characters" in message, "the diagnostic must state the attempted total"
+    assert "abcabc" not in message, "the diagnostic must not echo expanded values"
+
+
+def test_args_and_kwargs_share_the_cumulative_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A later kwargs value sees the budget already spent by args."""
+    with pytest.raises(ValueError, match="cumulative limit is 8") as raised:
+        _handlers_config(
+            {"h": {"class": _STREAM_HANDLER, "args": "abcde", "kwargs": "fghi"}},
+            limit=8,
+            monkeypatch=monkeypatch,
+        )
+
+    message = str(raised.value)
+    assert "handler 'h' kwargs" in message, (
+        "the error must name the field that crossed the budget"
+    )
+    assert "9 characters" in message, "both fields must count against one budget"
+
+
+def test_two_handlers_share_the_cumulative_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A later handler sees the budget already spent by an earlier one."""
+    with pytest.raises(ValueError, match="cumulative limit is 8") as raised:
+        _handlers_config(
+            {
+                "first": {"class": _STREAM_HANDLER, "args": "abcde"},
+                "second": {"class": _STREAM_HANDLER, "args": "fghi"},
+            },
+            limit=8,
+            monkeypatch=monkeypatch,
+        )
+
+    message = str(raised.value)
+    assert "handler 'second' args" in message, (
+        "the error must name the handler that crossed the budget"
+    )
+    assert "9 characters" in message, "every handler must share one budget"
+
+
+def test_literal_only_fields_count_against_the_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A field without placeholders still reserves its literal text."""
+    accepted = _handlers_config(
+        {"h": {"class": _STREAM_HANDLER, "args": "abcdefgh"}},
+        limit=8,
+        monkeypatch=monkeypatch,
+    )
+    assert accepted["handlers"]["h"]["args"] == "abcdefgh", (
+        "a literal-only field at the budget must survive"
+    )
+
+    with pytest.raises(ValueError, match="cumulative limit is 8"):
+        _handlers_config(
+            {"h": {"class": _STREAM_HANDLER, "args": "abcdefghi"}},
+            limit=8,
+            monkeypatch=monkeypatch,
+        )
+
+
+def test_repeated_handler_id_is_counted_each_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Listing one handler ID twice expands it twice against the budget."""
+    with pytest.raises(ValueError, match="cumulative limit is 8") as raised:
+        _handlers_config(
+            {"h": {"class": _STREAM_HANDLER, "args": "abcdefgh"}},
+            limit=8,
+            monkeypatch=monkeypatch,
+            handler_ids=["h", "h"],
+        )
+
+    assert "16 characters" in str(raised.value), (
+        "each occurrence of a repeated handler ID must reserve its own output"
+    )
+
+
+def test_non_ascii_expansion_counts_code_points(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The budget counts code points, so eight accented letters fit in eight."""
+    accepted = _handlers_config(
+        {"h": {"class": _STREAM_HANDLER, "args": "é" * 8}},
+        limit=8,
+        monkeypatch=monkeypatch,
+    )
+    assert accepted["handlers"]["h"]["args"] == "é" * 8, (
+        "eight code points must fit even though they encode to sixteen bytes"
+    )
+
+    with pytest.raises(ValueError, match="cumulative limit is 8"):
+        _handlers_config(
+            {"h": {"class": _STREAM_HANDLER, "args": "é" * 9}},
+            limit=8,
+            monkeypatch=monkeypatch,
+        )
+
+
+def test_large_default_referenced_many_times_is_rejected_before_assembly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 64 KiB default fills the budget exactly, and one more reference fails."""
+    default = "MARKER" + "x" * (65_536 - len("MARKER"))
+    accepted = _handlers_config(
+        {"h": {"class": _STREAM_HANDLER, "args": "%(d)s" * 16}},
+        limit=_MAX_EXPANDED_HANDLER_ARGS_CHARS,
+        monkeypatch=monkeypatch,
+        ini_defaults={"d": default},
+    )
+    assert len(accepted["handlers"]["h"]["args"]) == _MAX_EXPANDED_HANDLER_ARGS_CHARS, (
+        "sixteen references to a 64 KiB default must fill the budget exactly"
+    )
+
+    def _fail_assembly(_parts: list[str]) -> str:
+        """Fail if the expander assembles an oversized result."""
+        msg = "assembly must not run for an oversized expansion"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(placeholders, "_assemble_parts", _fail_assembly)
+
+    with pytest.raises(ValueError, match="cumulative limit") as raised:
+        _handlers_config(
+            {"h": {"class": _STREAM_HANDLER, "args": "%(d)s" * 17}},
+            limit=_MAX_EXPANDED_HANDLER_ARGS_CHARS,
+            monkeypatch=monkeypatch,
+            ini_defaults={"d": default},
+        )
+
+    message = str(raised.value)
+    assert str(17 * 65_536) in message, "the diagnostic must state the attempted total"
+    assert default not in message, "the large default must not be echoed"
+
+
+def test_kwargs_and_default_section_substitutions() -> None:
+    """Kwargs expand from both the INI DEFAULT section and caller defaults."""
+    sections: list[tuple[str, list[tuple[str, str]]]] = [
+        ("DEFAULT", [("dir", "/var/log")]),
+        ("loggers", [("keys", "root")]),
+        ("handlers", [("keys", "h")]),
+        (
+            "handler_h",
+            [
+                ("class", _STREAM_HANDLER),
+                ("kwargs", "{'path': '%(dir)s/app.log', 'tag': '%(tag)s'}"),
+            ],
+        ),
+        ("logger_root", [("handlers", "h")]),
+    ]
+
+    config = _ini_to_dict_config(sections, {"tag": "svc"}, disable_existing=True)
+
+    assert config["handlers"]["h"]["kwargs"] == (
+        "{'path': '/var/log/app.log', 'tag': 'svc'}"
+    ), "both default sources must reach ordinary kwargs substitutions"

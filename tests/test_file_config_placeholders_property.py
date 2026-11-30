@@ -17,7 +17,12 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from femtologging._placeholders import _expand_placeholders, _iter_placeholders
+from femtologging._placeholders import (
+    _expand_placeholders,
+    _ExpansionBudget,
+    _iter_placeholders,
+)
+from femtologging.file_config import _MAX_EXPANDED_HANDLER_ARGS_CHARS
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -86,6 +91,17 @@ def _oracle_outcome(
         return None, str(oracle_error)
 
 
+def _expand(value: str, defaults: dict[str, str]) -> str:
+    """Expand *value* with a fresh production-sized budget."""
+    return _expand_placeholders(
+        value,
+        defaults,
+        _ExpansionBudget(_MAX_EXPANDED_HANDLER_ARGS_CHARS).reserve_for(
+            handler_id="h", field="args"
+        ),
+    )
+
+
 @settings(max_examples=200, deadline=None)
 @given(value=_STRUCTURED_TEXT, defaults=_DEFAULTS)
 def test_expansion_agrees_with_the_regex_oracle(
@@ -96,12 +112,12 @@ def test_expansion_agrees_with_the_regex_oracle(
 
     if expected_error is None:
         assert expected is not None, "the oracle reports text only with no error"
-        assert _expand_placeholders(value, defaults) == expected, (
+        assert _expand(value, defaults) == expected, (
             f"expanding {value!r} with {defaults!r} must yield the oracle's text"
         )
     else:
         with pytest.raises(ValueError, match=re.escape(expected_error)) as raised:
-            _expand_placeholders(value, defaults)
+            _expand(value, defaults)
         assert str(raised.value) == expected_error, (
             "the diagnostic must match the oracle exactly, with no extra text"
         )

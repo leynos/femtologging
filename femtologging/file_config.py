@@ -14,7 +14,7 @@ from os import PathLike, fsdecode, fspath
 from pathlib import Path
 
 from . import _femtologging_rs as rust
-from ._placeholders import _expand_placeholders
+from ._placeholders import _expand_placeholders, _ExpansionBudget
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -25,6 +25,12 @@ _DEFAULT_SECTION = "DEFAULT"
 # that is later parsed as a literal. It applies to the raw handler ``args`` and
 # ``kwargs`` values; cumulative expansion size is tracked separately.
 _MAX_HANDLER_PARAMETER_CHARS = 65_536
+# One cumulative budget spans every expanded handler ``args`` and ``kwargs``
+# value in a single translation. It counts literal text and every replacement
+# occurrence, so a small INI that references a large ``[DEFAULT]`` value many
+# times cannot exhaust memory. The unit is Unicode code points, matching
+# ``len(str)`` and the raw parameter limit above.
+_MAX_EXPANDED_HANDLER_ARGS_CHARS = 1_048_576
 # Note: Error messages are assigned to variables before raising to satisfy
 # TRY003/EM101 lint rules throughout this module.
 
@@ -47,8 +53,13 @@ def fileConfig(  # ruff: ignore[invalid-function-name] name mirrors stdlib loggi
     The INI source must be a regular file. Symlinks to regular files are
     followed, while directories, devices, FIFOs, and sockets raise
     ``OSError``. Sources larger than 1 MiB (1,048,576 bytes) raise
-    ``RuntimeError`` before decoding or parsing. A failed read leaves the live
-    logger configuration unchanged.
+    ``RuntimeError`` before decoding or parsing.
+
+    Handler ``args`` and ``kwargs`` values are limited to 65,536 characters
+    as written. Their cumulative expansion across one call is limited to
+    1,048,576 characters; exceeding either limit raises ``ValueError`` before
+    assembly. A rejected call applies no configuration and leaves the live
+    logger state unchanged.
 
     Examples
     --------
@@ -199,17 +210,26 @@ def _build_handler_config(
     handler_id: str,
     section: dict[str, str],
     defaults: cabc.Mapping[str, str],
+    budget: _ExpansionBudget,
 ) -> dict[str, typ.Any]:
     """Build a handler config, expanding ``%(name)s`` placeholders in args/kwargs."""
     args = section.get("args") or "()"
     _check_parameter_size(handler_id, "args", args)
     cfg: dict[str, typ.Any] = {
         "class": section["class"],
-        "args": _expand_placeholders(args, defaults),
+        "args": _expand_placeholders(
+            args,
+            defaults,
+            budget.reserve_for(handler_id=handler_id, field="args"),
+        ),
     }
     if (kwargs_raw := section.get("kwargs")) is not None:
         _check_parameter_size(handler_id, "kwargs", kwargs_raw)
-        cfg["kwargs"] = _expand_placeholders(kwargs_raw, defaults)
+        cfg["kwargs"] = _expand_placeholders(
+            kwargs_raw,
+            defaults,
+            budget.reserve_for(handler_id=handler_id, field="kwargs"),
+        )
     if formatter := section.get("formatter"):
         cfg["formatter"] = formatter
     return cfg
@@ -219,14 +239,26 @@ def _parse_handlers(
     sections: dict[str, dict[str, str]],
     defaults: cabc.Mapping[str, str],
 ) -> dict[str, dict[str, typ.Any]]:
-    """Parse ``[handlers]`` and its ``handler_*`` sections into handler configs."""
+    """Parse ``[handlers]`` and its ``handler_*`` sections into handler configs.
+
+    One expansion budget spans every handler in the section, including the
+    implicit ``"()"`` default for an omitted ``args`` value and a handler ID
+    listed more than once. The budget therefore bounds the whole translation
+    rather than a single field.
+
+    Returns
+    -------
+    dict[str, dict[str, Any]]
+        Handler configurations keyed by handler ID.
+    """
     handler_section = sections.get("handlers")
     handler_ids = _split_csv(handler_section.get("keys")) if handler_section else []
+    budget = _ExpansionBudget(_MAX_EXPANDED_HANDLER_ARGS_CHARS)
     handlers: dict[str, dict[str, typ.Any]] = {}
     for hid in handler_ids:
         section = _require_section(sections, f"handler_{hid}")
         _validate_handler_options(hid, section)
-        handlers[hid] = _build_handler_config(hid, section, defaults)
+        handlers[hid] = _build_handler_config(hid, section, defaults, budget)
     return handlers
 
 
