@@ -390,28 +390,31 @@ that finds no free slot falls through to a helping slot whose control word
 carries a tagged generation.
 
 Walking the interrupted cases against that structure. Two rules hold
-throughout: a reader only dereferences a value its own thread loaded and
-confirmed, and a writer never waits for a particular thread — it pays every
-debt it can see, and a colliding helping transaction is resolved by the writer
-loading the storage itself.
+throughout: a reader dereferences only a value it holds a reference to — one
+its own thread loaded and confirmed, or a protected replacement a writer handed
+it through the helping path — and a writer never waits for a particular thread.
+The writer pays every debt it can see, and a colliding helping transaction is
+resolved by the writer loading the storage itself.
 
 - **An unconfirmed fast-slot debt.** The reader loaded the pointer, installed
   the debt in its node, and a writer swapped the pointer before the reader's
   confirmation load. If the reader survives, its confirmation settles the case.
-  If the reader was the thread that forked, the debt sits in a vanished
-  thread's node and is never dereferenced: the child's readers load from the
-  storage, and the child's writer pays only slots whose encoded pointer equals
-  the value it just swapped out, using its own valid reference. The slot's
-  stale name is at worst paid harmlessly or left to leak.
+  If the reader was another thread, the debt sits in a node whose thread did
+  not survive the fork and is never dereferenced: the child's readers load from
+  the storage, and the child's writer pays only slots whose encoded pointer
+  equals the value it just swapped out, using its own valid reference. The
+  slot's stale name is at worst paid harmlessly or left to leak.
 - **An interrupted store.** A writer that swapped the pointer and vanished
   before releasing its extra reference leaves that reference uncounted down, so
   the retired `Arc` leaks. The storage already names the new pointer.
 - **An inherited helping transaction.** Its control word carries a generation
   tag naming a storage address. A writer that meets it validates that address,
   loads the storage itself, and compare-and-swaps a protected replacement into
-  the control; it never waits for the vanished reader. If the reader never
-  consumes the replacement, one handover envelope and its protected reference
-  leak.
+  the control; it never waits for the vanished reader. A surviving reader that
+  finds a replacement uses the writer's already-protected value rather than
+  relying on its own earlier load, so that path needs no valid debt of its own.
+  If the reader never consumes the replacement, one handover envelope and its
+  protected reference leak.
 - **An inherited writer reservation.** The `active_writers` count on a node
   gates only that node's return to the unused pool. A reservation held by a
   vanished thread keeps its node out of reuse, leaking the node, and gates no
