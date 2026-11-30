@@ -1743,10 +1743,14 @@ the shell parses the script. Contributors who edit the workflow should run:
 actionlint .github/workflows/heavy-tests.yml
 ```
 
-The workflow properties above are validated by actionlint, the existing
-workflow contracts and hosted dispatches, not by a contract test that asserts
-on workflow file text. The repository policy drops that kind of test because it
-duplicates the workflow source without exercising it.
+The workflow properties above are checked by actionlint, the existing workflow
+contracts and hosted dispatches, with the limits each implies: actionlint and
+ShellCheck validate the workflow and shell syntax, the existing contracts cover
+the install, notification and Loom lanes, and the hosted dispatches exercise a
+full run. None of them rejects a mutable action reference, so the action pins
+are maintained by review. This change does not add a contract test that asserts
+on workflow file text, because such a test duplicates the workflow source
+without exercising it.
 
 ### Loom models
 
