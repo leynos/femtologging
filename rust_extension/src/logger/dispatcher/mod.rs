@@ -157,11 +157,11 @@ static POOL_STARTING_PROCESS: AtomicU32 = AtomicU32::new(0);
 ///
 /// The selection is a pure predicate so the property test can exercise the
 /// process-sensitivity without starting a pool's workers.
-fn pool_owned_by<'a, T: ?Sized>(
-    pool: Option<&'a T>,
+fn pool_owned_by<T: ?Sized>(
+    pool: Option<&T>,
     process_id: u32,
     recorded_process: impl Fn(&T) -> u32,
-) -> Option<&'a T> {
+) -> Option<&T> {
     pool.filter(|candidate| recorded_process(candidate) == process_id)
 }
 
