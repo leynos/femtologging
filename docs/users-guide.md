@@ -2139,6 +2139,53 @@ currently falls back silently.
 crate gives that call no way to report failure, so a logger that fails to flush
 is reported with a rate-limited warning instead.
 
+#### Tracing capture limits
+
+The `tracing` layer captures fields on the emitting thread before a record
+joins the bounded logger queue, so the queue cannot limit how much memory one
+event or span asks the bridge to retain. The layer applies its own limits while
+it visits each field:
+
+| Limit                              | Value       | Behaviour when exceeded                                           |
+| ---------------------------------- | ----------- | ----------------------------------------------------------------- |
+| Keys in one captured payload       | 64          | Later fields are omitted                                          |
+| Key length                         | 64 bytes    | The field is omitted                                              |
+| Value length                       | 1,024 bytes | The value is truncated with `…`                                   |
+| Aggregate event payload            | 16 KiB      | Values are truncated, then fields are omitted                     |
+| Accumulated span payload, per span | 16 KiB      | Values are truncated, then fields are omitted                     |
+| Active span depth in one event     | 16 spans    | Spans nearest the event are dropped; the root-most spans are kept |
+| Event message or fallback message  | 16 KiB      | The message is truncated with `…`                                 |
+
+_Table 2: Tracing field capture limits._
+
+Truncation keeps the retained prefix on a UTF-8 boundary and puts the `…`
+marker inside the limit, so a captured field never exceeds its documented size.
+A complete value that fits the remaining room is retained even when that room
+is smaller than the marker; a field is omitted only when its value would need
+truncation and there is no room for the marker. Otherwise the policy is
+truncate-then-omit, never reject: an oversized value is shortened, then the
+field is dropped once no bounded representation fits, and the event is still
+recorded. A message-less event builds its `tracing event (key=value, …)`
+fallback incrementally under the same message cap instead of duplicating its
+whole metadata payload.
+
+When more than 16 spans are active, the layer keeps the spans closest to the
+root and drops the ones nearest the event, so `span.0` continues to name the
+real root. Each span's stored fields also share the aggregate payload limit
+with the event they join.
+
+These limits bound capture, not final admission. A captured field whose name
+collides with a reserved record or metadata name, such as `logger` or `name`,
+is still rejected by the logger's structured-context validation and counted in
+`logger.get_context_dropped()`, as is Rust scoped context that exceeds its own
+limits. Reserved names are always retained, even when the budget is exhausted,
+so capture cannot bypass that rejection. The tracing bridge reports its own
+truncation and omission through a rate-limited warning on standard error. Its
+count is tracing captures (event, span creation, span update or event merge)
+that truncated or omitted data, not whole records, so it is separate from
+`get_context_dropped()`; an event whose fields are truncated and whose span
+merge also loses data counts as two captures.
+
 ### Validate exception schema versions
 
 Structured `exc_info` and `stack_info` payloads carry a `schema_version` field

@@ -167,15 +167,28 @@ impl RateLimitedWarner {
         }
 
         let now = self.clock.now_millis();
-        let prev = self.last_warn.load(Ordering::Relaxed);
-        if prev == u64::MAX || now.saturating_sub(prev) >= self.interval_ms {
-            let count = self.dropped.swap(0, Ordering::Relaxed);
-            self.last_warn.store(now, Ordering::Relaxed);
-            (count > 0).then_some(count)
-        } else {
-            // Keep suppressed drops pending so the next warning accounts for
-            // the whole interval, including calls that arrived during it.
-            None
+        loop {
+            let prev = self.last_warn.load(Ordering::Relaxed);
+            if prev != u64::MAX && now.saturating_sub(prev) < self.interval_ms {
+                // Another caller owns the current interval. Keep suppressed
+                // drops pending so the next warning accounts for the whole
+                // interval, including calls that arrived during it.
+                return None;
+            }
+
+            // Reserve the interval before draining the count. A plain
+            // load-then-store lets two callers both observe an expired
+            // interval, so a drop that arrives between their drains would be
+            // reported twice inside one interval. The exchange elects exactly
+            // one owner; the loser re-reads the reservation and waits.
+            if self
+                .last_warn
+                .compare_exchange_weak(prev, now, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+            {
+                let count = self.dropped.swap(0, Ordering::Relaxed);
+                return (count > 0).then_some(count);
+            }
         }
     }
 
@@ -235,3 +248,7 @@ impl Default for RateLimitedWarner {
 #[cfg(test)]
 #[path = "rate_limited_warner_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "rate_limited_warner_concurrency_tests.rs"]
+mod concurrency_tests;

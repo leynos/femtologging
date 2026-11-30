@@ -55,6 +55,7 @@ raises `RuntimeError` while the first `close()` is waiting. The
 | Review if enabled  | [Multiline messages](#18-expect-line-breaks-in-messages-to-be-escaped)            | Update checks and parsers that expect raw line breaks in default output                  |
 | Review if enabled  | [Warning text](#19-match-the-new-warning-text)                                    | Update alerts that match femtologging's own warnings                                     |
 | Review if enabled  | [Untrusted configuration](#20-refuse-filter-factories-in-untrusted-configuration) | Pass `allow_factories=False` to `dictConfig()` for untrusted configuration               |
+| Review if enabled  | [Bounded tracing field and span capture](users-guide.md#tracing-capture-limits)   | Expect truncation, omitted fields or spans, and rate-limited warnings on standard error  |
 | Recommended        | [Handler filters](#21-move-application-wide-enrichment-to-the-handler)            | Attach application-wide enrichment to the shared handler                                 |
 | Optional           | [New features](#22-adopt-the-new-features)                                        | Adopt structured fields, formatters, rotation, and runtime changes as needed             |
 
@@ -866,6 +867,25 @@ expand through a large `[DEFAULT]` value; that expanded size is not capped
 here. Substitution remains a single pass: a default value that contains
 `%(name)s` is inserted verbatim and is not expanded again.
 
+## 24. Expect bounded tracing capture
+
+The `tracing` bridge bounds what it captures on the producer thread before a
+record joins the bounded logger queue. A field value longer than 1,024 bytes is
+truncated with `…`, and the marker is counted inside the limit. A field is
+omitted once the capture holds 64 keys, and a key longer than 64 bytes is
+omitted. An event message or fallback message is capped at 16 KiB. When more
+than 16 spans are active, the root-most spans are kept and the spans nearest
+the event are dropped, so `span.0` still names the real root. See
+[Tracing capture limits](users-guide.md#tracing-capture-limits).
+
+Capture truncates or omits; it never rejects the record. A reserved field name
+is always retained, even when the budget is exhausted, so final structured
+context admission still rejects the record and counts it in
+`get_context_dropped()`. The bridge reports its own losses through a
+rate-limited warning on standard error. The warning counts tracing captures,
+not whole records, and counts event field capture and span merge separately, so
+it is separate from `get_context_dropped()`.
+
 ## What does not need to change
 
 Valid logger names and the hierarchy, levels, the `basicConfig()` signature,
@@ -911,6 +931,8 @@ should first follow the [0.1.0 migration guide](v0-1-0-migration-guide.md).
 - [ ] Pass `allow_factories=False` wherever `dictConfig()` reads configuration
   that is not fully trusted.
 - [ ] Consider moving application-wide enrichment to handler filters.
+- [ ] Expect bounded tracing capture: truncated values, omitted fields or
+  spans, and a rate-limited warning on standard error.
 
 ## Common errors and fixes
 

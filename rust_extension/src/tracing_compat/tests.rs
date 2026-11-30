@@ -13,7 +13,8 @@ use rstest::rstest;
 use serial_test::serial;
 use tracing_subscriber::prelude::*;
 
-use super::{FALLBACK_EVENT_MESSAGE, FemtoTracingLayer};
+use super::FemtoTracingLayer;
+use super::message::FALLBACK_EVENT_MESSAGE;
 use crate::FemtoLevel;
 use crate::handler::FemtoHandlerTrait;
 use crate::log_context;

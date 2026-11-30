@@ -7,6 +7,13 @@
 //! context active on the emitting OS thread when the record is created, with
 //! explicit event and span metadata taking precedence for duplicate keys.
 //! Python task-local context is not transferred to this Rust bridge.
+//!
+//! Field capture is bounded before the record reaches the logger queue. The
+//! budget and its policy live in [`capture_budget`], the UTF-8-safe truncation
+//! primitives in [`bounded_text`], and the rate-limited loss diagnostic in
+//! [`diagnostics`]. Captured values are truncated or omitted rather than
+//! rejecting the event; final logger admission remains the authority on whether
+//! the completed record is accepted.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -18,15 +25,40 @@ use tracing_subscriber::registry::LookupSpan;
 
 use crate::http_handler::transport_origin;
 use crate::level::FemtoLevel;
-use crate::log_record::{FemtoLogRecord, RecordMetadata, RecordOrigin};
+use crate::log_record::{RecordMetadata, RecordOrigin};
 use crate::manager;
 
+mod bounded_text;
+mod capture_budget;
+mod diagnostics;
+mod enqueue;
+mod message;
 pub mod python;
-
+mod span_merge;
 mod visitor;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "capture_boundary_tests.rs"]
+mod capture_boundary_tests;
+
+#[cfg(test)]
+#[path = "capture_limits_tests.rs"]
+mod capture_limits_tests;
+
+#[cfg(test)]
+#[path = "field_count_tests.rs"]
+mod field_count_tests;
+
+#[cfg(test)]
+#[path = "span_limits_tests.rs"]
+mod span_limits_tests;
+
+#[cfg(test)]
+#[path = "test_support.rs"]
+mod test_support;
 
 #[cfg(test)]
 #[path = "origin_tests.rs"]
@@ -36,14 +68,19 @@ mod origin_tests;
 #[path = "cardinality_tests.rs"]
 mod cardinality_tests;
 
-/// Message used when a tracing event has no `message` field.
-const FALLBACK_EVENT_MESSAGE: &str = "tracing event";
+use capture_budget::CaptureLoss;
+use enqueue::{PreparedRecord, enqueue_record};
 
-/// Span fields captured at creation or update until an event consumes them.
+/// Span fields captured at creation or update until an event merges them.
+///
+/// Event merging clones these values into the record, so the extension stays
+/// available for later events emitted inside the same span.
 #[derive(Debug, Default)]
 struct StoredSpanFields {
     /// Latest string representations keyed by tracing field name.
     fields: BTreeMap<String, String>,
+    /// UTF-8 bytes retained across `fields` keys and values.
+    total_bytes: usize,
 }
 
 /// One event's captured payload, taken before the interpreter is attached.
@@ -57,6 +94,18 @@ struct CapturedEvent {
     fields: visitor::CapturedFields,
     /// Transport marker observed before field capture.
     origin: RecordOrigin,
+}
+
+/// Losses from the two capture stages of one event.
+///
+/// Event field capture and active-span merging are separate captures in the
+/// diagnostic count unit, so they are returned separately and each can be
+/// reported once.
+struct EventCaptureLosses {
+    /// Event field capture, including fallback-message truncation.
+    fields: CaptureLoss,
+    /// Span metadata merged into the event.
+    spans: CaptureLoss,
 }
 
 /// A `tracing_subscriber::Layer` that forwards tracing events to femtologging.
@@ -112,11 +161,14 @@ impl FemtoTracingLayer {
     }
 
     /// Build record source metadata, then add the event's active span fields.
+    ///
+    /// Returns the merged loss so the caller can report truncation or omission
+    /// once the dispatch path no longer holds span extension guards.
     fn build_record_metadata<S>(
         event: &Event<'_>,
         ctx: &Context<'_, S>,
         key_values: BTreeMap<String, String>,
-    ) -> RecordMetadata
+    ) -> (RecordMetadata, CaptureLoss)
     where
         S: Subscriber + for<'span> LookupSpan<'span>,
     {
@@ -131,93 +183,95 @@ impl FemtoTracingLayer {
             key_values,
             ..Default::default()
         };
-        Self::merge_span_context(&mut metadata.key_values, ctx, event);
-        metadata
+        let loss = span_merge::merge_span_context(&mut metadata.key_values, ctx, event);
+        (metadata, loss)
     }
 
-    /// Add root-to-leaf span names and stored fields with `span.<depth>` prefixes.
-    fn merge_span_context<S>(
-        key_values: &mut BTreeMap<String, String>,
-        ctx: &Context<'_, S>,
+    /// Resolve the event's logger and confirm that its level is enabled.
+    ///
+    /// A target that cannot be resolved, or a logger that refuses the event by
+    /// level, drops the event silently, matching the layer's enablement
+    /// decision.
+    fn enabled_event_logger(
+        py: Python<'_>,
         event: &Event<'_>,
-    ) where
-        S: Subscriber + for<'span> LookupSpan<'span>,
-    {
-        let Some(scope) = ctx.event_scope(event) else {
-            return;
-        };
+    ) -> Option<(Py<crate::FemtoLogger>, FemtoLevel)> {
+        let (_, logger) = Self::resolve_logger(py, event.metadata().target())?;
+        let level = Self::map_level(*event.metadata().level());
+        {
+            let guarded = logger.borrow(py);
+            if guarded.refuse_if_disabled() || !guarded.is_enabled_for(level) {
+                return None;
+            }
+        }
+        Some((logger, level))
+    }
 
-        for (depth, span) in scope.from_root().enumerate() {
-            let prefix = format!("span.{depth}");
-            key_values.insert(format!("{prefix}.name"), span.metadata().name().to_owned());
-
-            if let Some(stored) = span.extensions().get::<StoredSpanFields>() {
-                Self::merge_stored_fields(key_values, &prefix, stored);
+    /// Take the explicit message, or build and account for the fallback.
+    fn event_message(fields: &mut visitor::CapturedFields, loss: &mut CaptureLoss) -> String {
+        match fields.message.take() {
+            Some(message) => message,
+            None => {
+                let fallback = message::fallback_message(&fields.key_values);
+                if fallback.is_truncated() {
+                    loss.record_truncated_value();
+                }
+                fallback.into_string()
             }
         }
     }
 
-    /// Copy one span's stored fields into the record under `prefix`.
-    fn merge_stored_fields(
-        key_values: &mut BTreeMap<String, String>,
-        prefix: &str,
-        stored: &StoredSpanFields,
-    ) {
-        for (key, value) in &stored.fields {
-            key_values.insert(format!("{prefix}.{key}"), value.clone());
-        }
-    }
-
-    /// Resolve an event's logger and queue the captured record.
+    /// Resolve, capture and queue an event, returning the losses per stage.
     ///
-    /// A target that cannot be resolved, or a logger that refuses the event by
-    /// level, drops the event silently, matching the layer's enablement
-    /// decision. `captured.origin` is the transport marker taken before field
-    /// capture, so HTTP-worker diagnostics keep their provenance through the
-    /// queue.
+    /// `captured.origin` is the transport marker taken before field capture, so
+    /// HTTP-worker diagnostics keep their provenance through the queue. The
+    /// returned losses also include any capture performed before an early
+    /// return, because bounding already happened on the caller's thread.
     fn dispatch_event<S>(
         py: Python<'_>,
         event: &Event<'_>,
         ctx: &Context<'_, S>,
         captured: CapturedEvent,
-    ) where
+    ) -> EventCaptureLosses
+    where
         S: Subscriber + for<'span> LookupSpan<'span>,
     {
-        let Some((_, logger)) = Self::resolve_logger(py, event.metadata().target()) else {
-            return;
+        let mut fields = captured.fields;
+        let mut field_loss = fields.loss;
+        let no_span_loss = EventCaptureLosses {
+            fields: field_loss,
+            spans: CaptureLoss::default(),
         };
 
-        let level = Self::map_level(*event.metadata().level());
-        {
-            let guarded = logger.borrow(py);
-            if guarded.refuse_if_disabled() || !guarded.is_enabled_for(level) {
-                return;
-            }
+        let Some((logger, level)) = Self::enabled_event_logger(py, event) else {
+            return no_span_loss;
+        };
+        let message = Self::event_message(&mut fields, &mut field_loss);
+        let (metadata, span_loss) = Self::build_record_metadata(event, ctx, fields.key_values);
+        enqueue_record(
+            py,
+            PreparedRecord {
+                logger: &logger,
+                level,
+                message: &message,
+                metadata,
+                origin: captured.origin,
+            },
+        );
+        EventCaptureLosses {
+            fields: field_loss,
+            spans: span_loss,
         }
-
-        let message = captured
-            .fields
-            .message
-            .unwrap_or_else(|| Self::fallback_message(&captured.fields.key_values));
-        let metadata = Self::build_record_metadata(event, ctx, captured.fields.key_values);
-        let guarded = logger.borrow(py);
-        let prebuilt = FemtoLogRecord::with_metadata(guarded.name(), level, &message, metadata)
-            .with_origin(captured.origin);
-        let _ = guarded.log_prebuilt(prebuilt);
     }
+}
 
-    /// Build a stable fallback message from captured fields when no message exists.
-    fn fallback_message(key_values: &BTreeMap<String, String>) -> String {
-        if key_values.is_empty() {
-            return FALLBACK_EVENT_MESSAGE.to_owned();
-        }
-
-        let joined = key_values
-            .iter()
-            .map(|(key, value)| format!("{key}={value}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!("{FALLBACK_EVENT_MESSAGE} ({joined})")
+/// Report each affected capture stage as its own capture loss.
+fn report_event_losses(reporter: &diagnostics::CaptureReporter, losses: EventCaptureLosses) {
+    if losses.fields.is_loss() {
+        reporter.record_loss();
+    }
+    if losses.spans.is_loss() {
+        reporter.record_loss();
     }
 }
 
@@ -246,9 +300,15 @@ where
         };
 
         let captured = visitor::capture_attributes(attrs);
-        span.extensions_mut().insert(StoredSpanFields {
+        let total_bytes = captured.total_bytes();
+        let stored = StoredSpanFields {
             fields: captured.key_values,
-        });
+            total_bytes,
+        };
+        span.extensions_mut().insert(stored);
+        if captured.loss.is_loss() {
+            diagnostics::record_capture_loss();
+        }
     }
 
     fn on_record(&self, id: &Id, values: &Record<'_>, ctx: Context<'_, S>) {
@@ -256,14 +316,24 @@ where
             return;
         };
 
+        // Capture outside the extensions guard so a hostile `Debug`
+        // implementation runs without holding the span's extension lock.
         let captured = visitor::capture_record(values);
-        let mut extensions = span.extensions_mut();
-        if let Some(stored) = extensions.get_mut::<StoredSpanFields>() {
-            stored.fields.extend(captured.key_values);
-        } else {
-            extensions.insert(StoredSpanFields {
-                fields: captured.key_values,
-            });
+        let mut loss = captured.loss;
+        {
+            let mut extensions = span.extensions_mut();
+            if extensions.get_mut::<StoredSpanFields>().is_none() {
+                extensions.insert(StoredSpanFields::default());
+            }
+            // The insert above guarantees a value here; the `else` keeps the
+            // logging path panic-free even if that invariant ever changes.
+            let Some(stored) = extensions.get_mut::<StoredSpanFields>() else {
+                return;
+            };
+            span_merge::apply_span_update(stored, captured.key_values, &mut loss);
+        }
+        if loss.is_loss() {
+            diagnostics::record_capture_loss();
         }
     }
 
@@ -276,6 +346,11 @@ where
     /// [`visitor::capture_event`], [`Self::resolve_logger`], [`Self::build_record_metadata`],
     /// and [`FemtoLogRecord::with_metadata`] run before or around the GIL boundary, the per-event
     /// GIL acquisition can introduce latency in high-throughput scenarios.
+    ///
+    /// Field capture is bounded before dispatch: values are formatted through a
+    /// byte-capped sink and a field that cannot fit the capture budget is
+    /// omitted, so the producer thread never retains an attacker-controlled
+    /// payload larger than the documented tracing limits.
     ///
     /// ## Mitigation Strategies
     ///
@@ -313,6 +388,7 @@ where
             fields: visitor::capture_event(event),
             origin,
         };
-        Python::attach(|py| Self::dispatch_event(py, event, &ctx, captured));
+        let losses = Python::attach(|py| Self::dispatch_event(py, event, &ctx, captured));
+        report_event_losses(diagnostics::default_reporter(), losses);
     }
 }

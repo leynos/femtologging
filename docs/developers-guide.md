@@ -3098,7 +3098,11 @@ Rust logging uses `merge_context_values` at the producer boundary. It combines
 active Rust thread-local context with explicit record fields, with explicit
 fields taking precedence on collisions. Rust macros and records received
 through the `log` and `tracing` bridges use this merge; invalid context causes
-the record to be dropped rather than silently accepted.
+the record to be dropped rather than silently accepted. For the `tracing`
+bridge, `CaptureBudget` bounds event fields and merged span fields before
+`merge_context_values` runs at final admission, so the captured fields reaching
+that merge are already bounded. See
+[Tracing capture budget](#tracing-capture-budget).
 
 `PyHandler` inspects handler capabilities when a Python handler is registered.
 For built-in stream, file, rotating-file, timed-rotating-file, socket, and HTTP
@@ -3125,6 +3129,52 @@ not a package module. `traceback_capture_tests` embeds it with `include_str!`;
 the fixture raises a nested `ValueError`, preserves its explicit traceback, and
 clears the exception object's `__traceback__` so tuple-based traceback capture
 is exercised.
+
+### Tracing capture budget
+
+The `tracing` bridge captures fields on the producer thread before a record
+joins the bounded logger queue, so it applies its own budget in
+`rust_extension/src/tracing_compat/`. `mod.rs` owns `FemtoTracingLayer` and
+dispatch; `capture_budget.rs` holds `CaptureBudget`, `CaptureLoss`, and the
+policy; `bounded_text.rs` supplies the byte-capped writer and the `…` marker;
+`span_merge.rs` stores span fields and merges the active scope into an event;
+`diagnostics.rs` emits the rate-limited warning; and `visitor.rs` contains the
+field visitors. `test_support.rs` is compiled only for tests.
+
+`capture_budget.rs` reuses four limits from
+`rust_extension/src/log_context/mod.rs`: `MAX_CONTEXT_KEYS` (64 keys in one
+captured map), `MAX_KEY_BYTES` (64 bytes per key), `MAX_VALUE_BYTES` (1,024
+bytes per value), and `MAX_TOTAL_BYTES` (16 KiB across a payload). It adds two
+tracing-specific constants: `MAX_SPAN_DEPTH` (16 active spans merged into one
+event) and `MAX_TRACING_MESSAGE_BYTES` (16 KiB for an event message or its
+fallback rendering).
+
+Capture truncates or omits; it never rejects. A complete value that fits the
+remaining room is retained even when that room is smaller than the marker, and
+a value that would need truncation is capped. A field is omitted only when no
+bounded representation can fit. Reserved field names are always retained, even
+when the budget is exhausted, so final structured-context admission still
+rejects the completed record and counts it in `get_context_dropped()`. Final
+admission remains the backstop for reserved names and Rust scoped context, and
+capture cannot turn a rejected record into an accepted one.
+
+Losses are counted per tracing capture rather than per lost field: event field
+capture, span creation, span update, and an event's span merge each count once.
+Event field capture and span merge are therefore counted separately when one
+event loses data in both stages. The rate-limited warning on standard error
+reports the capture count and the limits, and is separate from
+`get_context_dropped()`, which counts whole records that final admission
+rejects.
+
+`test_support.rs` helpers reset the process-global logger manager and attach a
+collecting handler, so tests that call them must be serialized. The bridge
+tests carry `#[serial]`; a runner that does not honour that attribute must run
+them with a single test thread, for example `--test-threads=1`.
+
+See [Tracing capture limits](users-guide.md#tracing-capture-limits) for the
+user-facing behaviour and
+[the design document](rust-multithreaded-logging-framework-for-python-design.md#64-interoperability-with-the-rust-logging-ecosystem)
+for the bridge's place in the logging pipeline.
 
 ### Default formatter message framing
 

@@ -669,7 +669,9 @@ span context is merged into the same map using deterministic keys such as
 `span.0.name`, `span.0.request_id`, and `span.1.attempt`, ordered from the
 outermost active span inward. Targets in the `femtologging` namespace are
 ignored to prevent recursive feedback loops from the library's own internal
-diagnostics.
+diagnostics. Field capture is bounded before dispatch; the limits and their
+truncation policy are listed in
+[Tracing capture limits](users-guide.md#tracing-capture-limits).
 
 The layer applies the same transport-origin rule as the `log` bridge. A tracing
 event emitted on an HTTP worker thread while it delivers a record is marked, so
