@@ -18,3 +18,6 @@ mod properties;
 #[cfg(feature = "python")]
 #[path = "behaviour.rs"]
 mod behaviour;
+
+#[path = "snapshots.rs"]
+mod snapshots;
