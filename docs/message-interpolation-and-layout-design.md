@@ -157,6 +157,22 @@ limits. The argument-count limit and recursion guard remain separate controls;
 they are not byte quantities. Adding the dependency belongs to implementation
 task 3.5.1, not this documentation PR.
 
+The implementation work is tracked in the
+[3.5.1 ExecPlan](execplans/3-5-1-bounded-python-message-interpolation-boundary.md).
+It uses one caller-side materializer for logger methods, the exception
+wrapper, and module-level functions. That helper owns the Python conversion
+boundary and hands only final Rust text to the existing record path. It uses
+public PyO3/Python Unicode operations to inspect and encode bounded pieces,
+avoiding an additional full-size UTF-8 buffer for oversized results. Process
+output in scalar order: an unencodable code point encountered before capacity
+exhaustion follows the ordinary formatting-failure policy. Once the first
+over-budget valid scalar establishes truncation, ignore the remaining suffix;
+an unencodable code point there does not change truncation into failure. Encode
+chunks only up to the first over-budget scalar so chunk size cannot make a
+later error override truncation. Tests place lone surrogates before, at, and
+after the boundary and vary chunk sizes. The legacy no-argument string path
+keeps its existing extraction behaviour.
+
 Keep template and output budgets separate, each with the specified 64 KiB
 limit; this is not a new shared 64 KiB allowance for their combined lifetime.
 Charge the UTF-8 bytes of text, including the truncation suffix, rather than
