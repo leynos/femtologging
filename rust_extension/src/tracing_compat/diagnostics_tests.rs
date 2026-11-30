@@ -126,6 +126,24 @@ fn the_reporter_rate_limits_through_the_injected_sink() {
 }
 
 #[test]
+fn a_full_sink_drops_the_warning_without_blocking() {
+    let clock = Arc::new(TestClock::new(0));
+    let (reporter, receiver) = CaptureReporter::with_sink(Duration::ZERO, clock, 1);
+
+    reporter.record_loss();
+    // The sink now holds one warning. A second enqueue must return rather than
+    // blocking the producer; the full sink drops it.
+    reporter.record_loss();
+
+    let counts: Vec<u64> = receiver.try_iter().collect();
+    assert_eq!(
+        counts,
+        [1],
+        "a full sink must drop the newer warning instead of blocking"
+    );
+}
+
+#[test]
 fn event_field_and_span_merge_losses_are_reported_separately() {
     let clock = Arc::new(TestClock::new(0));
     let (reporter, receiver) = CaptureReporter::with_sink(Duration::ZERO, clock, 4);
