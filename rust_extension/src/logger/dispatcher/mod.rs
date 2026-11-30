@@ -156,7 +156,10 @@ static POOL_STARTING_PROCESS: AtomicU32 = AtomicU32::new(0);
 /// Return `pool` when its recorded process matches `process_id`.
 ///
 /// The selection is a pure predicate so the property test can exercise the
-/// process-sensitivity without starting a pool's workers.
+/// process-sensitivity without starting a pool's workers. It is gated with the
+/// pool it serves: under `--cfg loom` there is no published pool, so an
+/// ungated helper would be dead code in a lane that denies warnings.
+#[cfg(not(loom))]
 fn pool_owned_by<T: ?Sized>(
     pool: Option<&T>,
     process_id: u32,
