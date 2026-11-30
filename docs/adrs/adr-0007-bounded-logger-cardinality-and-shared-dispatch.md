@@ -341,9 +341,8 @@ dereference it replaces. For scale, the same machine measures a crossbeam
 at about 8.9–9.1 ns, both of which every dispatched record already pays; the
 added lookup is therefore about one more `Arc::clone` on a path that already
 performs a channel send and Arc traffic. That cost was accepted because the
-alternative that is both safe and fork-proof is a lock-free swap; the
-read/write lock that was measured slightly faster (about 8.4 ns) cannot be made
-fork-safe.
+alternative that is safe and fork-safe is a lock-free swap; the read/write lock
+that was measured slightly faster (about 8.4 ns) cannot be made fork-safe.
 
 ## Addendum — 2026-11-30: property coverage and why Loom does not model publication
 

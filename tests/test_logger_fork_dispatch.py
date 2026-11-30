@@ -288,11 +288,11 @@ def test_a_child_progresses_while_the_parent_is_dispatching() -> None:
 
 
 def _wait_until_guard_entered() -> None:
-    """Wait for a dispatch thread to park inside the shard load."""
+    """Wait for a dispatch thread to park after its shard load returns."""
     deadline = time.monotonic() + 5
     while not fork_guard_entered_for_test():
         assert time.monotonic() < deadline, (
-            "a dispatch thread must park inside the shard load"
+            "a dispatch thread must park after its shard load returns"
         )
         time.sleep(0.01)
 

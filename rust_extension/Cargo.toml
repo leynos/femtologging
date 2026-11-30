@@ -70,7 +70,7 @@ missing_docs_in_private_items = "deny"
 unknown_lints = "deny"
 renamed_and_removed_lints = "deny"
 # Raw pointers have no safe use in this crate: the dispatch pool and each
-# logger's shard are leaked references held behind a lock instead.
+# logger's shard are leaked references published through `ArcSwap`.
 unsafe_code = "forbid"
 missing_docs = "deny"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
