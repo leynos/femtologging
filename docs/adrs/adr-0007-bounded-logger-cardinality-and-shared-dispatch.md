@@ -348,17 +348,19 @@ that was measured slightly faster (about 8.4 ns) cannot be made fork-safe.
 
 Two generated-sequence tests cover the publication transitions:
 
-- `dispatcher_tests::a_pool_is_selected_only_by_the_process_it_records` varies
-  the recorded owner and the caller as arbitrary `u32` pairs and asserts that
-  `pool_owned_by` answers `Some` exactly when they match, and hands back the
-  published pool rather than a copy. Its companion
+- `dispatcher_tests::a_pool_is_selected_exactly_by_the_process_it_records`
+  takes a generated recorded owner and steps off a generated caller when the
+  two collide, so both branches run on every case: the owner receives the
+  published pool itself, and the non-owner receives nothing. Its companion
   `an_unpublished_pool_is_never_selected` asserts that an empty slot selects
   nothing for any caller.
 - `worker_tests::every_reader_observes_the_last_published_shard` publishes a
   generated sequence of shards and asserts that each read observes the shard
   the last publication stored and the process ID it recorded. The companion
-  `a_read_in_the_owning_process_never_rebinds` repeats `dispatch_state()` in
-  the owning process and asserts that no rebind reservation is ever claimed.
+  `a_read_in_the_owning_process_never_rebinds` plants a foreign-owned rebind
+  reservation and requires every read to leave it untouched, so a read that
+  entered the rebind path is detected rather than a free word merely observed
+  afterwards.
 
 Loom does not model `POOL` or `DispatchState`'s shard field. `ArcSwap`
 implements its fast path with standard-library atomics that `loom` does not
@@ -370,3 +372,18 @@ load and store pairs deterministic, so the generated sequences assert the
 observable transition contract instead. The publication sequence is sequential;
 it is not a concurrency proof. The Python regression tests named above cover
 the fork behaviour that Loom cannot reach.
+
+A fork that lands *inside* a load or store is still not forced by any test.
+What supports it is the library's shape rather than an experiment: `arc-swap`
+publishes through atomic swaps of a whole pointer, and its only blocking
+primitive is its optional `lock` feature, which this crate does not enable.
+Slots, debt and epoch counters are atomics, so a child inherits ordinary memory
+and no held lock. A parent thread that had charged a reader count leaves the
+child a count that defers reclamation of a retired `Arc`; a store cut short
+before its debt publication leaves a retired `Arc` unnamed and so leaked. Both
+outcomes leak or delay, and neither hands the child a dangling pointer or a
+wait. `test_a_child_progresses_while_the_parent_is_dispatching` also forks ten
+times while two threads dispatch continuously, so those forks land inside a
+load or store window with high probability, though not deterministically. This
+is an argued position supported by a stress test, not a verified interleaving,
+and it is recorded as such.
