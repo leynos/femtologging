@@ -43,9 +43,10 @@ one concern does not reopen the others.
   construction, including transport, TLS, and backoff parsing.
 - `femtologging/file_config.py` — the `fileConfig` compatibility entry point.
 - `femtologging/_placeholders.py` — the forward-only `%(name)s` scanner and
-  one-pass expander used by `file_config.py`. `_iter_placeholders` yields spans
-  and names in linear work, and `_expand_placeholders` resolves them against
-  the merged defaults without rescanning replacements.
+  one-pass, budgeted expander used by `file_config.py`. `_iter_placeholders`
+  yields spans and names in linear work, and `_expand_placeholders` resolves
+  them against the merged defaults without rescanning replacements, charging
+  each segment against the translation's shared output budget.
 - `femtologging/_basic_config.py` — `basicConfig` and its `BasicConfig` record.
 
 ## Where to add things
