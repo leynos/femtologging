@@ -1,0 +1,245 @@
+"""BDD steps for the Python message interpolation feature.
+
+The scenarios drive the public API only: a real logger with a temporary file
+handler, real drain and flush, and a real read-back of the emitted text. They
+therefore establish observable behaviour rather than internal bookkeeping.
+
+Examples
+--------
+The steps are exercised through :mod:`tests.features.message_interpolation`
+and need no doctest of their own.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from pathlib import Path
+
+import pytest
+from pytest_bdd import given, parsers, scenarios, then, when
+
+from femtologging import (
+    ConfigBuilder,
+    FemtoLogger,
+    FileHandlerBuilder,
+    LoggerConfigBuilder,
+    get_logger,
+    reset_manager,
+)
+
+FEATURES = Path(__file__).resolve().parents[1] / "features"
+
+scenarios(str(FEATURES / "message_interpolation.feature"))
+
+MESSAGE_LIMIT_BYTES = 65_536
+MARKER = "..."
+
+
+@dataclasses.dataclass(slots=True)
+class InterpolationContext:
+    """State shared across the steps of one scenario."""
+
+    logger_name: str = "message.bdd"
+    path: Path | None = None
+    rendered: str | None = None
+    hooks: list[str] = dataclasses.field(default_factory=list)
+    errors_before: int = 0
+    truncations_before: int = 0
+    handler_logger: FemtoLogger | None = None
+
+
+@pytest.fixture
+def interpolation_ctx() -> InterpolationContext:
+    """Return a fresh scenario context and reset the manager."""
+    reset_manager()
+    return InterpolationContext()
+
+
+def _read_output(ctx: InterpolationContext) -> str:
+    """Return the file's contents, or an empty string when it is absent."""
+    if ctx.path is None or not ctx.path.exists():
+        return ""
+    return ctx.path.read_text()
+
+
+def _install_file_handler(
+    ctx: InterpolationContext, tmp_path: Path, level: str
+) -> None:
+    """Configure *level* logger ``message.bdd`` with a flushing file handler."""
+    ctx.path = tmp_path / "message.log"
+    builder = FileHandlerBuilder(str(ctx.path)).with_flush_after_records(1)
+    config = ConfigBuilder().with_handler("file", builder)
+    config = config.with_root_logger(LoggerConfigBuilder().with_level("WARN"))
+    config = config.with_logger(
+        ctx.logger_name,
+        LoggerConfigBuilder().with_level(level).with_handlers(["file"]),
+    )
+    config.build_and_init()
+    # ``get_logger`` returns the logger the configuration just built, so the
+    # level and handlers set above are the ones the scenario exercises.
+    ctx.handler_logger = get_logger(ctx.logger_name)
+    ctx.errors_before = ctx.handler_logger.get_message_format_errors()
+    ctx.truncations_before = ctx.handler_logger.get_message_truncations()
+
+
+def _drain(ctx: InterpolationContext) -> None:
+    """Flush the handler and wait for the record to reach the file."""
+    builder = ctx.handler_logger
+    assert builder is not None
+    builder.flush_handlers()
+
+
+@given(
+    "an enabled logger with a temporary file handler",
+    target_fixture="interpolation_ctx",
+)
+def given_enabled_logger(
+    interpolation_ctx: InterpolationContext, tmp_path: Path
+) -> InterpolationContext:
+    """Install an INFO-enabled logger writing to a temporary file."""
+    _install_file_handler(interpolation_ctx, tmp_path, "INFO")
+    return interpolation_ctx
+
+
+@given(
+    "a logger below its configured threshold",
+    target_fixture="interpolation_ctx",
+)
+def given_disabled_logger(
+    interpolation_ctx: InterpolationContext,
+) -> InterpolationContext:
+    """Install a logger whose threshold rejects DEBUG and leaves it standalone."""
+    logger = FemtoLogger("message.bdd.disabled")
+    logger.set_level("ERROR")
+    interpolation_ctx.handler_logger = logger
+    return interpolation_ctx
+
+
+class _Probe:
+    """Record hook invocations so a step can assert none ran."""
+
+    def __init__(self, hooks: list[str]) -> None:
+        """Bind the probe to *hooks*."""
+        self._hooks = hooks
+
+    def __str__(self) -> str:
+        """Record ``str`` and fail if it is ever called."""
+        self._hooks.append("str")
+        raise AssertionError("__str__ must not run for a disabled call")
+
+
+@when(parsers.parse('the caller logs "{template}" with argument "{value}"'))
+def when_logs_percent(
+    interpolation_ctx: InterpolationContext, template: str, value: str
+) -> None:
+    """Log a percent message with one argument through the real logger."""
+    logger = interpolation_ctx.handler_logger
+    assert logger is not None
+    interpolation_ctx.rendered = logger.info(template, value)
+
+
+@when(
+    parsers.parse(
+        'the caller logs "{template}" with mapping {{"user": "Ada", "score": 3}} in brace style'
+    )
+)
+def when_logs_brace_mapping(
+    interpolation_ctx: InterpolationContext, template: str
+) -> None:
+    """Log a brace message with a mapping operand through the real logger."""
+    logger = interpolation_ctx.handler_logger
+    assert logger is not None
+    interpolation_ctx.rendered = logger.info(
+        template, {"user": "Ada", "score": 3}, message_style="{"
+    )
+
+
+@when("the caller submits a message with a raising conversion hook")
+def when_submits_raising(interpolation_ctx: InterpolationContext) -> None:
+    """Submit a message whose ``__str__`` records and raises."""
+    logger = interpolation_ctx.handler_logger
+    assert logger is not None
+    probe = _Probe(interpolation_ctx.hooks)
+    # DEBUG is below the ERROR threshold, so the call is rejected before any
+    # conversion and the probe is never stringified.
+    interpolation_ctx.rendered = logger.debug(probe)
+    interpolation_ctx.rendered = logger.debug("%s", probe)
+
+
+@when("a message conversion raises an ordinary exception")
+def when_conversion_raises(interpolation_ctx: InterpolationContext) -> None:
+    """Trigger an ordinary conversion failure."""
+    logger = interpolation_ctx.handler_logger
+    assert logger is not None
+    interpolation_ctx.rendered = logger.info("%d", "not a number")
+
+
+@when("the caller logs a percent message one byte over the output limit")
+def when_logs_over_limit(interpolation_ctx: InterpolationContext) -> None:
+    """Log a percent message whose argument is one byte over the limit."""
+    logger = interpolation_ctx.handler_logger
+    assert logger is not None
+    payload = "a" * (MESSAGE_LIMIT_BYTES + 1)
+    interpolation_ctx.rendered = logger.info("%s", payload)
+
+
+@when("the handler is drained")
+def when_handler_drained(interpolation_ctx: InterpolationContext) -> None:
+    """Flush the handler so the record reaches the file."""
+    if interpolation_ctx.handler_logger is not None:
+        _drain(interpolation_ctx)
+
+
+@then(parsers.parse('the emitted message is "{expected}"'))
+def then_emitted_message(
+    interpolation_ctx: InterpolationContext, expected: str
+) -> None:
+    """Assert the handler's file contains exactly *expected* as its message."""
+    contents = _read_output(interpolation_ctx)
+    assert expected in contents, (
+        f"the emitted output should contain {expected!r}; file held {contents!r}"
+    )
+
+
+@then("the call returns None and the hook was not invoked")
+def then_call_none_no_hook(interpolation_ctx: InterpolationContext) -> None:
+    """Assert the disabled call returned ``None`` and ran no conversion hook."""
+    assert interpolation_ctx.rendered is None
+    assert interpolation_ctx.hooks == [], (
+        f"a disabled call invoked conversion hooks: {interpolation_ctx.hooks}"
+    )
+
+
+@then("the formatting error counter increases once")
+def then_error_counter_once(interpolation_ctx: InterpolationContext) -> None:
+    """Assert one formatting error was counted."""
+    logger = interpolation_ctx.handler_logger
+    assert logger is not None
+    delta = logger.get_message_format_errors() - interpolation_ctx.errors_before
+    assert delta == 1, f"expected one formatting error, counted {delta}"
+
+
+@then("the emitted message fits the output limit and ends with the truncation marker")
+def then_truncated_output(interpolation_ctx: InterpolationContext) -> None:
+    """Assert the record message is within the limit and ends with the marker.
+
+    The default formatter adds a ``name [LEVEL] `` prefix, and the byte limit
+    applies to the record message, so the prefix is stripped before measuring.
+    """
+    rendered = interpolation_ctx.rendered
+    assert rendered is not None
+    prefix = f"{interpolation_ctx.logger_name} [INFO] "
+    assert rendered.startswith(prefix), rendered[:60]
+    message = rendered[len(prefix) :]
+    encoded = message.encode("utf-8")
+    assert len(encoded) <= MESSAGE_LIMIT_BYTES
+    assert message.endswith(MARKER)
+
+
+@then("the truncation counter increases once")
+def then_truncation_counter_once(interpolation_ctx: InterpolationContext) -> None:
+    """Assert one truncation was counted."""
+    logger = interpolation_ctx.handler_logger
+    assert logger is not None
+    delta = logger.get_message_truncations() - interpolation_ctx.truncations_before
+    assert delta == 1, f"expected one truncation, counted {delta}"

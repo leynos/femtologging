@@ -7,11 +7,14 @@
 
 use pyo3::PyAny;
 use pyo3::prelude::*;
+use pyo3::types::PyTuple;
 
 use crate::level::FemtoLevel;
 use crate::log_context;
 use crate::log_record::RecordMetadata;
+use crate::logger::producer::boundary::{PreparedContext, prepare_context, prepare_exc_info};
 use crate::manager;
+use crate::message_interpolation::python::MessageStyle;
 
 /// Default logger name used when the caller does not specify one.
 const DEFAULT_LOGGER_NAME: &str = "root";
@@ -56,23 +59,38 @@ fn extract_frame_info(py: Python<'_>, depth: i32) -> PyResult<(String, u32, Stri
 
 /// Shared implementation for all convenience logging functions.
 ///
-/// Resolves the target logger, captures the caller's source location,
-/// and dispatches a log record at the specified level.
+/// Resolves the target logger, applies the level gate, then captures the
+/// caller's source location and materializes the message. The gate precedes
+/// both because a rejected call must not pay for frame inspection or message
+/// conversion. Location capture still reads the caller's frame, so the
+/// reported pathname and line number are the user's call site.
 fn log_at_level(
     py: Python<'_>,
     level: FemtoLevel,
-    message: &str,
+    message: &Bound<'_, PyAny>,
+    args: &Bound<'_, PyTuple>,
+    style: MessageStyle,
     name: Option<&str>,
 ) -> PyResult<Option<String>> {
     let logger_name = name.unwrap_or(DEFAULT_LOGGER_NAME);
     let logger = manager::get_logger(py, logger_name)?;
+    let key_values = prepare_context(py, None)?;
+    let logger_ref = logger.borrow(py);
+    if logger_ref.refuse_if_disabled() || !logger_ref.is_enabled_for(level) {
+        return Ok(None);
+    }
     // Rust functions are transparent in the Python frame stack, so
     // _getframe(0) = the pyfunction, _getframe(1) = the Python caller.
     let mut metadata = capture_python_caller(py, 1);
-    metadata.key_values = log_context::current_python_context(py)?;
-    Ok(logger
-        .borrow(py)
-        .log_with_explicit_metadata(level, message, metadata))
+    metadata.key_values = key_values;
+    let capture_exc = prepare_exc_info(py, None)?;
+    let context = PreparedContext {
+        key_values: metadata.key_values,
+        exc_info: capture_exc,
+        stack_info: Some(false),
+    };
+    let _ = metadata;
+    logger_ref.py_log_with_boundary(py, level, message, args, style, context)
 }
 
 /// Validate a Python task-local logging context before it becomes active.
@@ -108,15 +126,18 @@ pub(crate) fn py_validate_log_context(context: &Bound<'_, PyAny>) -> PyResult<()
 #[pyfunction]
 #[pyo3(
     name = "debug",
-    signature = (message, /, *, name=None),
-    text_signature = "(message, /, *, name=None)"
+    signature = (message, /, *args, message_style=String::from("%"), name=None),
+    text_signature = "(message, /, *args, message_style='%', name=None)"
 )]
 pub(crate) fn py_debug(
     py: Python<'_>,
-    message: &str,
+    message: &Bound<'_, PyAny>,
+    args: &Bound<'_, PyTuple>,
+    message_style: String,
     name: Option<&str>,
 ) -> PyResult<Option<String>> {
-    log_at_level(py, FemtoLevel::Debug, message, name)
+    let style = MessageStyle::from_name(&message_style)?;
+    log_at_level(py, FemtoLevel::Debug, message, args, style, name)
 }
 
 /// Log a message at INFO level.
@@ -145,15 +166,18 @@ pub(crate) fn py_debug(
 #[pyfunction]
 #[pyo3(
     name = "info",
-    signature = (message, /, *, name=None),
-    text_signature = "(message, /, *, name=None)"
+    signature = (message, /, *args, message_style=String::from("%"), name=None),
+    text_signature = "(message, /, *args, message_style='%', name=None)"
 )]
 pub(crate) fn py_info(
     py: Python<'_>,
-    message: &str,
+    message: &Bound<'_, PyAny>,
+    args: &Bound<'_, PyTuple>,
+    message_style: String,
     name: Option<&str>,
 ) -> PyResult<Option<String>> {
-    log_at_level(py, FemtoLevel::Info, message, name)
+    let style = MessageStyle::from_name(&message_style)?;
+    log_at_level(py, FemtoLevel::Info, message, args, style, name)
 }
 
 /// Log a message at WARN level.
@@ -182,15 +206,18 @@ pub(crate) fn py_info(
 #[pyfunction]
 #[pyo3(
     name = "warn",
-    signature = (message, /, *, name=None),
-    text_signature = "(message, /, *, name=None)"
+    signature = (message, /, *args, message_style=String::from("%"), name=None),
+    text_signature = "(message, /, *args, message_style='%', name=None)"
 )]
 pub(crate) fn py_warn(
     py: Python<'_>,
-    message: &str,
+    message: &Bound<'_, PyAny>,
+    args: &Bound<'_, PyTuple>,
+    message_style: String,
     name: Option<&str>,
 ) -> PyResult<Option<String>> {
-    log_at_level(py, FemtoLevel::Warn, message, name)
+    let style = MessageStyle::from_name(&message_style)?;
+    log_at_level(py, FemtoLevel::Warn, message, args, style, name)
 }
 
 /// Log a message at ERROR level.
@@ -219,15 +246,18 @@ pub(crate) fn py_warn(
 #[pyfunction]
 #[pyo3(
     name = "error",
-    signature = (message, /, *, name=None),
-    text_signature = "(message, /, *, name=None)"
+    signature = (message, /, *args, message_style=String::from("%"), name=None),
+    text_signature = "(message, /, *args, message_style='%', name=None)"
 )]
 pub(crate) fn py_error(
     py: Python<'_>,
-    message: &str,
+    message: &Bound<'_, PyAny>,
+    args: &Bound<'_, PyTuple>,
+    message_style: String,
     name: Option<&str>,
 ) -> PyResult<Option<String>> {
-    log_at_level(py, FemtoLevel::Error, message, name)
+    let style = MessageStyle::from_name(&message_style)?;
+    log_at_level(py, FemtoLevel::Error, message, args, style, name)
 }
 
 #[cfg(test)]

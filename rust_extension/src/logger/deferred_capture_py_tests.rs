@@ -7,6 +7,7 @@
 
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
+use pyo3::types::{PyString, PyTuple};
 
 use super::FemtoLogger;
 use crate::filters::{FilterBuilderTrait, LevelFilterBuilder};
@@ -43,7 +44,9 @@ fn py_log_below_threshold_performs_no_capture() {
             .py_log(
                 py,
                 FemtoLevel::Info,
-                "ignored",
+                PyString::new(py, "ignored").as_any(),
+                &PyTuple::empty(py),
+                "%".to_owned(),
                 Some(&exception),
                 Some(true),
                 None,
@@ -75,7 +78,9 @@ fn py_log_native_filter_rejection_performs_no_capture() {
             .py_log(
                 py,
                 FemtoLevel::Info,
-                "ignored",
+                PyString::new(py, "ignored").as_any(),
+                &PyTuple::empty(py),
+                "%".to_owned(),
                 Some(&exception),
                 Some(true),
                 None,
@@ -106,7 +111,16 @@ fn py_log_invalid_exc_info_raises_even_when_filters_reject() {
             .into_any();
 
         let error = logger
-            .py_log(py, FemtoLevel::Info, "invalid", Some(&invalid), None, None)
+            .py_log(
+                py,
+                FemtoLevel::Info,
+                PyString::new(py, "invalid").as_any(),
+                &PyTuple::empty(py),
+                "%".to_owned(),
+                Some(&invalid),
+                None,
+                None,
+            )
             .expect_err("an invalid exc_info must raise");
 
         assert!(
@@ -127,7 +141,9 @@ fn py_log_accepted_record_captures_each_payload_once() {
             .py_log(
                 py,
                 FemtoLevel::Info,
-                "captured",
+                PyString::new(py, "captured").as_any(),
+                &PyTuple::empty(py),
+                "%".to_owned(),
                 Some(&exception),
                 Some(true),
                 None,

@@ -374,6 +374,8 @@ impl FemtoLogger {
             dropped_records: std::sync::atomic::AtomicU64::new(0),
             context_dropped_records: std::sync::atomic::AtomicU64::new(0),
             disabled_dropped_records: std::sync::atomic::AtomicU64::new(0),
+            message_format_errors: std::sync::atomic::AtomicU64::new(0),
+            message_truncations: std::sync::atomic::AtomicU64::new(0),
             flush_diagnostics: super::flush_diagnostics::FlushDiagnostics::default(),
             drop_warner: RateLimitedWarner::default(),
             #[cfg(feature = "python")]
