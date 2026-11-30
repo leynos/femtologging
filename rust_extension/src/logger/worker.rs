@@ -90,6 +90,18 @@ impl DispatchState {
         }
     }
 
+    /// Publish `shard` for `process_id`.
+    ///
+    /// The shard is stored before the process ID is published: a reader that
+    /// sees the new process ID is then guaranteed to observe the matching
+    /// shard.
+    fn publish(&self, shard: &'static Shard, process_id: u32) {
+        self.budget.reset_after_fork();
+        self.shard.store(std::sync::Arc::new(shard));
+        self.process_id
+            .store(process_id, std::sync::atomic::Ordering::Release);
+    }
+
     /// Return the shard and budget after the process ID has been checked.
     ///
     /// The load is lock-free: `ArcSwap` uses atomics only, so a child cannot
@@ -255,11 +267,7 @@ impl FemtoLogger {
         dispatcher: &'static Dispatcher,
     ) -> (&Shard, &std::sync::Arc<LoggerBudget>) {
         let shard = dispatcher.assign_shard();
-        self.dispatch.budget.reset_after_fork();
-        self.dispatch.shard.store(std::sync::Arc::new(shard));
-        self.dispatch
-            .process_id
-            .store(process_id, std::sync::atomic::Ordering::Release);
+        self.dispatch.publish(shard, process_id);
         (shard, &self.dispatch.budget)
     }
 

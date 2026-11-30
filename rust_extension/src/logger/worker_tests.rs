@@ -1,4 +1,4 @@
-//! Regression tests for dispatch state reserved across a fork rebind.
+//! Regression and property tests for dispatch state across a fork rebind.
 //!
 //! After a fork a child must replace the pool it inherited, which means
 //! rebinding `FemtoLogger::dispatch` exactly once even when two callers race.
@@ -6,11 +6,40 @@
 //! `PidReservation` claimed first, simulates a caller that observed a stale
 //! process id, and checks `dispatch_state_reserved_until` returns the shard
 //! the winner published rather than rebinding a second time.
+//!
+//! A generated sequence then publishes shards and reads them back in order,
+//! asserting that every reader observes the shard the last publication stored
+//! and that a read in the owning process never claims a rebind reservation.
 
+use std::sync::OnceLock;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use super::{FemtoLogger, PidReservation, Shard};
+use proptest::prelude::*;
+
+use super::{DispatchState, FemtoLogger, PidReservation, Shard};
 use crate::logger::flush_clock::FlushDeadline;
+
+/// Shards every generated dispatch-state sequence publishes.
+///
+/// A case needs two distinct shards to observe a change, but starting a worker
+/// per case would leave hundreds of threads alive for the rest of the test
+/// binary. These two are started once, leaked for the binary's lifetime, and
+/// shared by every case. Each `DispatchState` takes its own budget from the
+/// shard, so cases do not share accounting.
+fn dispatch_shards() -> [&'static Shard; 2] {
+    static SHARDS: OnceLock<[&'static Shard; 2]> = OnceLock::new();
+    *SHARDS.get_or_init(|| {
+        [
+            Box::leak(Box::new(
+                Shard::start(0, 4).expect("first property shard should start"),
+            )),
+            Box::leak(Box::new(
+                Shard::start(1, 4).expect("second property shard should start"),
+            )),
+        ]
+    })
+}
 
 #[test]
 fn a_flush_reuses_state_published_before_its_reservation() {
@@ -23,15 +52,12 @@ fn a_flush_reuses_state_published_before_its_reservation() {
     logger
         .dispatch
         .process_id
-        .store(stale_process_id, std::sync::atomic::Ordering::Release);
+        .store(stale_process_id, Ordering::Release);
 
     // This read represents the stale observation made by the caller that is
     // delayed before it can claim the reservation.
     assert_eq!(
-        logger
-            .dispatch
-            .process_id
-            .load(std::sync::atomic::Ordering::Acquire),
+        logger.dispatch.process_id.load(Ordering::Acquire),
         stale_process_id
     );
     let winning_reservation =
@@ -40,7 +66,7 @@ fn a_flush_reuses_state_published_before_its_reservation() {
     logger
         .dispatch
         .process_id
-        .store(process_id, std::sync::atomic::Ordering::Release);
+        .store(process_id, Ordering::Release);
     drop(winning_reservation);
 
     let delayed_reservation =
@@ -59,4 +85,49 @@ fn a_flush_reuses_state_published_before_its_reservation() {
         "the delayed caller must reuse the published shard instead of rebinding again"
     );
     drop(delayed_reservation);
+}
+
+proptest! {
+    #[test]
+    fn every_reader_observes_the_last_published_shard(
+        publish_second in prop::collection::vec(any::<bool>(), 1..32),
+        published_process in any::<u32>(),
+    ) {
+        let [first, second] = dispatch_shards();
+        let state = DispatchState::new(first);
+        for choose_second in publish_second {
+            let chosen = if choose_second { second } else { first };
+            state.publish(chosen, published_process);
+            let (observed, _) = state.handles();
+            prop_assert!(
+                std::ptr::eq(observed, chosen),
+                "a reader must observe the shard the last publication stored"
+            );
+            prop_assert_eq!(
+                state.process_id.load(Ordering::Acquire),
+                published_process,
+                "publication must record the publishing process"
+            );
+        }
+    }
+
+    #[test]
+    fn a_read_in_the_owning_process_never_rebinds(reads in 1usize..64) {
+        let shard = dispatch_shards()[0];
+        let logger = FemtoLogger::assembled_for_test("repeat-dispatch".to_owned(), shard);
+        for _ in 0..reads {
+            let (observed, _) = logger
+                .dispatch_state()
+                .expect("a read in the owning process should resolve");
+            prop_assert!(
+                std::ptr::eq(observed, shard),
+                "a reader in the owning process must keep the published shard"
+            );
+        }
+        prop_assert_eq!(
+            logger.dispatch.starting_process.load(Ordering::Acquire),
+            0,
+            "no read in the owning process may claim a rebind reservation"
+        );
+    }
 }

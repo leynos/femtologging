@@ -153,6 +153,18 @@ static POOL: ArcSwapOption<&'static Dispatcher> = ArcSwapOption::const_empty();
 #[cfg(not(loom))]
 static POOL_STARTING_PROCESS: AtomicU32 = AtomicU32::new(0);
 
+/// Return `pool` when its recorded process matches `process_id`.
+///
+/// The selection is a pure predicate so the property test can exercise the
+/// process-sensitivity without starting a pool's workers.
+fn pool_owned_by<'a, T: ?Sized>(
+    pool: Option<&'a T>,
+    process_id: u32,
+    recorded_process: impl Fn(&T) -> u32,
+) -> Option<&'a T> {
+    pool.filter(|candidate| recorded_process(candidate) == process_id)
+}
+
 #[cfg(not(loom))]
 impl Dispatcher {
     /// Return the published pool if it belongs to `process_id`.
@@ -167,8 +179,8 @@ impl Dispatcher {
         // leaked for process lifetime, so the reference stays valid after the
         // guard is dropped.
         let current = POOL.load();
-        let dispatcher = *current.as_deref()?;
-        (dispatcher.process_id == process_id).then_some(dispatcher)
+        let current: Option<&'static Self> = current.as_deref().copied();
+        pool_owned_by(current, process_id, |dispatcher| dispatcher.process_id)
     }
 
     /// Return the process-wide pool, starting it if it is not running.
