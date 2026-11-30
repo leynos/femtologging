@@ -77,6 +77,12 @@ impl FemtoLogger {
             reason = "py parameter is only used when python feature is enabled"
         )
     )]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the PyO3 binding mirrors the public Python signature: the \
+                  interpreter token, level, message, *args, style, exc_info, \
+                  stack_info, and extra are each a distinct parameter"
+    )]
     pub fn py_log(
         &self,
         py: Python<'_>,
@@ -89,7 +95,7 @@ impl FemtoLogger {
         extra: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Option<String>> {
         #[cfg(feature = "python")]
-        {
+        let result = {
             // Context and the style selector are validated before the level
             // gate, so a disabled call still reports a bad selector or a bad
             // ``extra`` mapping rather than silently succeeding.
@@ -106,10 +112,10 @@ impl FemtoLogger {
                 exc_info: capture_exc,
                 stack_info,
             };
-            return self.py_log_with_boundary(py, level, message, args, style, context);
-        }
+            self.py_log_with_boundary(py, level, message, args, style, context)
+        };
         #[cfg(not(feature = "python"))]
-        {
+        let result = {
             let is_enabled = !self.refuse_if_disabled() && self.is_enabled_for(level);
             if !is_enabled {
                 return Ok(None);
@@ -126,7 +132,8 @@ impl FemtoLogger {
             );
             let _ = (&message_style, args, exc_info, stack_info, extra);
             Ok(self.log_record_with_capture(record, |_| {}))
-        }
+        };
+        result
     }
 }
 
