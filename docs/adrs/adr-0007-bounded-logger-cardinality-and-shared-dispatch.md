@@ -383,30 +383,51 @@ What supports it is an audit of the two operations rather than an experiment.
 `arc-swap` 1.9.5 publishes by swapping a whole pointer, and its only
 mutex-based strategy is the `rwlock-strategy` feature, which this crate does
 not enable and which is selected only by an explicit `RwLock<()>` strategy
-parameter, never by the `ArcSwap`/`ArcSwapOption` aliases this crate uses. The
-default strategy touches only atomics; the fast slots are a thread-local cache
-guarded by an atomic storage counter, and a reader that finds no free slot
-falls through to the debt list, which is itself an append-only atomic structure.
+parameter, never by the `ArcSwap`/`ArcSwapOption` aliases this crate uses. Each
+thread owns a node in a prepend-only list; a fast slot in that node names the
+pointer a load is protecting and the storage address it came from, and a reader
+that finds no free slot falls through to a helping slot whose control word
+carries a tagged generation.
 
-Walking the interrupted cases against that structure:
+Walking the interrupted cases against that structure. Two rules hold
+throughout: a reader only dereferences a value its own thread loaded and
+confirmed, and a writer never waits for a particular thread — it pays every
+debt it can see, and a colliding helping transaction is resolved by the writer
+loading the storage itself.
 
-- **A child inherits a charged reader count.** The count defers reclamation of
-  a retired `Arc`, so the child leaks that allocation rather than freeing it.
-- **A child inherits a store that swapped the pointer but had not yet published
-  its debt.** The retired `Arc` is unnamed by any debt slot, so it leaks.
-- **A child inherits a thread-local fast slot that names a pointer its own
-  thread never loaded.** The name is still a published pointer, so a
-  dereference is sound; at worst the slot pins one more allocation.
-- **A child inherits a parent `Guard` whose owner did not survive the fork.**
-  The guard is simply never dropped, so the pointer it names stays referenced.
-  That leaks one allocation and cannot block.
+- **An unconfirmed fast-slot debt.** The reader loaded the pointer, installed
+  the debt in its node, and a writer swapped the pointer before the reader's
+  confirmation load. If the reader survives, its confirmation settles the case.
+  If the reader was the thread that forked, the debt sits in a vanished
+  thread's node and is never dereferenced: the child's readers load from the
+  storage, and the child's writer pays only slots whose encoded pointer equals
+  the value it just swapped out, using its own valid reference. The slot's
+  stale name is at worst paid harmlessly or left to leak.
+- **An interrupted store.** A writer that swapped the pointer and vanished
+  before releasing its extra reference leaves that reference uncounted down, so
+  the retired `Arc` leaks. The storage already names the new pointer.
+- **An inherited helping transaction.** Its control word carries a generation
+  tag naming a storage address. A writer that meets it validates that address,
+  loads the storage itself, and compare-and-swaps a protected replacement into
+  the control; it never waits for the vanished reader. If the reader never
+  consumes the replacement, one handover envelope and its protected reference
+  leak.
+- **An inherited writer reservation.** The `active_writers` count on a node
+  gates only that node's return to the unused pool. A reservation held by a
+  vanished thread keeps its node out of reuse, leaking the node, and gates no
+  reader, writer or other node.
+- **A surviving thread's node.** The forking thread keeps its own node, and its
+  earlier loads completed and paid their debts before it called `fork`, so the
+  slots the child reuses are free or confirmed. Other threads' nodes are
+  reachable only through the leaked list and are touched only by the paying and
+  helping paths above, which never dereference their stale pointers.
 
-None of these waits on a vanished thread, and none presents a dangling pointer.
-The observable consequence is bounded leak of retired allocations in a child
-that forked mid-operation, which is the same lifetime policy this decision
-already states: published pools are never reclaimed.
+None of these waits on a vanished thread, and none presents a dangling pointer
+to a child operation. The observable consequence is a bounded leak of retired
+allocations and dead nodes in a child that forked mid-operation, which matches
+this decision's existing lifetime policy: published pools are never reclaimed.
 `test_a_child_progresses_while_the_parent_is_dispatching` forks ten times while
 two threads dispatch continuously. It does not measure how often a fork lands
 inside a load or store, so the ADR does not claim it does; the audit above is
-what covers that interleaving, and it is recorded as an audit rather than as a
-verified interleaving.
+what covers that interleaving, and it is recorded as a source audit rather than
+a verified interleaving.
