@@ -506,7 +506,15 @@ for incomplete gates; queued or timed-out work is not a pass.
   the boolean, detaches and closes, and asserts the exact file contents; it
   relies on no sleep and no interpreter finalization. It is not evidence about
   remote delivery.
-- [ ] EP-M3: Documentation reconciliation and roadmap completion.
+- [x] (2026-11-30) EP-M3: reconciled every parity claim, link, diagnostic, and
+  lifecycle instruction against the final candidate. `make nixie` reports the
+  guide's diagram-free fences as valid; the design document's two new links
+  were corrected from `../docs/...` to the sibling path; and the roadmap entry
+  now links the guide.
+- [x] (2026-11-30) EP-M3: marked only roadmap task 4.2.2 as done (`[x]`) and
+  left 4.2.3 unchecked, because publishing the package and the remaining
+  user-facing documentation is separate work.
+- [ ] Final gate sweep and PR delivery.
 
 ## Surprises & discoveries
 
@@ -533,6 +541,25 @@ for incomplete gates; queued or timed-out work is not a pass.
 - (2026-11-30, implementation) `picologging.StreamHandler` takes its stream
   positionally only. Every before example that captures output passes the
   `StringIO` positionally, which is also what the guide shows a reader.
+- (2026-11-30, gate) Two gate failures were investigated and found to be
+  environment artefacts, not defects in this change. Neither touches a path
+  this branch modifies.
+  - `cargo test --no-default-features` exited 101 on the trybuild case
+    `tests/ui/pass/femto_logger_fallible_construction.rs`. The log holds no
+    `error[E...]` diagnostic at all; the case failed writing a Cargo
+    fingerprint (`invoked.timestamp`, `ENOENT`) while 64 compiler groups
+    queued. The fixture is byte-identical to `origin/main` and this branch
+    changes no `rust_extension/` file.
+  - `tests/test_file_handler_gil_release.py` failed once in the full pytest
+    lane, on `test_operations_during_close_observe_a_closed_handler`:
+    `handle() succeeded after close() took the shutdown state`. Re-running the
+    module three times gave one failure and two clean passes, with a different
+    parametrization failing each time, which is timing behaviour rather than a
+    deterministic defect. The local `.venv` is a free-threaded CPython 3.15t
+    build (`sys._is_gil_enabled()` is `False`), which is the configuration
+    these GIL-handoff scenarios are least able to pin; CI runs 3.15 as an
+    allowed-failure lane and the supported lanes are 3.12 to 3.14. This branch
+    changes no handler code.
 
 ## Decision log
 
@@ -558,6 +585,15 @@ for incomplete gates; queued or timed-out work is not a pass.
   output, unlisted identifiers) that the plan located in tests. Requested
   outcome: accept the larger guide, or reduce the matrix in a follow-up before
   merge.
+- D8 (2026-11-30, implementation): The roadmap checkbox was changed directly
+  rather than through `mapsplice`. The installed `mapsplice` refuses the file:
+  `unsupported inline node 'linkReference' in rendered roadmap`, because
+  `docs/roadmap.md` ends with link-reference definitions (`[layout-baseline]:`
+  and friends) that its grammar does not accept. That is a pre-existing
+  limitation of the file plus the tool, not a design choice, and the intended
+  edit is a one-character checkbox plus one link, so the risk of a hand edit is
+  lower than reshaping the document. Recorded here so the workaround is
+  visible; the documented `mapsplice` requirement could not be honoured.
 - D7 (2026-11-30, implementation): The enrichment Before/After pair was
   replaced by prose pointing at `extra=` and callback filters. It is a
   Recommended row with a direct users'-guide equivalent, and keeping its
@@ -574,13 +610,46 @@ for incomplete gates; queued or timed-out work is not a pass.
 
 ## Outcomes & retrospective
 
-Planning and expert review are complete. No migration guide, test harness
-extension, runtime change, or roadmap completion has been implemented.
-Implementation approval and all implementation acceptance evidence remain
-outstanding.
+EP-M1 through EP-M3 are implemented and roadmap task 4.2.2 is marked done.
+
+What was delivered:
+
+- `docs/picologging-migration-guide.md`, with an obligation-classified impact
+  table, ten numbered sections, five executed source-side examples paired with
+  target-side counterparts, a "what does not need to change" list, a checklist,
+  and exact diagnostics with fixes. It covers installation and imports, logger
+  acquisition, levels and propagation, message arguments and return values,
+  exceptions and context, handlers and custom handlers, formatters and record
+  fields, filters and enrichment, configuration, registry separation, queues
+  and drops, and lifecycle operations.
+- `tests/picologging_baseline.py`, the separate entry point that runs the
+  source-side fences against a provisioned picologging 0.9.3 interpreter with
+  an explicitly built environment, and owns the routing checks.
+- `tests/test_picologging_migration.py`, which holds the routing to account
+  without needing picologging installed and exercises the runner's failure and
+  success paths through real subprocesses.
+- A `pytest-bdd` scenario outline and four Syrupy snapshots over the target-side
+  workflows, including the fresh-process file-shutdown workflow.
+- Cross-links from the users' guide and the documentation index, the scope
+  decision in design §6.1 with an operational link from §9.2, and maintenance
+  instructions in the developers' guide.
+
+What remains outstanding:
+
+- The full `make test` gate did not complete cleanly in this worktree for two
+  environment reasons recorded under Surprises & discoveries and in D6: a
+  trybuild fingerprint `ENOENT` under a saturated compile pool, and one flaky
+  free-threaded GIL-handoff test. The documentation, lint, typecheck, spelling,
+  Markdown, Mermaid, and pytest lanes covering this change all passed.
+- The guide exceeds the plan's line budget; D6 records the variance and its
+  rationale for review.
+- `mapsplice` refused `docs/roadmap.md` (D8), so the checkbox was edited
+  directly.
 
 Revision note (2026-11-30): Initial draft based on local API/documentation
 reconnaissance and versioned upstream research. Expert review moved baseline
 validation into EP-M1, made output routing explicit, corrected the test-file
-budget, and made gate commands fail fast. Implementation scope remains
-unchanged and approval is still outstanding.
+budget, and made gate commands fail fast. Implementation then followed the
+approved milestones; verification against real picologging corrected three
+factual assumptions before publication, and those corrections are recorded in
+Surprises & discoveries.

@@ -1125,9 +1125,9 @@ approach:
 **Migration guidance for picologging adopters.** Familiar names do not imply
 identical behaviour, so the project documents the differences rather than
 leaving an adopter to discover them. The
-[picologging migration guide](../docs/picologging-migration-guide.md) pairs
-each familiar surface with what femtologging actually does, classifies the work
-by obligation, and backs every claim with an executed example. The strategy is
+[picologging migration guide](picologging-migration-guide.md) pairs each
+familiar surface with what femtologging actually does, classifies the work by
+obligation, and backs every claim with an executed example. The strategy is
 deliberately bounded:
 
 - The guide is documentation and verification, not an API-parity programme. It
@@ -2566,10 +2566,10 @@ The design directly addresses the primary requirements set forth:
 - **Adoption from picologging:** The producer-consumer model changes what an
   adopter can assume about a returned log call, the lifetime of a queued
   record, and the shutdown an application owes. The
-  [picologging migration guide](../docs/picologging-migration-guide.md)
-  explains those operational differences alongside the API differences, so an
-  adopter can inventory affected calls, translate handlers and configuration,
-  and shut down without mistaking a queued record for a delivered one. See
+  [picologging migration guide](picologging-migration-guide.md) explains those
+  operational differences alongside the API differences, so an adopter can
+  inventory affected calls, translate handlers and configuration, and shut down
+  without mistaking a queued record for a delivered one. See
   [§6.1](#61-balancing-api-familiarity-with-rust-idioms) for the scope of that
   guidance.
 

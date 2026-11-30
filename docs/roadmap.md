@@ -405,9 +405,9 @@ the proposed contract; these tasks do not describe released functionality.
 - [x] 4.2.1. Set up continuous integration to run Rust and Python quality gates.
   See [dev workflow §commands](./dev-workflow.md#commands) and
   [dev workflow §CI matrix](./dev-workflow.md#ci-compatibility-matrix).
-- [ ] 4.2.2. Produce migration guidance for existing picologging adopters,
+- [x] 4.2.2. Produce migration guidance for existing picologging adopters,
   including API parity limits and operational differences. See
-  [design §6.1](./rust-multithreaded-logging-framework-for-python-design.md#61-balancing-api-familiarity-with-rust-idioms)
+  [picologging migration guide](./picologging-migration-guide.md), [design §6.1](./rust-multithreaded-logging-framework-for-python-design.md#61-balancing-api-familiarity-with-rust-idioms)
   and
   [design §9.2](./rust-multithreaded-logging-framework-for-python-design.md#92-alignment-with-user-requirements).
 - [ ] 4.2.3. Publish the femtologging package and complete user-facing
