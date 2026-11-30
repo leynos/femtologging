@@ -323,8 +323,8 @@ record to its own handler, and flush inside an alarm window. The companion
 hook that parks a dispatch caller after the shard's `ArcSwap` load returns,
 with the guard alive and the interpreter detached, then forks while it is
 parked and requires the child to rebind and deliver. That exercises a fork
-during the publication load directly rather than relying on the lock-free
-argument alone. `POOL_STARTING_PROCESS` remains a separate lock-free
+while a publication guard is held; it does not force a fork inside the load or
+store operation itself, which remains unverified rather than a known defect. `POOL_STARTING_PROCESS` remains a separate lock-free
 `AtomicU32` for the same reason: it is an admission reservation held across
 worker starts, not a pointer, and a lock there would strand a fork child.
 

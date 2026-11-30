@@ -45,11 +45,15 @@ pub(crate) fn release_fork_guard_for_test() {
     release();
 }
 
-/// Disarm the hook and release any parked caller, for use in a fork child.
+/// Disarm the hook in a fork child without touching the release mutex.
+///
+/// The child inherits whichever mutex state the parent held at `fork`, so its
+/// lookup must not depend on acquiring it. The parked caller has already
+/// swapped `ARMED` to false; clearing it again keeps a later child lookup from
+/// parking. The parent, not the child, releases the parked caller.
 #[pyfunction]
 pub(crate) fn disarm_fork_guard_for_test() {
     ARMED.store(false, Ordering::Release);
-    release();
 }
 
 /// Set the release flag and wake the parked caller.
