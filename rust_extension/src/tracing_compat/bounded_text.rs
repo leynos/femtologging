@@ -142,7 +142,9 @@ impl fmt::Write for BoundedWriter {
         let prefix_cap = self.limit.saturating_sub(TRUNCATION_MARKER.len());
         let available = prefix_cap.saturating_sub(self.text.len());
         let end = floor_char_boundary(text, available);
-        self.text.push_str(&text[..end]);
+        // `end` is a char boundary, so the slice always exists; `get` states
+        // that without an indexing operation the panic lints reject.
+        self.text.push_str(text.get(..end).unwrap_or_default());
         self.make_room_for_marker();
         Err(fmt::Error)
     }
@@ -178,7 +180,7 @@ pub(crate) fn truncate_text<'a>(value: impl Into<Cow<'a, str>>, limit: usize) ->
     let mut text = match value {
         Cow::Borrowed(value) => {
             let mut text = String::with_capacity(end + TRUNCATION_MARKER.len());
-            text.push_str(&value[..end]);
+            text.push_str(value.get(..end).unwrap_or_default());
             text
         }
         Cow::Owned(mut text) => {
