@@ -388,3 +388,20 @@ and the `make lint` lanes. The Make-level Consequences entry belongs to
 This addendum records that the Make-level contract test is a wiring test, not a
 compile test. The measurements behind it, and the rejected alternatives, are in
 `docs/debugging/debugging-plan-2026-09-08-env-policy-timeout.md`.
+
+## Addendum — 2026-11-30: issues #420 and #421 after #698
+
+Issue #420 is closed as superseded rather than completed. Its last two pieces
+are carried by #698, the successor issue: the panic-style Clippy baseline
+(including a `deny` severity for the lints this ADR depends on) and
+`unsafe_code = "forbid"`, which rewrote the dispatcher's two raw-pointer sites.
+The two divergences #698 found are recorded in ADR 0011: `missing_const_for_fn`
+stays a warning, and `too-many-arguments-threshold` stays 8 for the PyO3
+binding surface. The environment-seam entries in `rust_extension/clippy.toml`
+are unchanged by that work.
+
+The paragraph above that calls both issues "still open" records the position
+when this ADR was accepted, and is left as written. With #698 merged, the last
+criterion of issue #421 — that the Netsuke-aligned policy applies to the
+complete Rust surface — becomes satisfiable; the other #421 criteria remain its
+own work.

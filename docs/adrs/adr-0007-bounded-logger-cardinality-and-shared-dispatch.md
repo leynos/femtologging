@@ -324,9 +324,10 @@ hook that parks a dispatch caller after the shard's `ArcSwap` load returns,
 with the guard alive and the interpreter detached, then forks while it is
 parked and requires the child to rebind and deliver. That exercises a fork
 while a publication guard is held; it does not force a fork inside the load or
-store operation itself, which remains unverified rather than a known defect. `POOL_STARTING_PROCESS` remains a separate lock-free
-`AtomicU32` for the same reason: it is an admission reservation held across
-worker starts, not a pointer, and a lock there would strand a fork child.
+store operation itself, which remains unverified rather than a known defect.
+`POOL_STARTING_PROCESS` remains a separate lock-free `AtomicU32` for the same
+reason: it is an admission reservation held across worker starts, not a
+pointer, and a lock there would strand a fork child.
 
 The lifetime contract is unchanged: published pools are never reclaimed,
 because a logger inherited from a parent can still dispatch through a shard
@@ -343,3 +344,29 @@ performs a channel send and Arc traffic. That cost was accepted because the
 alternative that is both safe and fork-proof is a lock-free swap; the
 read/write lock that was measured slightly faster (about 8.4 ns) cannot be made
 fork-safe.
+
+## Addendum — 2026-11-30: property coverage and why Loom does not model publication
+
+Two generated-sequence tests cover the publication transitions:
+
+- `dispatcher_tests::a_pool_is_selected_only_by_the_process_it_records` varies
+  the recorded owner and the caller as arbitrary `u32` pairs and asserts that
+  `pool_owned_by` answers `Some` exactly when they match, and hands back the
+  published pool rather than a copy. Its companion
+  `an_unpublished_pool_is_never_selected` asserts that an empty slot selects
+  nothing for any caller.
+- `worker_tests::every_reader_observes_the_last_published_shard` publishes a
+  generated sequence of shards and asserts that each read observes the shard
+  the last publication stored and the process ID it recorded. The companion
+  `a_read_in_the_owning_process_never_rebinds` repeats `dispatch_state()` in
+  the owning process and asserts that no rebind reservation is ever claimed.
+
+Loom does not model `POOL` or `DispatchState`'s shard field. `ArcSwap`
+implements its fast path with standard-library atomics that `loom` does not
+instrument unless the library itself is built against `loom`, and `arc-swap`
+does not provide a Loom feature; both sites are also gated `not(loom)` because
+a Loom model runs its closure repeatedly in one process and must not inherit a
+process-wide pool from the previous iteration. The models cannot make these
+load and store pairs deterministic, so the generated sequences assert the
+observable transition contract instead, and the Python regression tests named
+above cover the fork behaviour that Loom cannot reach.
