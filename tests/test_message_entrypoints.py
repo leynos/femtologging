@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import collections
 import collections.abc as cabc
+import typing as typ
 
 import pytest
 
@@ -218,8 +219,11 @@ def test_invalid_selector_raises_even_when_disabled(
     disabled_logger: FemtoLogger, recorder: HookRecorder
 ) -> None:
     """A bad string selector is a ``ValueError`` before the level gate."""
+    # The stub narrows message_style to the two supported literals; this cast
+    # records that the test deliberately supplies a value outside that set.
+    bad_style = typ.cast("typ.Literal['%', '{']", "!")
     with pytest.raises(ValueError, match=r"message_style"):
-        disabled_logger.info("value %s", 1, message_style="!")
+        disabled_logger.info("value %s", 1, message_style=bad_style)
     assert recorder.events == [], "recorder.events == [] should hold"
 
 
@@ -227,14 +231,18 @@ def test_non_string_selector_raises_type_error(
     disabled_logger: FemtoLogger,
 ) -> None:
     """A non-string selector is a ``TypeError`` even while disabled."""
+    non_string = typ.cast("typ.Literal['%', '{']", object())
     with pytest.raises(TypeError):
-        disabled_logger.info("value %s", 1, message_style=object())
+        disabled_logger.info("value %s", 1, message_style=non_string)
 
 
 def test_unknown_keyword_still_raises(disabled_logger: FemtoLogger) -> None:
     """Unknown keywords keep their existing rejection."""
+    unknown_keyword_call = typ.cast(
+        "collections.abc.Callable[..., str | None]", disabled_logger.info
+    )
     with pytest.raises(TypeError):
-        disabled_logger.info("value", unknown_keyword=True)
+        unknown_keyword_call("value", unknown_keyword=True)
 
 
 def test_disabled_mapping_normalization_is_not_run(
