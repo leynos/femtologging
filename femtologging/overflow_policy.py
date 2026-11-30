@@ -4,10 +4,12 @@ A policy decides what a file handler does when its queue is full:
 
 - ``OverflowPolicy.drop()`` discards the record and raises an exception. This
   is the default, and the only policy under which ``handle()`` never waits for
-  queue capacity. Every file handler, including both rotating wrappers, raises
-  ``RuntimeError("Handler error: ...")`` when the queue is full, the send timed
-  out, or the handler is closed. An invalid level raises ``ValueError`` before
-  the record reaches the queue.
+  queue capacity. A direct ``handle()`` call on any file handler, including
+  both rotating wrappers, raises ``RuntimeError("Handler error: ...")`` when
+  the queue is full, the send timed out, or the handler is closed. An invalid
+  level raises ``ValueError`` before the record reaches the queue. Logger-path
+  dispatch waits on the shared worker instead and does not raise these
+  failures to the caller.
 - ``OverflowPolicy.block()`` waits until the worker makes room. The wait is
   unbounded: nothing cancels it, so a worker that has stopped draining parks
   the caller for as long as that lasts.
