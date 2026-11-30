@@ -32,6 +32,10 @@ libraries. Use the links below to explore each topic.
 
 ## Migration guides
 
+- [picologging-migration-guide.md](./picologging-migration-guide.md)
+  - Moves an existing picologging 0.9.3 application to femtologging 0.2.0-beta1,
+    naming where familiar calls behave differently and what each change asks
+    of the application.
 - [v0-1-0-migration-guide.md](./v0-1-0-migration-guide.md)
   - Records the v0.1.0 renames from British to Oxford spelling across the
     Rust modules and the Python surface.

@@ -18,6 +18,7 @@ import pytest
 
 from tests.documentation_examples import (
     DOCUMENTS,
+    PICOLOGGING_LANGUAGE,
     REPOSITORY_ROOT,
     DocumentedExample,
     documented_example,
@@ -26,12 +27,19 @@ from tests.documentation_examples import (
     run_example,
     unmarked_fences,
 )
+from tests.picologging_baseline import CHECKED_ELSEWHERE
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
 EXAMPLES = load_documented_examples()
 PYTHON_EXAMPLES = [example for example in EXAMPLES if example.language == "python"]
+# Source-side migration fences name picologging, which the project does not
+# depend on. They run through ``tests.picologging_baseline`` against a separate
+# interpreter, so the ordinary target-side runner must never pick one up.
+SOURCE_EXAMPLE_IDS = {
+    example.id for example in EXAMPLES if example.language == PICOLOGGING_LANGUAGE
+}
 OUTPUT_SUFFIX = "-output"
 # rust_extension/build.rs writes each marked Rust fence in the users' guide to
 # tests/generated/<id>.rs, and an integration test include!s it, so `cargo
@@ -67,19 +75,45 @@ def _released_version() -> str:
 
 
 def _verified_ids() -> set[str]:
-    """Return the identifiers of every non-Python example with a check."""
+    """Return the identifiers of every non-Python example with a check.
+
+    A source-side example and its paired ``-output`` fence are checked by
+    ``tests.picologging_baseline`` against real picologging, not by the target
+    runner, so both identifiers are listed here: the baseline run is their
+    check. They are taken from the fixed source set rather than from every
+    ``python-picologging`` fence, so an unregistered source identifier still
+    fails ``test_every_published_example_has_a_check`` instead of acquiring an
+    implicit exemption.
+
+    Returns
+    -------
+    set[str]
+        The identifiers a test or external tool is responsible for checking.
+    """
     install_ids = {identifier for pair in INSTALL_PAIRS for identifier in pair}
+    source_ids = SOURCE_EXAMPLE_IDS | {
+        f"{identifier}{OUTPUT_SUFFIX}" for identifier in SOURCE_EXAMPLE_IDS
+    }
     output_ids = {
         example.id
         for example in EXAMPLES
-        if example.language == "text" and example.id.endswith(OUTPUT_SUFFIX)
+        if example.language == "text"
+        and example.id.endswith(OUTPUT_SUFFIX)
+        and example.id not in source_ids
     }
     other_ids = {
         example.id
         for example in EXAMPLES
         if example.language == "rust" or example.language in NIXIE_LANGUAGES
     }
-    return install_ids | output_ids | other_ids | {SOURCE_INSTALL, PINNED_INSTALL}
+    return (
+        install_ids
+        | output_ids
+        | other_ids
+        | source_ids
+        | set(CHECKED_ELSEWHERE)
+        | {SOURCE_INSTALL, PINNED_INSTALL}
+    )
 
 
 @pytest.mark.parametrize(
@@ -99,8 +133,13 @@ def test_published_python_example_runs(
     )
 
 
+# A source-side ``-output`` fence pairs with a picologging example that the
+# target interpreter cannot run, so it is checked by the baseline run instead.
 OUTPUT_EXAMPLES = [
-    example for example in EXAMPLES if example.id.endswith(OUTPUT_SUFFIX)
+    example
+    for example in EXAMPLES
+    if example.id.endswith(OUTPUT_SUFFIX)
+    and example.id.removesuffix(OUTPUT_SUFFIX) not in SOURCE_EXAMPLE_IDS
 ]
 
 
@@ -113,6 +152,10 @@ def test_published_output_matches_its_example(
     """An ``<id>-output`` fence shows exactly what example ``<id>`` prints."""
     assert output.language == "text", f"{output.id} should be a text fence"
     example = documented_example(output.id.removesuffix(OUTPUT_SUFFIX))
+    assert example.language == "python", (
+        f"{example.id} must be a target-side python fence; a source-side pair "
+        "belongs to tests.picologging_baseline"
+    )
     result = run_example(example, tmp_path)
     assert result.stdout + result.stderr == output.body, (
         f"{output.source}:{output.line}: output differs from {example.id}"

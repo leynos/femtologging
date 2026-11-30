@@ -20,6 +20,9 @@ time, or jump straight to the section needed:
   [Differences from the standard library](#differences-from-the-standard-library)
   open for reference; femtologging looks familiar, but some behaviour differs
   on purpose.
+- **Coming from picologging?** Read the
+  [picologging migration guide](picologging-migration-guide.md) first; familiar
+  names conceal several different behaviours.
 - **Upgrading from 0.1?** Read the
   [0.2.0 migration guide](v0-2-0-migration-guide.md) first.
 
@@ -2339,6 +2342,11 @@ differences are deliberate:
   existing loggers by default, where the standard library does.
 - **Separate state.** Femtologging's logger registry is independent of the
   `logging` module's.
+
+An application moving from picologging rather than the standard library should
+follow the [picologging migration guide](picologging-migration-guide.md), which
+covers these differences and the ones picologging shares with the standard
+library.
 
 ______________________________________________________________________
 

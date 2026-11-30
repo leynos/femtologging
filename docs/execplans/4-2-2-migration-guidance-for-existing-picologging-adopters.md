@@ -1,6 +1,6 @@
 # Produce migration guidance for existing picologging adopters (4.2.2)
 
-Status: DRAFT — awaiting explicit approval before implementation.
+Status: APPROVED — implementation authorized 2026-11-30.
 
 Branch: `4-2-2-migration-guidance-for-existing-picologging-adopters`.
 
@@ -466,10 +466,34 @@ for incomplete gates; queued or timed-out work is not a pass.
 - [x] (2026-11-30) Drafted the bounded documentation and verification design.
 - [x] (2026-11-30) Six community-of-experts perspectives reviewed the draft;
   milestone ownership, output routing, file budget, and fail-fast gates revised.
-- [ ] Plan validation, commit, push, and draft PR publication.
-- [ ] Explicit user approval for implementation.
-- [ ] EP-M1: Migration guide and initial executable evidence.
-- [ ] EP-M2: Behavioural, snapshot, and end-to-end evidence.
+- [x] (2026-11-30) Plan validation, commit, push, and draft PR publication.
+- [x] (2026-11-30) Explicit user approval for implementation; plan marked
+  APPROVED and `IMPLEMENTATION_BASE` recorded as `9c67c023`.
+- [x] (2026-11-30) Provisioned the source-side baseline outside the project
+  venv: `uv venv --python 3.12 .cache/picologging-baseline`, then picologging
+  0.9.3 from its cp312 manylinux wheel on CPython 3.12.13.
+- [x] (2026-11-30) Verified every planned source-side claim against real
+  picologging 0.9.3 before publishing it. Findings that changed the guide:
+  `picologging.StreamHandler` accepts its stream only positionally (a `stream=`
+  keyword raises `TypeError`); `dictConfig(incremental=True)` raises
+  `ValueError("Incremental option is not supported.")`; a handler `level` raises
+  `ValueError("Unable to configure handler 'h'")`; `addLevelName`,
+  `setLogRecordFactory`, and a `$`-style formatter are absent or raise.
+- [x] (2026-11-30) EP-M1: wrote `docs/picologging-migration-guide.md` with 12
+  obligation-classified sections, six executed source-side/target-side
+  Before/After pairs, and a checklist. Registered the guide in the loader's
+  `DOCUMENTS` and added the explicit `python-picologging` source language.
+- [x] (2026-11-30) EP-M1: added `tests/picologging_baseline.py`, the separate
+  baseline entry point, with a registered identifier set and an explicitly
+  built minimal child environment. Verified end to end: six examples, exit 0.
+- [x] (2026-11-30) EP-M1: added `tests/test_picologging_migration.py` covering
+  registration, routing, valid syntax, no target import in a before fence, and
+  the runner's failure and success orchestration through real subprocesses.
+- [x] (2026-11-30) EP-M1: partitioned `_verified_ids()` so a source-side
+  `-output` fence is checked by the baseline run rather than the target runner,
+  and a target-side one still by the target runner.
+- [ ] EP-M2: target-side behavioural scenario, snapshots, and end-to-end
+  evidence.
 - [ ] EP-M3: Documentation reconciliation and roadmap completion.
 
 ## Surprises & discoveries
@@ -483,6 +507,20 @@ for incomplete gates; queued or timed-out work is not a pass.
   subset from `**kwargs`.
 - Automatic library shutdown must not be inferred from the guide's application
   `atexit` example. The guide explicitly requires caller-owned shutdown.
+- (2026-11-30, implementation) A before example that writes through a stream
+  handler and also `print`s shows its line twice, so the published output fence
+  would be ambiguous. Each source-side example therefore captures into an
+  `io.StringIO` and prints the captured text once, which makes the fence equal
+  the example's whole output and still demonstrates the real handler.
+- (2026-11-30, implementation) The baseline runner must not resolve the
+  interpreter symlink. A venv's `bin/python` links to the base interpreter, and
+  following it leaves the environment so picologging is not importable. The
+  runner makes the path absolute with `os.path.abspath` instead.
+- (2026-11-30, implementation) A relative interpreter path breaks once the
+  child runs in its scratch directory; the same absolute-path fix covers it.
+- (2026-11-30, implementation) `picologging.StreamHandler` takes its stream
+  positionally only. Every before example that captures output passes the
+  `StringIO` positionally, which is also what the guide shows a reader.
 
 ## Decision log
 
@@ -495,6 +533,24 @@ for incomplete gates; queued or timed-out work is not a pass.
   mathematical production contract to justify a formal proof milestone.
 - D4 (2026-11-30): Record strategy in existing design sections rather than a
   new ADR, because runtime architecture is unchanged.
+
+- D6 (2026-11-30, implementation): Budget variance, recorded before exceeding
+  the stated allowance rather than silently. The guide is about 700 lines, not
+  the ~350 the tolerance anticipated. The overrun is concentrated in executed
+  example fences, not prose: ten Before/After pairs, each with a published
+  output fence, are what the REQ-PARITY matrix and the executable-evidence
+  requirement actually need, and a shorter guide would have dropped an
+  obligation row. Prose was cut twice to reach this size; a further cut would
+  remove evidence rather than padding. The code budget also ran over because
+  the source-side runner carries its own routing checks (registration, orphaned
+  output, unlisted identifiers) that the plan located in tests. Requested
+  outcome: accept the larger guide, or reduce the matrix in a follow-up before
+  merge.
+- D7 (2026-11-30, implementation): The enrichment Before/After pair was
+  replaced by prose pointing at `extra=` and callback filters. It is a
+  Recommended row with a direct users'-guide equivalent, and keeping its
+  source-side fence would have cost two more examples for no obligation the
+  matrix does not already carry.
 
 - D5 (2026-11-30): Pandalump and Dinolump identified a milestone dependency
   error and a seven-file test footprint. Move baseline execution into EP-M1 and

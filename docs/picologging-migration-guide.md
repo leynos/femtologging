@@ -1,0 +1,712 @@
+# Migration guide: picologging 0.9.3 to femtologging 0.2.0-beta1
+
+## Who should read this
+
+Read this guide if an application logs through [picologging][picologging] and
+is moving to [femtologging](../README.md). Readers new to femtologging need
+none of it: start with the [users' guide](users-guide.md) instead. Applications
+upgrading from an earlier femtologging release should read the
+[0.2.0 migration guide](v0-2-0-migration-guide.md) first.
+
+Femtologging keeps picologging's shape but not all of its behaviour. Names such
+as `getLogger`, `info`, `basicConfig`, and `dictConfig` exist, and a simple
+message call often reads the same before and after. Underneath, femtologging
+hands every accepted record to Rust worker threads, which changes when a record
+reaches its destination, what a log call returns, and how a handler is written.
+Table 1 sorts every difference this guide covers by what it asks of the
+application.
+
+The source side of each pair runs against picologging 0.9.3 on CPython 3.12 and
+the target side against femtologging in the project's own suite, so both halves
+work as printed. A fence marked `<picologging>` is source-side: it needs
+picologging installed, which femtologging does not depend on.
+
+Femtologging 0.2.0 is a pre-release, so installers skip it unless asked:
+
+<!-- tested-example: picologging-migration-install -->
+```bash
+python -m pip install "femtologging==0.2.0b1"
+```
+
+## Impact at a glance
+
+| Priority           | Area                                              | What to do                                                       |
+| ------------------ | ------------------------------------------------- | ---------------------------------------------------------------- |
+| Required           | [Imports](#1-change-the-import-and-keep-names)    | Import `femtologging`; its registry is separate from `logging`'s |
+| Required if called | [Message arguments](#2-build-the-message-first)   | Interpolate before the call; `%` arguments are refused           |
+| Required if called | [Return values](#3-stop-relying-on-a-none-return) | Expect the rendered record back, not `None`                      |
+| Required if called | [Handlers](#4-rewrite-custom-handlers)            | Implement `handle(logger, level, message)`, not `emit(record)`   |
+| Required if called | [Configuration](#5-translate-configuration)       | Translate to the supported subset; handler `level` is refused    |
+| Recommended        | [Shutdown](#6-shut-down-before-exit)              | Flush, detach, and close every handler-owning logger yourself    |
+| Recommended        | [`basicConfig`](#7-pass-a-formatted-handler)      | Pass a built handler; `format` and `datefmt` are refused         |
+| Review if enabled  | [Levels](#8-set-every-level-you-rely-on)          | Set a level on each logger; no logger inherits its parent's      |
+| Review if enabled  | [Drops](#9-expect-drops-instead-of-blocking)      | Handle bounded queues; losses are counted, not reported          |
+| Review if enabled  | [Records](#10-rebuild-record-dependent-code)      | Rebuild code that reads `LogRecord` fields or `%`-formats them   |
+
+_Table 1: Obligations when moving from picologging 0.9.3 to femtologging
+0.2.0-beta1._
+
+## 1. Change the import and keep names
+
+A picologging application usually replaces the standard library module with
+`import picologging as logging`. That does not carry over: import femtologging
+directly and call its names.
+
+### Before: aliasing the module
+
+<!-- tested-example: picologging-before-imports -->
+```python-picologging
+import io
+
+import picologging as logging
+
+stream = io.StringIO()
+logger = logging.getLogger("checkout")
+logger.setLevel(logging.INFO)
+handler = logging.StreamHandler(stream)
+logger.addHandler(handler)
+logger.propagate = False
+
+assert logger.info("imported as logging") is None
+print(stream.getvalue(), end="")
+```
+
+It prints:
+
+<!-- tested-example: picologging-before-imports-output -->
+```text
+imported as logging
+```
+
+The logger name survives unchanged, which is why the after example keeps it:
+
+### After: importing femtologging
+
+<!-- tested-example: picologging-after-imports -->
+```python
+from femtologging import FemtoStreamHandler, get_logger
+
+logger = get_logger("checkout")
+handler = FemtoStreamHandler.stderr()
+logger.add_handler(handler)
+
+assert logger.info("imported as logging") == "checkout [INFO] imported as logging"
+assert logger.flush_handlers()
+handler.close()
+```
+
+`getLogger()` is an alias for `get_logger()`, so acquisition keeps working.
+Everything else that took the module alias — `logging.INFO`,
+`logging.StreamHandler()`, `logging.Formatter` — must name its femtologging
+equivalent, listed below and in
+[the users' guide](users-guide.md#log-from-application-code). Femtologging's
+registry is its own: `femtologging.getLogger("app")` does not return the
+`logging` logger of that name, so an application that mixed both must configure
+femtologging explicitly.
+
+## 2. Build the message first
+
+Picologging defers `%`-style interpolation until a handler formats the record
+and accepts the arguments after the message. Femtologging accepts one string
+message: arguments, a mapping argument, or a non-string message raise
+`TypeError`. Interpolate first.
+
+### Before: percent arguments
+
+<!-- tested-example: picologging-before-message -->
+```python-picologging
+import io
+
+import picologging
+
+stream = io.StringIO()
+handler = picologging.StreamHandler(stream)
+logger = picologging.getLogger("checkout")
+logger.setLevel(picologging.INFO)
+logger.propagate = False
+logger.addHandler(handler)
+
+total = 3
+assert logger.info("processed %d orders", total) is None
+print(stream.getvalue(), end="")
+```
+
+It prints:
+
+<!-- tested-example: picologging-before-message-output -->
+```text
+processed 3 orders
+```
+
+### After: an interpolated message
+
+<!-- tested-example: picologging-after-message -->
+```python
+from femtologging import FemtoStreamHandler, get_logger
+
+logger = get_logger("checkout")
+handler = FemtoStreamHandler.stderr()
+logger.add_handler(handler)
+
+total = 3
+assert logger.info(f"processed {total} orders") == "checkout [INFO] processed 3 orders"
+assert logger.flush_handlers()
+handler.close()
+```
+
+It prints:
+
+<!-- tested-example: picologging-after-message-output -->
+```text
+checkout [INFO] processed 3 orders
+```
+
+The change is mechanical and moves work rather than adding it: the string is
+built on the calling thread only after the level check inside the call, so a
+suppressed record is still cheap. Guard an expensive interpolation with
+`logger.isEnabledFor("DEBUG")`, as [Emit records](users-guide.md#emit-records)
+shows, rather than building text that is discarded.
+
+## 3. Stop relying on a `None` return
+
+Picologging's level methods return `None`. Femtologging's return the record's
+default rendering when it is accepted, and `None` when it is filtered out,
+below the logger's level, or the logger is disabled. Code that ignores the
+return is unaffected; code that tests `is None` to detect rejection now sees a
+string instead.
+
+<!-- tested-example: picologging-after-return-values -->
+```python
+from femtologging import get_logger
+
+logger = get_logger("billing")
+
+assert logger.info("invoice sent") == "billing [INFO] invoice sent"
+assert logger.debug("filtered out") is None
+```
+
+The string is the _default_ rendering; a handler with its own formatter still
+writes its own layout, as [Format output](users-guide.md#format-output)
+explains.
+
+## 4. Rewrite custom handlers
+
+Picologging handlers subclass `picologging.Handler` and override `emit(record)`
+with a `LogRecord`. Femtologging handlers implement
+`handle(logger, level, message)` and, optionally, `handle_record(record)` with
+a plain dictionary. They run on shared dispatch workers rather than on the
+calling thread, and no base class is required.
+
+### Before: an emit(record) handler
+
+<!-- tested-example: picologging-before-handler -->
+```python-picologging
+import picologging
+
+
+class Collector(picologging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.seen = []
+
+    def emit(self, record):
+        self.seen.append(record.getMessage())
+
+
+logger = picologging.getLogger("audit")
+logger.setLevel(picologging.INFO)
+logger.propagate = False
+collector = Collector()
+logger.addHandler(collector)
+
+logger.info("signed in")
+assert collector.seen == ["signed in"]
+print(collector.seen[0])
+```
+
+It prints:
+
+<!-- tested-example: picologging-before-handler-output -->
+```text
+signed in
+```
+
+### After: a handle(logger, level, message) handler
+
+<!-- tested-example: picologging-after-handler -->
+```python
+from femtologging import get_logger
+
+
+class Collector:
+    def __init__(self):
+        self.seen = []
+
+    def handle(self, logger, level, message):
+        self.seen.append(message)
+
+
+logger = get_logger("audit")
+collector = Collector()
+logger.add_handler(collector)
+
+assert logger.info("signed in") is not None
+assert logger.flush_handlers()
+assert collector.seen == ["signed in"]
+```
+
+- `handle()` receives plain strings, so it cannot read `record.args`,
+  `record.pathname`, or `record.exc_info`. An exception arrives already
+  rendered in the message text.
+- It runs on a dispatch worker, so its output must be thread-safe and must not
+  assume the calling thread's `threading.local` state. Context variables are
+  captured on the calling thread and restored for the handler.
+- To keep an existing standard-library handler, wrap it in
+  `StdlibHandlerAdapter` rather than rewriting it; see
+  [Reuse standard library handlers](users-guide.md#reuse-standard-library-handlers).
+  The adapter takes a `logging.Handler`, so a picologging-specific subclass
+  must be restated against the standard library first.
+- A handler that buffers must offer `flush()` returning `None` or a truthy
+  value; `flush_handlers()` consults it.
+
+## 5. Translate configuration
+
+Femtologging's `dictConfig()` reads the standard dictionary format within
+limits, and `fileConfig()` reads the INI format within narrower ones. Handler
+`level`, `incremental`, and handler classes outside the supported list are
+rejected with a diagnostic naming the offending key, so a configuration either
+applies whole or raises.
+
+### Before: incremental configuration
+
+<!-- tested-example: picologging-before-config-boundary -->
+```python-picologging
+import picologging
+import picologging.config
+
+try:
+    picologging.config.dictConfig({
+        "version": 1,
+        "incremental": True,
+        "root": {"level": "DEBUG"},
+    })
+except ValueError as error:
+    print(str(error))
+```
+
+It prints:
+
+<!-- tested-example: picologging-before-config-boundary-output -->
+```text
+Incremental option is not supported.
+```
+
+### After: a refused incremental configuration
+
+<!-- tested-example: picologging-after-config-boundary -->
+```python
+import femtologging
+
+try:
+    femtologging.dictConfig({
+        "version": 1,
+        "incremental": True,
+        "root": {"level": "DEBUG"},
+    })
+except ValueError as error:
+    assert str(error) == "incremental configuration is not supported"
+else:
+    raise AssertionError("incremental configuration should be refused")
+print("incremental configuration is not supported")
+```
+
+It prints:
+
+<!-- tested-example: picologging-after-config-boundary-output -->
+```text
+incremental configuration is not supported
+```
+
+Both libraries refuse the call, so the migration work is in the keys that _are_
+supported and behave differently:
+
+- **Handler classes.** Use `femtologging.StreamHandler`,
+  `femtologging.FileHandler`, `femtologging.SocketHandler`, or the fully
+  qualified `femtologging.handlers.RotatingFileHandler` and friends. A
+  `picologging.*` class name is not recognized.
+- **Handler `level`.** A `level` key raises
+  `ValueError: handler level is not supported`; see
+  [Move a handler level onto its logger](#51-move-a-handler-level-onto-its-logger).
+- **Formatters.** Only the `%` style is implemented, with `s`, `d`, and `f`
+  fields. A `{`- or `$`-style string is not translated for you.
+- **`disable_existing_loggers`.** `dictConfig()` does not disable existing
+  loggers by default, where picologging does. Pass
+  `disable_existing_loggers=True` to keep the old behaviour, and read
+  [Disable loggers a configuration omits](users-guide.md#disable-loggers-a-configuration-omits).
+- **`fileConfig()`.** It also lacks filters and formatters. Use `dictConfig()`
+  or `ConfigBuilder` when either is needed; `ConfigBuilder` is the most capable
+  route and validates every reference before touching live loggers. See
+  [Build a configuration in code](users-guide.md#build-a-configuration-in-code).
+
+Filter factories (`"()"` entries) are trusted-code-equivalent: they import and
+call a target. `dictConfig()` accepts them by default and refuses them under
+`allow_factories=False`, the setting for lower-trust configuration. See
+[Filter factories run code](users-guide.md#filter-factories-run-code).
+
+### 5.1 Move a handler level onto its logger
+
+A picologging `dictConfig` can give a handler its own `level`; femtologging's
+refuses one. Move the threshold onto the logger, which checks its own level on
+the calling thread.
+
+<!-- tested-example: picologging-before-handler-level -->
+```python-picologging
+import picologging
+import picologging.config
+
+picologging.config.dictConfig({
+    "version": 1,
+    "handlers": {
+        "alerts": {
+            "class": "picologging.FileHandler",
+            "level": "ERROR",
+            "filename": "alerts.log",
+        }
+    },
+    "loggers": {"shop": {"level": "DEBUG", "handlers": ["alerts"], "propagate": False}},
+})
+logger = picologging.getLogger("shop")
+logger.info("below the handler level")
+logger.error("at the handler level")
+
+with open("alerts.log", encoding="utf-8") as log_file:
+    print(file_text := log_file.read().strip())
+assert file_text == "at the handler level"
+```
+
+It prints:
+
+<!-- tested-example: picologging-before-handler-level-output -->
+```text
+at the handler level
+```
+
+<!-- tested-example: picologging-after-handler-level -->
+```python
+from femtologging import (
+    ConfigBuilder,
+    FileHandlerBuilder,
+    LoggerConfigBuilder,
+    get_logger,
+)
+
+(
+    ConfigBuilder()
+    .with_handler("alerts", FileHandlerBuilder("alerts.log"))
+    .with_logger(
+        "shop",
+        LoggerConfigBuilder()
+        .with_level("ERROR")
+        .with_handlers(["alerts"])
+        .with_propagate(False),
+    )
+    .with_root_logger(LoggerConfigBuilder())
+    .build_and_init()
+)
+logger = get_logger("shop")
+assert logger.info("below the logger level") is None
+assert logger.error("at the logger level") is not None
+assert logger.flush_handlers()
+
+with open("alerts.log", encoding="utf-8") as log_file:
+    assert log_file.read() == "shop [ERROR] at the logger level\n"
+```
+
+The default rendering adds the logger name and level, so the file text differs.
+Where several loggers share one handler and need different thresholds, give
+each logger the level it needs.
+
+## 6. Shut down before exit
+
+Picologging writes on the calling thread, so an emitted record has reached its
+handler by the time the call returns. Femtologging enqueues it: a process that
+exits immediately can leave accepted records queued, and interpreter exit does
+not flush them. Stop the threads that log, flush every handler-owning logger
+(including propagation ancestors such as `root`), then detach and close each
+handler. A closed handler still attached fails every later flush.
+
+<!-- tested-example: picologging-after-shutdown -->
+```python
+from femtologging import FemtoFileHandler, get_logger
+
+logger = get_logger("billing")
+handler = FemtoFileHandler("billing.log")
+logger.add_handler(handler)
+
+assert logger.info("invoice 7 sent") is not None
+assert logger.flush_handlers(), "records may still be queued"
+
+logger.remove_handler(handler)
+handler.close()
+
+with open("billing.log", encoding="utf-8") as log_file:
+    print(repr(log_file.read()))
+```
+
+It prints:
+
+<!-- tested-example: picologging-after-shutdown-output -->
+```text
+'billing [INFO] invoice 7 sent\n'
+```
+
+`flush_handlers()` returning `True` means every handler it consulted finished
+inside its deadline. It does not mean a remote endpoint acknowledged anything,
+and it does not mean the record is durable: a socket or HTTP handler can still
+discard its queue at `close()`, and a file write is only as durable as the
+operating system makes it. See
+[Shut down cleanly](users-guide.md#shut-down-cleanly) and
+[Flush network handlers before closing them](v0-2-0-migration-guide.md#11-flush-network-handlers-before-closing-them).
+Supplying the sequence through `atexit`, as the users' guide demonstrates, is
+a convenience for the ordinary exit path, not a guarantee: a `SIGKILL` or a
+crash loses whatever is still queued.
+
+## 7. Pass a formatted handler
+
+`basicConfig()` accepts `level`, `filename`, `stream`, `force`, and `handlers`,
+and refuses anything else with
+`TypeError: basicConfig() got an unexpected keyword argument 'format'`. That
+refusal is deliberate. Build the handler with a formatter and pass it through
+`handlers`.
+
+<!-- tested-example: picologging-after-basic-config -->
+```python
+from femtologging import (
+    FormatterBuilder,
+    StreamHandlerBuilder,
+    basicConfig,
+    get_logger,
+)
+
+handler = (
+    StreamHandlerBuilder
+    .stdout()
+    .with_formatter(
+        FormatterBuilder().with_format("%(levelname)s %(name)s: %(message)s")
+    )
+    .build()
+)
+basicConfig(level="INFO", handlers=[handler])
+
+assert get_logger("root").info("configured") is not None
+assert get_logger("root").flush_handlers()
+handler.close()
+```
+
+`stream` accepts only `sys.stdout` or `sys.stderr`, not an arbitrary file-like
+object, so capture output with a file handler or a custom handler rather than
+by passing a `StringIO`.
+
+Per-record enrichment moves from a filter that mutates the record to `extra=`,
+whose fields appear in the formatter's `%(name)s` lookup. Values may be `str`,
+`int`, `float`, `bool`, or `None`; a nested structure is refused where
+picologging's `setattr` accepted anything, a reserved name such as `message`
+raises `ValueError`, and a callback filter still receives a temporary
+`logging.LogRecord` and decides whether to accept. A whole block of enrichment
+has a direct equivalent in `log_context()`; see
+[Attach fields to a block of code](users-guide.md#attach-fields-to-a-block-of-code)
+and [Filter and enrich records](users-guide.md#filter-and-enrich-records).
+
+## 8. Set every level you rely on
+
+Picologging inherits a logger's effective level from its parent, so a
+`root`-level `basicConfig(level=...)` reaches loggers that never set one.
+Femtologging loggers do not inherit: every logger starts at `INFO` and changes
+only when you set it. A configuration must _name_ a logger to change its level.
+
+<!-- tested-example: picologging-after-levels -->
+```python
+from femtologging import ConfigBuilder, LoggerConfigBuilder, get_logger
+
+noisy = get_logger("reports.detail")
+assert noisy.level == "INFO"
+
+(
+    ConfigBuilder()
+    .with_default_level("WARNING")
+    .with_root_logger(LoggerConfigBuilder().with_level("WARNING"))
+    .build_and_init()
+)
+
+# A logger that already existed keeps its own level. Name it to change it.
+assert noisy.level == "INFO"
+(
+    ConfigBuilder()
+    .with_logger("reports.detail", LoggerConfigBuilder().with_level("WARNING"))
+    .with_root_logger(LoggerConfigBuilder().with_level("WARNING"))
+    .build_and_init()
+)
+assert noisy.level == "WARN"
+assert noisy.info("filtered") is None
+assert noisy.warning("shown") is not None
+```
+
+`with_default_level()` gives a level to loggers the configuration creates, not
+to one that already exists; name the logger, as the second configuration does,
+or call `set_level()`. The root logger's level filters only the root logger's
+own records: a child's records reach the root handlers only if the child
+accepted them first, so raising the root level does not silence a child still
+logging at `INFO`. `isEnabledFor()` reflects the level and disabled state, and
+is the cheap guard for expensive construction.
+
+## 9. Expect drops instead of blocking
+
+Picologging writes synchronously, so a full destination slows the caller.
+Femtologging queues records, and a bounded queue drops rather than blocking.
+Three limits apply: each shard's queue, each logger's share of it, and each
+handler's capacity. Drops are counted, not reported per record.
+
+<!-- tested-example: picologging-after-drops -->
+```python
+from femtologging import FemtoFileHandler, get_logger
+
+logger = get_logger("bulk")
+# A blocking policy trades latency for not losing records when the queue fills.
+handler = FemtoFileHandler("bulk.log", capacity=16, policy="block")
+logger.add_handler(handler)
+
+for index in range(50):
+    logger.info(f"record {index}")
+
+assert logger.flush_handlers()
+assert logger.get_dropped() == 0
+handler.close()
+
+with open("bulk.log", encoding="utf-8") as log_file:
+    assert len(log_file.read().splitlines()) == 50
+print("no records dropped")
+```
+
+It prints:
+
+<!-- tested-example: picologging-after-drops-output -->
+```text
+no records dropped
+```
+
+- `get_dropped()` counts records the logger refused because its own allowance
+  or its shard was full. `get_context_dropped()`,
+  `get_context_capture_failures()`, and `get_disabled_drops()` count other
+  losses, and `get_flush_diagnostics()` explains a failed flush.
+- A file handler's overflow policy is `"drop"` (the default), `"block"`, or
+  `"timeout:<ms>"`; `OverflowPolicy` builds the same values for a builder. Only
+  a file handler offers the blocking choice.
+- `"block"` waits without a time limit, so a stalled disk holds the wait as
+  long as it lasts. Through a logger it is the shared dispatch worker that
+  waits, delaying every logger on its shard.
+- A drop is a lost record. If the application cannot lose one, use a blocking
+  policy where it exists, and treat the network handlers' documented shutdown
+  discard as a loss you have accepted.
+- The counters are per logger and never include record content, so they are
+  safe to export as metrics.
+
+See
+[Handle back-pressure and dropped records](users-guide.md#handle-back-pressure-and-dropped-records).
+
+## 10. Rebuild record-dependent code
+
+Code that reaches _into_ a record rather than formatting a message rarely
+transfers unchanged:
+
+- **`LogRecord` fields.** `record.args`, `record.pathname`, `record.funcName`,
+  and `record.lineno` have no femtologging equivalent for Python callers.
+  Calling-module details are not captured, and a message arrives interpolated.
+- **Exception fields.** An exception reaches a handler as rendered text, and a
+  formatter as a structured payload. `record.exc_info` holds no live traceback.
+- **`{`- and `$`-style formatters.** Only the `%` style is implemented. An
+  unsupported directive is not an error: its `%` is written as text and the
+  rest is still processed, so a typo shows up as odd output rather than a
+  `KeyError`.
+- **`levelno`.** It is femtologging's own number (`INFO` is 2), not the standard
+  library's (20). Only `StdlibHandlerAdapter` converts it.
+- **Custom levels and record factories.** Picologging supports neither, and
+  neither does femtologging, so code built around them needs a redesign rather
+  than a rename.
+
+Where a record is genuinely needed, use `handle_record(record)`, which receives
+a plain dictionary with `logger`, `level`, `message`, and a `metadata` mapping,
+or wrap a standard-library handler in `StdlibHandlerAdapter`. See
+[Format output](users-guide.md#format-output) and
+[Reuse standard library handlers](users-guide.md#reuse-standard-library-handlers).
+
+## What does not need to change
+
+- Dotted logger names and the parent chain: `get_logger("shop.api").parent` is
+  `"shop"`, and `root` is the top.
+- Level names `TRACE`, `DEBUG`, `INFO`, `WARN`/`WARNING`, `ERROR`, and
+  `CRITICAL`, in any letter case.
+- `setLevel()`/`set_level()`, `propagate`, and `isEnabledFor()` for code that
+  used the standard-library spelling, and `getLogger()` as an alias.
+- `exc_info=True` inside an `except` block, and `logger.exception()`.
+- The `%` formatter fields `%(name)s`, `%(levelname)s`, `%(message)s`, and
+  `%(asctime)s`, plus application fields supplied through `extra`.
+- The `dictConfig()` shape, for the subset listed in
+  [section 5](#5-translate-configuration), and existing standard-library
+  handlers through `StdlibHandlerAdapter`.
+- Anything picologging did not support either: custom levels, record factories,
+  and `incremental` configuration were never available, so no working
+  picologging code depends on them.
+
+## Migration checklist
+
+- [ ] Replace `import picologging as logging` with explicit femtologging
+      imports, and check nothing still reads the old alias.
+- [ ] Interpolate every message with arguments before the call.
+- [ ] Replace any `is None` rejection test with a check against the rendered
+      string.
+- [ ] Rewrite custom handlers as `handle(logger, level, message)`, or wrap
+      standard-library handlers in `StdlibHandlerAdapter`.
+- [ ] Translate configuration to the supported subset, moving handler `level`
+      onto its logger, or move to `ConfigBuilder`.
+- [ ] Give every logger that relied on inheritance an explicit level, or name
+      it in the configuration.
+- [ ] Replace `basicConfig(format=...)` with a built handler in `handlers`.
+- [ ] Move per-record enrichment to `extra=` or `log_context()`.
+- [ ] Add a shutdown routine that flushes each handler-owning logger, checks the
+      result, detaches, and closes, and register it with `atexit`.
+- [ ] Decide, per handler, whether a dropped record is acceptable, and choose an
+      overflow policy accordingly.
+- [ ] Re-run the application's own logging assertions against femtologging.
+
+## Common errors and fixes
+
+- **Error:** `TypeError: info() takes 1 positional argument but 2 were given`
+  - **Fix:** Interpolate the message first. See
+    [section 2](#2-build-the-message-first).
+- **Error:** `ValueError: handler level is not supported`
+  - **Fix:** Set the level on the logger and remove the handler's `level`. See
+    [section 5](#5-translate-configuration).
+- **Error:** `ValueError: incremental configuration is not supported`
+  - **Fix:** Apply a full configuration instead. See
+    [section 5](#5-translate-configuration).
+- **Error:** `ValueError: unsupported handler class 'picologging.StreamHandler'`
+  - **Fix:** Use the femtologging class name or a supported alias. See
+    [section 5](#5-translate-configuration).
+- **Error:** `TypeError: basicConfig() got an unexpected keyword argument
+  'format'`
+  - **Fix:** Build a formatted handler and pass it through `handlers`. See
+    [section 7](#7-pass-a-formatted-handler).
+- **Error:** `ValueError: logger name cannot exceed 255 bytes; got 256 bytes`
+  - **Fix:** Keep names to stable components and move identifiers into fields.
+    See [Name loggers](users-guide.md#name-loggers).
+- **Error:** `ValueError` on `extra` containing a reserved name such as
+  `message`
+  - **Fix:** Rename the field. See [section 7](#7-pass-a-formatted-handler).
+- **Symptom:** records missing at exit, with no error
+  - **Fix:** Flush and close before the interpreter exits. See
+    [section 6](#6-shut-down-before-exit).
+- **Symptom:** `logger.info(...)` returns a string where `None` was expected
+  - **Fix:** Compare against `None` only to detect rejection. See
+    [section 3](#3-stop-relying-on-a-none-return).
+
+[picologging]: https://microsoft.github.io/picologging/
