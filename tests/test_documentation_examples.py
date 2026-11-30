@@ -74,13 +74,10 @@ def _released_version() -> str:
     )
 
 
-def _verified_ids() -> set[str]:
-    """Return the identifiers of every non-Python example with a check.
+def _source_ids() -> set[str]:
+    """Return the registered source-side identifiers and their output fences.
 
-    A source-side example and its paired ``-output`` fence are checked by
-    ``tests.picologging_baseline`` against real picologging, not by the target
-    runner, so both identifiers are listed here: the baseline run is their
-    check. They are taken from the fixed source set rather than from every
+    They are taken from the fixed registered set rather than from every
     ``python-picologging`` fence, so an unregistered source identifier still
     fails ``test_every_published_example_has_a_check`` instead of acquiring an
     implicit exemption.
@@ -88,32 +85,59 @@ def _verified_ids() -> set[str]:
     Returns
     -------
     set[str]
-        The identifiers a test or external tool is responsible for checking.
+        The registered identifiers plus their paired ``-output`` identifiers.
     """
-    install_ids = {identifier for pair in INSTALL_PAIRS for identifier in pair}
-    source_ids = SOURCE_EXAMPLE_IDS | {
+    return SOURCE_EXAMPLE_IDS | {
         f"{identifier}{OUTPUT_SUFFIX}" for identifier in SOURCE_EXAMPLE_IDS
     }
-    output_ids = {
+
+
+def _verified_ids() -> set[str]:
+    """Return the identifiers of every non-Python example with a check.
+
+    A source-side example and its paired ``-output`` fence are checked by
+    ``tests.picologging_baseline`` against real picologging, not by the target
+    runner, so both identifiers are listed here: the baseline run is their
+    check.
+
+    Returns
+    -------
+    set[str]
+        The identifiers a test or external tool is responsible for checking.
+    """
+    source_ids = _source_ids()
+    target_outputs = {
         example.id
         for example in EXAMPLES
         if example.language == "text"
         and example.id.endswith(OUTPUT_SUFFIX)
         and example.id not in source_ids
     }
-    other_ids = {
-        example.id
-        for example in EXAMPLES
-        if example.language == "rust" or example.language in NIXIE_LANGUAGES
-    }
     return (
-        install_ids
-        | output_ids
-        | other_ids
+        {identifier for pair in INSTALL_PAIRS for identifier in pair}
+        | target_outputs
+        | {example.id for example in EXAMPLES if _is_otherwise_checked(example)}
         | source_ids
         | set(CHECKED_ELSEWHERE)
         | {SOURCE_INSTALL, PINNED_INSTALL}
     )
+
+
+def _is_otherwise_checked(example: DocumentedExample) -> bool:
+    """Report whether a fence is checked by a tool other than the loader.
+
+    Parameters
+    ----------
+    example
+        The published fence to classify.
+
+    Returns
+    -------
+    bool
+        ``True`` for Rust examples, which integration tests compile, and
+        Mermaid diagrams, which ``make nixie`` renders.
+    """
+    return example.language == "rust" or example.language in NIXIE_LANGUAGES
 
 
 @pytest.mark.parametrize(

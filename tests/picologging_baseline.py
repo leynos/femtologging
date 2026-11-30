@@ -27,10 +27,14 @@ import os
 import subprocess  # ruff: ignore[suspicious-subprocess-import] the chosen interpreter runs published text
 import sys
 import tempfile
+import typing as typ
 from pathlib import Path
 
 from tests.documentation_examples import PICOLOGGING_LANGUAGE as SOURCE_LANGUAGE
 from tests.documentation_examples import DocumentedExample, load_documented_examples
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
 
 OUTPUT_SUFFIX = "-output"
 BASELINE_TIMEOUT_SECONDS = 25
@@ -99,33 +103,55 @@ def routing_failures() -> list[BaselineFailure]:
     list[BaselineFailure]
         One entry per disagreement, in a stable order.
     """
-    examples = source_examples()
-    published = {example.id for example in examples}
-    output_ids = {f"{example.id}{OUTPUT_SUFFIX}" for example in examples}
-    all_ids = {example.id for example in load_documented_examples()}
-    unregistered = sorted(published - BASELINE_EXAMPLE_IDS)
-    unlisted = sorted(BASELINE_EXAMPLE_IDS - published)
-    orphaned = sorted(
-        identifier
-        for identifier in all_ids
-        if identifier.startswith("picologging-before-")
-        and identifier.endswith(OUTPUT_SUFFIX)
-        and identifier not in output_ids
-    )
+    published = {example.id for example in source_examples()}
     return (
-        [
-            BaselineFailure(name, "source-side example is not registered")
-            for name in unregistered
-        ]
-        + [
-            BaselineFailure(name, "registered but no longer published")
-            for name in unlisted
-        ]
-        + [
-            BaselineFailure(name, "no source-side example produces this output")
-            for name in orphaned
-        ]
+        _mismatches(
+            published - BASELINE_EXAMPLE_IDS, "source-side example is not registered"
+        )
+        + _mismatches(
+            BASELINE_EXAMPLE_IDS - published, "registered but no longer published"
+        )
+        + _mismatches(
+            _orphaned_output_ids(), "no source-side example produces this output"
+        )
     )
+
+
+def _mismatches(identifiers: cabc.Iterable[str], reason: str) -> list[BaselineFailure]:
+    """Return one failure per identifier, in sorted order.
+
+    Parameters
+    ----------
+    identifiers
+        The offending identifiers.
+    reason
+        Why each one is a failure.
+
+    Returns
+    -------
+    list[BaselineFailure]
+        The failures, ordered by identifier so the report is stable.
+    """
+    return [BaselineFailure(name, reason) for name in sorted(identifiers)]
+
+
+def _orphaned_output_ids() -> set[str]:
+    """Return source-side output fences that pair with no published example.
+
+    Returns
+    -------
+    set[str]
+        The ``picologging-before-*-output`` identifiers with no matching fence.
+    """
+    descriptions = [example.id for example in source_examples()]
+    produced = {f"{identifier}{OUTPUT_SUFFIX}" for identifier in descriptions}
+    published_outputs = {
+        example.id
+        for example in load_documented_examples()
+        if example.id.startswith("picologging-before-")
+        and example.id.endswith(OUTPUT_SUFFIX)
+    }
+    return published_outputs - produced
 
 
 def expected_output(identifier: str) -> DocumentedExample:
