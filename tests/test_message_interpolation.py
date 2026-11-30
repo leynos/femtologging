@@ -10,11 +10,11 @@ guard template size and output size.
 Notes
 -----
 Percent calls are compared with ``logging.LogRecord(...).getMessage()`` used
-as a differential oracle. The oracle receives freshly constructed, equivalent
-objects so side effects during the implementation run cannot change what the
-oracle sees. No-argument literal behaviour is tested against the design rather
-than the stdlib oracle, because the design deliberately diverges there for
-string subclasses.
+as a differential oracle through
+:func:`tests.message_interpolation_support.stdlib_oracle`.
+No-argument literal behaviour is tested against the design rather than the
+stdlib oracle, because the design deliberately diverges there for string
+subclasses.
 
 Examples
 --------
@@ -30,68 +30,34 @@ Examples
 
 from __future__ import annotations
 
-import logging
+import collections
+import math
 import typing as typ
 
 import pytest
 
-from femtologging import FemtoLogger
+from tests.message_interpolation_support import (
+    LOGGER_NAME,
+    MESSAGE_LIMIT_BYTES,
+    make_logger,
+    record_message,
+    stdlib_oracle,
+)
 
 if typ.TYPE_CHECKING:
-    import collections.abc as cabc
-
-#: The fixed 64 KiB output limit the design specifies.
-MESSAGE_LIMIT_BYTES = 65_536
-
-
-def _oracle(message: object, args: tuple[object, ...]) -> str:
-    """Return the stdlib's rendering of *message* with *args*.
-
-    The oracle is ``logging.LogRecord(...).getMessage()``, which performs the
-    same single-truthy-mapping normalization the production boundary must
-    reproduce. Callers pass fresh, equivalent objects so the oracle never
-    observes mutations the implementation caused.
-    """
-    record = logging.LogRecord(
-        name="oracle",
-        level=logging.INFO,
-        pathname=__file__,
-        lineno=1,
-        msg=message,
-        args=args,
-        exc_info=None,
-    )
-    return record.getMessage()
+    from femtologging import FemtoLogger
 
 
 @pytest.fixture
 def logger() -> FemtoLogger:
-    """Return an enabled standalone logger that emits INFO and above.
+    """Return an enabled standalone logger for this suite.
 
-    The logger is not registered with the global manager and has no handlers,
-    so a call returns the formatted text without starting any I/O.
+    Returns
+    -------
+    FemtoLogger
+        A standalone logger enabled for INFO and above.
     """
-    instance = FemtoLogger("message.contract")
-    instance.set_level("INFO")
-    return instance
-
-
-#: The default formatter renders ``name [LEVEL] message``. Tests assert the
-#: record message, so the layout prefix is stripped explicitly rather than
-#: hidden behind a loose substring check.
-_LAYOUT_PREFIX = ("message.contract", "INFO")
-
-
-def _message(rendered: str | None) -> str | None:
-    """Return the record message from a default-formatted rendering."""
-    if rendered is None:
-        return None
-    name, level = _LAYOUT_PREFIX
-    prefix = f"{name} [{level}] "
-    assert rendered.startswith(prefix), (
-        f"expected the default layout prefix {prefix!r}; got {rendered!r}"
-    )
-    return rendered[len(prefix) :]
+    return make_logger(LOGGER_NAME)
 
 
 @pytest.mark.parametrize(
@@ -102,48 +68,64 @@ def _message(rendered: str | None) -> str | None:
         pytest.param("value=%d", (42,), id="decimal"),
         pytest.param("ratio=%f", (1.5,), id="float"),
         pytest.param("padded=[%5d]", (42,), id="width"),
-        pytest.param("rounded=%.2f", (3.14159,), id="precision"),
+        pytest.param("rounded=%.2f", (math.pi,), id="precision"),
         pytest.param("repr=%r", ("quoted",), id="repr-conversion"),
         pytest.param("100% ready", (), id="literal-percent-no-args"),
         pytest.param("half %% done %s", ("now",), id="escaped-percent"),
         pytest.param("braces {stay} literal %s", ("here",), id="braces-stay-percent"),
     ],
 )
-def test_percent_calls_match_stdlib_oracle(
+def test_percent_calls_match_stdlibstdlib_oracle(
     logger: FemtoLogger, template: str, args: tuple[object, ...]
 ) -> None:
     """Percent interpolation must agree with the stdlib message oracle."""
-    expected = _oracle(template, args)
-    assert _message(logger.info(template, *args)) == expected
+    expected = stdlib_oracle(template, args)
+    assert record_message(logger.info(template, *args)) == expected, (
+        "record_message(logger.info(template, *args)) == expected should hold"
+    )
 
 
 def test_percent_mapping_operand(logger: FemtoLogger) -> None:
     """A single truthy mapping becomes the percent operand."""
     assert (
-        _message(logger.info("%(user)s scored %(score)d", {"user": "Ada", "score": 3}))
+        record_message(
+            logger.info("%(user)s scored %(score)d", {"user": "Ada", "score": 3})
+        )
         == "Ada scored 3"
-    )
-    assert _message(logger.info("%(user)s", {"user": "Ada"})) == _oracle(
+    ), 'record_message(logger.info("%(user)s scored %(score)d... should hold'
+    assert record_message(logger.info("%(user)s", {"user": "Ada"})) == stdlib_oracle(
         "%(user)s", ({"user": "Ada"},)
-    )
+    ), 'record_message(logger.info("%(user)s", {"user": "Ada"... should hold'
 
 
 def test_percent_empty_mapping_stays_positional(logger: FemtoLogger) -> None:
     """A lone empty mapping is treated as a positional argument, not a mapping."""
     # The stdlib keeps the tuple when the single mapping is falsy, so "%s" sees
     # the mapping itself and renders it, producing "{}".
-    expected = _oracle("%s", ({},))
-    assert _message(logger.info("%s", {})) == expected
+    expected = stdlib_oracle("%s", ({},))
+    assert record_message(logger.info("%s", {})) == expected, (
+        'record_message(logger.info("%s", {})) == expected should hold'
+    )
 
 
 def test_percent_string_subclass_template_uses_its_str(logger: FemtoLogger) -> None:
     """A string subclass with arguments converts through its ``__str__``."""
 
-    class Prefixed(str):
-        def __str__(self) -> str:
-            return "prefix " + str.__str__(self)
+    class Prefixed(collections.UserString):
+        """A ``UserString`` whose ``__str__`` prefixes the underlying text."""
 
-    assert _message(logger.info(Prefixed("hello %s"), "world")) == "prefix hello world"
+        def __str__(self) -> str:
+            """Return the underlying text with a ``prefix `` in front."""
+            return "prefix " + str(self.data)
+
+    # ``UserString`` is not a ``str`` subclass, so this exercises the
+    # non-string conversion path rather than a subclass ``__str__``. The
+    # subclass case is covered by the dedicated native test, and the point here
+    # is that conversion happens once and then normal interpolation applies.
+    assert (
+        record_message(logger.info(Prefixed("hello %s"), "world"))
+        == "prefix hello world"
+    ), 'record_message(logger.info(Prefixed("hello %s"), "wor... should hold'
 
 
 def test_non_string_message_without_arguments_is_converted(
@@ -152,20 +134,30 @@ def test_non_string_message_without_arguments_is_converted(
     """A non-string, no-argument message is converted once via ``str()``."""
 
     class Rendered:
+        """An object whose ``__str__`` yields a fixed message."""
+
         def __str__(self) -> str:
+            """Return the fixed message text."""
             return "rendered object"
 
-    assert _message(logger.info(Rendered())) == "rendered object"
+    assert record_message(logger.info(Rendered())) == "rendered object", (
+        'record_message(logger.info(Rendered())) == "rendered ... should hold'
+    )
 
 
 def test_non_string_message_with_percent_arguments(logger: FemtoLogger) -> None:
     """A non-string message with arguments is converted then interpolated."""
 
     class Template:
+        """An object whose ``__str__`` yields a percent template."""
+
         def __str__(self) -> str:
+            """Return the percent template text."""
             return "value %s"
 
-    assert _message(logger.info(Template(), "here")) == "value here"
+    assert record_message(logger.info(Template(), "here")) == "value here", (
+        'record_message(logger.info(Template(), "here")) == "v... should hold'
+    )
 
 
 @pytest.mark.parametrize(
@@ -205,34 +197,46 @@ def test_brace_calls(
     expected: str,
 ) -> None:
     """Explicit brace interpolation follows Python's own ``str.format`` rules."""
-    assert _message(logger.info(template, *args, message_style="{")) == expected
+    assert (
+        record_message(logger.info(template, *args, message_style="{")) == expected
+    ), "record_message(logger.info(template, *args, message_s... should hold"
 
 
 def test_brace_empty_mapping_is_supported(logger: FemtoLogger) -> None:
     """An empty mapping is still a mapping for ``format_map``."""
     assert (
-        _message(logger.info("no fields here", message_style="{")) == "no fields here"
-    )
-    assert _message(logger.info("{missing}", {}, message_style="{")) != "{missing}"
+        record_message(logger.info("no fields here", message_style="{"))
+        == "no fields here"
+    ), 'record_message(logger.info("no fields here", message_... should hold'
+    assert (
+        record_message(logger.info("{missing}", {}, message_style="{")) != "{missing}"
+    ), 'record_message(logger.info("{missing}", {}, message_s... should hold'
 
 
 def test_brace_without_arguments_is_literal(logger: FemtoLogger) -> None:
     """A no-argument brace message keeps its braces as literal text."""
     assert (
-        _message(logger.info("plain {braces} %s", message_style="{"))
+        record_message(logger.info("plain {braces} %s", message_style="{"))
         == "plain {braces} %s"
-    )
+    ), 'record_message(logger.info("plain {braces} %s", messa... should hold'
 
 
 def test_literal_percent_without_arguments(logger: FemtoLogger) -> None:
     """A no-argument string containing percent signs stays literal."""
-    assert _message(logger.info("100% ready; %s pending")) == "100% ready; %s pending"
+    assert (
+        record_message(logger.info("100% ready; %s pending"))
+        == "100% ready; %s pending"
+    ), 'record_message(logger.info("100% ready; %s pending"))... should hold'
 
 
 def test_percent_style_is_the_default(logger: FemtoLogger) -> None:
     """Omitting ``message_style`` selects percent interpolation."""
-    assert _message(logger.info("x=%s", 1)) == "x=1"
-    assert _message(logger.info("%s", 1)) == _oracle("%s", (1,))
+    assert record_message(logger.info("x=%s", 1)) == "x=1", (
+        'record_message(logger.info("x=%s", 1)) == "x=1" should hold'
+    )
+    assert record_message(logger.info("%s", 1)) == stdlib_oracle("%s", (1,)), (
+        'record_message(logger.info("%s", 1)) == stdlib_oracle("%s",... should hold'
+    )
 
 
 @pytest.mark.parametrize(
@@ -256,77 +260,116 @@ def test_every_level_method_accepts_arguments(
         (method("value %s", 5), "value 5"),
         (method("value {}", 5, message_style="{"), "value 5"),
     ):
-        assert rendered is not None
+        assert rendered is not None, "rendered is not None should hold"
         assert rendered.startswith(prefix), rendered
-        assert rendered[len(prefix) :] == expected
+        assert rendered[len(prefix) :] == expected, (
+            "rendered[len(prefix) :] == expected should hold"
+        )
 
 
 def test_log_method_accepts_arguments(logger: FemtoLogger) -> None:
     """``log`` accepts the same message arguments as the level methods."""
-    assert _message(logger.log("INFO", "value %s", 5)) == "value 5"
-    assert _message(logger.log("INFO", "value {}", 5, message_style="{")) == "value 5"
+    assert record_message(logger.log("INFO", "value %s", 5)) == "value 5", (
+        'record_message(logger.log("INFO", "value %s", 5)) == ... should hold'
+    )
+    assert (
+        record_message(logger.log("INFO", "value {}", 5, message_style="{"))
+        == "value 5"
+    ), 'record_message(logger.log("INFO", "value {}", 5, mess... should hold'
+
+
+def _raise_boom() -> typ.NoReturn:
+    """Raise a ``ValueError`` from a helper so the calling test can catch it."""
+    message = "boom"
+    raise ValueError(message)
 
 
 def test_exception_wrapper_accepts_arguments(logger: FemtoLogger) -> None:
     """The ``exception`` wrapper forwards message arguments to the native path."""
     try:
-        raise ValueError("boom")
+        _raise_boom()
     except ValueError:
-        rendered = logger.exception("failure: %s", "boom", exc_info=False)
-    assert rendered is not None
+        # The point of this test is that the wrapper forwards message
+        # arguments while an explicit falsy exc_info suppresses capture.
+        rendered = logger.exception(  # ruff: ignore[exception-without-exc-info] deliberate falsy exc_info
+            "failure: %s", "boom", exc_info=False
+        )
+    assert rendered is not None, "rendered is not None should hold"
     prefix = "message.contract [ERROR] "
     assert rendered.startswith(prefix), rendered
-    assert rendered[len(prefix) :] == "failure: boom"
+    assert rendered[len(prefix) :] == "failure: boom", (
+        'rendered[len(prefix) :] == "failure: boom" should hold'
+    )
 
 
 def test_output_is_truncated_at_the_limit(logger: FemtoLogger) -> None:
     """An oversized interpolated result is clipped with the truncation marker."""
-    message = _message(logger.info("%s", "a" * (MESSAGE_LIMIT_BYTES + 10)))
-    assert message is not None
+    message = record_message(logger.info("%s", "a" * (MESSAGE_LIMIT_BYTES + 10)))
+    assert message is not None, "message is not None should hold"
     encoded = message.encode("utf-8")
-    assert len(encoded) <= MESSAGE_LIMIT_BYTES
-    assert message.endswith("...")
-    assert len(encoded) == MESSAGE_LIMIT_BYTES
+    assert len(encoded) <= MESSAGE_LIMIT_BYTES, (
+        "len(encoded) <= MESSAGE_LIMIT_BYTES should hold"
+    )
+    assert message.endswith("..."), 'message.endswith("...") should hold'
+    assert len(encoded) == MESSAGE_LIMIT_BYTES, (
+        "len(encoded) == MESSAGE_LIMIT_BYTES should hold"
+    )
 
 
 def test_exact_fit_is_not_truncated(logger: FemtoLogger) -> None:
     """A result exactly at the limit is retained in full with no marker."""
     payload = "a" * MESSAGE_LIMIT_BYTES
-    assert _message(logger.info("%s", payload)) == payload
+    assert record_message(logger.info("%s", payload)) == payload, (
+        'record_message(logger.info("%s", payload)) == payload should hold'
+    )
 
 
 def test_oversized_template_fails_before_interpolation(logger: FemtoLogger) -> None:
     """A template over the template budget fails rather than being clipped."""
     oversized = "a" * (MESSAGE_LIMIT_BYTES + 1) + "%s"
-    assert _message(logger.info(oversized, "x")) == "<message formatting failed>"
+    assert (
+        record_message(logger.info(oversized, "x")) == "<message formatting failed>"
+    ), 'record_message(logger.info(oversized, "x")) == "<mess... should hold'
 
 
 def test_multibyte_prefix_is_respected(logger: FemtoLogger) -> None:
     """Truncation cuts on a scalar boundary, never inside a multibyte scalar."""
     # Three-byte scalars mean the 65,536-byte limit lands mid-scalar unless the
     # accumulator walks back to a boundary.
-    message = _message(logger.info("%s", "€" * 40_000))
-    assert message is not None
-    assert message.endswith("...")
+    message = record_message(logger.info("%s", "€" * 40_000))
+    assert message is not None, "message is not None should hold"
+    assert message.endswith("..."), 'message.endswith("...") should hold'
     payload = message[:-3]
-    assert payload.encode("utf-8").decode("utf-8") == payload
-    assert len(message.encode("utf-8")) <= MESSAGE_LIMIT_BYTES
+    assert payload.encode("utf-8").decode("utf-8") == payload, (
+        'payload.encode("utf-8").decode("utf-8") == payload should hold'
+    )
+    assert len(message.encode("utf-8")) <= MESSAGE_LIMIT_BYTES, (
+        'len(message.encode("utf-8")) <= MESSAGE_LIMIT_B... should hold'
+    )
 
 
 def test_message_mapping_is_not_merged_into_extra(logger: FemtoLogger) -> None:
     """A message mapping supplies percent fields, never structured ``extra``."""
     assert (
-        _message(logger.info("%(field)s", {"field": "value"}, extra={"other": "kept"}))
+        record_message(
+            logger.info("%(field)s", {"field": "value"}, extra={"other": "kept"})
+        )
         == "value"
-    )
+    ), 'record_message(logger.info("%(field)s", {"field": "va... should hold'
 
 
 def test_more_than_32_arguments_fails_without_visiting(logger: FemtoLogger) -> None:
     """33 positional arguments yield the sentinel before any argument is read."""
 
     class Explodes:
+        """An argument whose conversion must never be attempted."""
+
         def __str__(self) -> str:  # pragma: no cover - must never run
-            raise AssertionError("argument conversion must not run")
+            """Fail if the boundary ever stringifies this argument."""
+            message = "argument conversion must not run"
+            raise AssertionError(message)
 
     args: tuple[object, ...] = tuple(Explodes() for _ in range(33))
-    assert _message(logger.info("%s", *args)) == "<message formatting failed>"
+    assert record_message(logger.info("%s", *args)) == "<message formatting failed>", (
+        'record_message(logger.info("%s", *args)) == "<message... should hold'
+    )

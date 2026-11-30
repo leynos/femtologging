@@ -42,6 +42,9 @@ dev = [
     "syrupy",
     # Keep in sync with the build-system requirement and CI workflows.
     "maturin[patchelf]==1.13.3",
+    # Bounded caller-cost experiment for the message boundary. Development
+    # only; pinned so a measurement is reproducible across runs.
+    "pyperf==2.10.0",
     "pytest-xdist",
 ]
 

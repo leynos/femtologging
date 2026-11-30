@@ -27,14 +27,12 @@ True
 
 from __future__ import annotations
 
-import typing as typ
+import collections
+import collections.abc as cabc
 
 import pytest
 
 from femtologging import FemtoLogger, debug, info
-
-if typ.TYPE_CHECKING:
-    import collections.abc as cabc
 
 
 class HookRecorder:
@@ -43,10 +41,6 @@ class HookRecorder:
     def __init__(self) -> None:
         """Start with an empty event list."""
         self.events: list[str] = []
-
-    def record(self, name: str) -> None:
-        """Append *name* to the event list."""
-        self.events.append(name)
 
 
 class RaisingMessage:
@@ -58,18 +52,21 @@ class RaisingMessage:
 
     def __str__(self) -> str:
         """Record ``str`` and fail, so any conversion is visible."""
-        self._recorder.record("str")
-        raise AssertionError("__str__ must not run for a rejected call")
+        self._recorder.events.append("str")
+        message = "__str__ must not run for a rejected call"
+        raise AssertionError(message)
 
     def __repr__(self) -> str:
         """Record ``repr`` and fail, so any conversion is visible."""
-        self._recorder.record("repr")
-        raise AssertionError("__repr__ must not run for a rejected call")
+        self._recorder.events.append("repr")
+        message = "__repr__ must not run for a rejected call"
+        raise AssertionError(message)
 
     def __format__(self, _spec: str) -> str:
         """Record ``format`` and fail, so any conversion is visible."""
-        self._recorder.record("format")
-        raise AssertionError("__format__ must not run for a rejected call")
+        self._recorder.events.append("format")
+        message = "__format__ must not run for a rejected call"
+        raise AssertionError(message)
 
 
 class RaisingArgument:
@@ -81,17 +78,24 @@ class RaisingArgument:
 
     def __str__(self) -> str:
         """Record ``str`` and fail."""
-        self._recorder.record("arg-str")
-        raise AssertionError("argument __str__ must not run")
+        self._recorder.events.append("arg-str")
+        message = "argument __str__ must not run"
+        raise AssertionError(message)
 
     def __repr__(self) -> str:
         """Record ``repr`` and fail."""
-        self._recorder.record("arg-repr")
-        raise AssertionError("argument __repr__ must not run")
+        self._recorder.events.append("arg-repr")
+        message = "argument __repr__ must not run"
+        raise AssertionError(message)
 
 
-class RaisingMapping(dict[str, object]):
-    """A mapping whose methods record and then raise."""
+class RaisingMapping(collections.UserDict[str, object]):
+    """A mapping whose methods record and then raise.
+
+    ``UserDict`` registers as a ``collections.abc.Mapping``, which is what the
+    boundary's mapping detection asks, while letting the probe override
+    truthiness and iteration without subclassing ``dict``.
+    """
 
     def __init__(self, recorder: HookRecorder) -> None:
         """Bind the probe to *recorder*."""
@@ -100,18 +104,21 @@ class RaisingMapping(dict[str, object]):
 
     def __bool__(self) -> bool:
         """Record ``bool`` and fail."""
-        self._recorder.record("mapping-bool")
-        raise AssertionError("mapping truthiness must not run")
+        self._recorder.events.append("mapping-bool")
+        message = "mapping truthiness must not run"
+        raise AssertionError(message)
 
-    def __iter__(self) -> typ.Iterator[str]:
+    def __iter__(self) -> cabc.Iterator[str]:
         """Record ``iter`` and fail."""
-        self._recorder.record("mapping-iter")
-        raise AssertionError("mapping iteration must not run")
+        self._recorder.events.append("mapping-iter")
+        message = "mapping iteration must not run"
+        raise AssertionError(message)
 
-    def items(self) -> typ.ItemsView[str, object]:
+    def items(self) -> cabc.ItemsView[str, object]:
         """Record ``items`` and fail."""
-        self._recorder.record("mapping-items")
-        raise AssertionError("mapping items must not run")
+        self._recorder.events.append("mapping-items")
+        message = "mapping items must not run"
+        raise AssertionError(message)
 
 
 #: The default formatter prefixes ``gating.disabled [INFO] `` to enabled output.
@@ -145,6 +152,11 @@ def disabled_logger() -> FemtoLogger:
     suppressed level and the ``critical`` case is exercised at a level it can
     reject by supplying ``log`` instead; this fixture therefore only serves the
     sub-critical methods.
+
+    Returns
+    -------
+    FemtoLogger
+        A standalone logger whose threshold is ``CRITICAL``.
     """
     instance = FemtoLogger("gating.disabled")
     instance.set_level("CRITICAL")
@@ -167,14 +179,16 @@ def test_below_threshold_calls_invoke_no_hook(
         rendered = call("INFO", message, argument)
     else:
         rendered = call(message, argument)
-    assert rendered is None
+    assert rendered is None, "rendered is None should hold"
     assert recorder.events == [], (
         f"{method} ran conversion hooks while disabled: {recorder.events}"
     )
     if method == "log":
-        assert disabled_logger.log("INFO", "%s", mapping) is None
+        assert disabled_logger.log("INFO", "%s", mapping) is None, (
+            'disabled_logger.log("INFO", "%s", mapping) is None should hold'
+        )
     else:
-        assert call("%s", mapping) is None
+        assert call("%s", mapping) is None, 'call("%s", mapping) is None should hold'
     assert recorder.events == [], (
         f"{method} inspected a mapping while disabled: {recorder.events}"
     )
@@ -187,12 +201,14 @@ def test_module_functions_do_not_convert_when_below_threshold(
     # The root logger's default level is INFO, so ``debug`` is rejected and
     # must not convert. ``info``/``warn``/``error`` are enabled, so they are
     # checked separately as the non-vacuity witness below.
-    assert debug(RaisingMessage(recorder), name="gating.module") is None
+    assert debug(RaisingMessage(recorder), name="gating.module") is None, (
+        'debug(RaisingMessage(recorder), name="gating.mo... should hold'
+    )
     assert recorder.events == [], (
         f"a rejected module call converted its message: {recorder.events}"
     )
     enabled = info(RaisingMessage(recorder), name="gating.module")
-    assert enabled is not None
+    assert enabled is not None, "enabled is not None should hold"
     assert "str" in recorder.events, (
         "the enabled helper must convert, proving the probe detects hooks"
     )
@@ -204,7 +220,7 @@ def test_invalid_selector_raises_even_when_disabled(
     """A bad string selector is a ``ValueError`` before the level gate."""
     with pytest.raises(ValueError, match=r"message_style"):
         disabled_logger.info("value %s", 1, message_style="!")
-    assert recorder.events == []
+    assert recorder.events == [], "recorder.events == [] should hold"
 
 
 def test_non_string_selector_raises_type_error(
@@ -226,8 +242,10 @@ def test_disabled_mapping_normalization_is_not_run(
 ) -> None:
     """A lone mapping must not be recognised or tested for truthiness when disabled."""
     mapping = RaisingMapping(recorder)
-    assert disabled_logger.info("%(x)s", mapping) is None
-    assert recorder.events == []
+    assert disabled_logger.info("%(x)s", mapping) is None, (
+        'disabled_logger.info("%(x)s", mapping) is None should hold'
+    )
+    assert recorder.events == [], "recorder.events == [] should hold"
 
 
 def test_enabled_numeric_format_is_the_witness(
@@ -239,8 +257,10 @@ def test_enabled_numeric_format_is_the_witness(
     # An enabled call reaches conversion, so the raising ``__str__`` runs and is
     # contained. The failure sentinel proves conversion was attempted.
     rendered = _message(disabled_logger.info(message))
-    assert rendered == "<message formatting failed>"
-    assert "str" in recorder.events
+    assert rendered == "<message formatting failed>", (
+        'rendered == "<message formatting failed>" should hold'
+    )
+    assert "str" in recorder.events, '"str" in recorder.events should hold'
 
 
 def test_32_arguments_are_admitted_before_visit(
@@ -251,7 +271,9 @@ def test_32_arguments_are_admitted_before_visit(
     arguments = tuple(RaisingArgument(recorder) for _ in range(32))
     # Enabled, so conversion runs and the sentinel is emitted; the point here is
     # that admission accepts 32 and only then visits.
-    assert disabled_logger.info("%s" * 1, *arguments) is not None
+    assert disabled_logger.info("%s" * 1, *arguments) is not None, (
+        'disabled_logger.info("%s" * 1, *arguments) is n... should hold'
+    )
 
 
 def test_33_arguments_fail_before_any_visit(
@@ -263,9 +285,13 @@ def test_33_arguments_fail_before_any_visit(
     assert (
         _message(disabled_logger.info("%s", *arguments))
         == "<message formatting failed>"
+    ), '_message(disabled_logger.info("%s", *arguments)... should hold'
+    assert "arg-str" not in recorder.events, (
+        '"arg-str" not in recorder.events should hold'
     )
-    assert "arg-str" not in recorder.events
-    assert "arg-repr" not in recorder.events
+    assert "arg-repr" not in recorder.events, (
+        '"arg-repr" not in recorder.events should hold'
+    )
 
 
 def test_literal_string_bypasses_conversion_guard(
@@ -273,4 +299,6 @@ def test_literal_string_bypasses_conversion_guard(
 ) -> None:
     """A no-argument string logs its contents with no conversion."""
     disabled_logger.set_level("INFO")
-    assert _message(disabled_logger.info("plain %s text")) == "plain %s text"
+    assert _message(disabled_logger.info("plain %s text")) == "plain %s text", (
+        '_message(disabled_logger.info("plain %s text"))... should hold'
+    )

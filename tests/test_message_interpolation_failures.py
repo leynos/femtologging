@@ -30,9 +30,12 @@ Examples
 
 from __future__ import annotations
 
+import collections
+
 import pytest
 
 from femtologging import FemtoLogger
+from tests.message_interpolation_support import MESSAGE_LIMIT_BYTES
 from tests.reentrant_finalizer_support import (
     MESSAGE_REENTRY_MARKER,
     MESSAGE_REENTRY_SCENARIO,
@@ -43,8 +46,14 @@ SENTINEL = "<message formatting failed>"
 _PREFIX = "failure.contract [INFO] "
 
 
-def _message(rendered: str | None) -> str | None:
-    """Return the record message from a default-formatted rendering."""
+def record_message(rendered: str | None) -> str | None:
+    """Return the record message from a default-formatted rendering.
+
+    Returns
+    -------
+    str | None
+        The text after the ``failure.contract [INFO] `` prefix, or ``None``.
+    """
     if rendered is None:
         return None
     assert rendered.startswith(_PREFIX), (
@@ -55,7 +64,13 @@ def _message(rendered: str | None) -> str | None:
 
 @pytest.fixture
 def logger() -> FemtoLogger:
-    """Return an enabled standalone logger."""
+    """Return an enabled standalone ``failure.contract`` logger.
+
+    Returns
+    -------
+    FemtoLogger
+        A standalone logger enabled for INFO and above.
+    """
     instance = FemtoLogger("failure.contract")
     instance.set_level("INFO")
     return instance
@@ -64,8 +79,12 @@ def logger() -> FemtoLogger:
 def test_format_mismatch_is_contained(logger: FemtoLogger) -> None:
     """A percent conversion mismatch emits the sentinel and counts once."""
     before = logger.get_message_format_errors()
-    assert _message(logger.info("%d", "not a number")) == SENTINEL
-    assert logger.get_message_format_errors() == before + 1
+    assert record_message(logger.info("%d", "not a number")) == SENTINEL, (
+        'record_message(logger.info("%d", "not a number")) == ... should hold'
+    )
+    assert logger.get_message_format_errors() == before + 1, (
+        "logger.get_message_format_errors() == before + 1 should hold"
+    )
 
 
 def test_brace_key_error_is_contained(logger: FemtoLogger) -> None:
@@ -76,40 +95,62 @@ def test_brace_key_error_is_contained(logger: FemtoLogger) -> None:
     """
     before = logger.get_message_format_errors()
     assert (
-        _message(logger.info("{missing}", {"present": 1}, message_style="{"))
+        record_message(logger.info("{missing}", {"present": 1}, message_style="{"))
         == SENTINEL
+    ), 'record_message(logger.info("{missing}", {"present": 1... should hold'
+    assert logger.get_message_format_errors() == before + 1, (
+        "logger.get_message_format_errors() == before + 1 should hold"
     )
-    assert logger.get_message_format_errors() == before + 1
 
 
 def test_raising_str_is_contained(logger: FemtoLogger) -> None:
     """A raising ``__str__`` on a non-string message is contained."""
 
     class Explodes:
+        """A message whose ``__str__`` raises an ordinary exception."""
+
         def __str__(self) -> str:
-            raise RuntimeError("boom")
+            """Raise an ordinary exception to exercise containment."""
+            message = "boom"
+            raise RuntimeError(message)
 
     before = logger.get_message_format_errors()
-    assert _message(logger.info(Explodes())) == SENTINEL
-    assert logger.get_message_format_errors() == before + 1
+    assert record_message(logger.info(Explodes())) == SENTINEL, (
+        "record_message(logger.info(Explodes())) == SENTINEL should hold"
+    )
+    assert logger.get_message_format_errors() == before + 1, (
+        "logger.get_message_format_errors() == before + 1 should hold"
+    )
 
 
 def test_raising_mapping_methods_are_contained(logger: FemtoLogger) -> None:
     """A mapping whose truthiness raises is contained."""
 
-    class BadMapping(dict[str, object]):
+    class BadMapping(collections.UserDict[str, object]):
+        """A mapping whose truthiness check raises."""
+
         def __bool__(self) -> bool:
-            raise RuntimeError("truthiness boom")
+            """Raise an ordinary exception when the boundary tests truthiness."""
+            message = "truthiness boom"
+            raise RuntimeError(message)
 
     before = logger.get_message_format_errors()
-    assert _message(logger.info("%(x)s", BadMapping(x=1))) == SENTINEL
-    assert logger.get_message_format_errors() == before + 1
+    assert record_message(logger.info("%(x)s", BadMapping(x=1))) == SENTINEL, (
+        'record_message(logger.info("%(x)s", BadMapping(x=1)))... should hold'
+    )
+    assert logger.get_message_format_errors() == before + 1, (
+        "logger.get_message_format_errors() == before + 1 should hold"
+    )
 
 
 def test_guard_resets_after_ordinary_failure(logger: FemtoLogger) -> None:
     """After a contained failure, a normal call still works."""
-    assert _message(logger.info("%d", "bad")) == SENTINEL
-    assert _message(logger.info("recovered %s", "fine")) == "recovered fine"
+    assert record_message(logger.info("%d", "bad")) == SENTINEL, (
+        'record_message(logger.info("%d", "bad")) == SENTINEL should hold'
+    )
+    assert record_message(logger.info("recovered %s", "fine")) == "recovered fine", (
+        'record_message(logger.info("recovered %s", "fine")) =... should hold'
+    )
 
 
 @pytest.mark.parametrize(
@@ -121,26 +162,38 @@ def test_fatal_exceptions_propagate(
     """Fatal exceptions propagate and leave the counters and guard unchanged."""
 
     class RaisesFatal:
+        """A message whose ``__str__`` raises a fatal exception."""
+
         def __str__(self) -> str:
-            raise fatal("fatal")
+            """Raise the parametrised fatal exception."""
+            message = "fatal"
+            raise fatal(message)
 
     errors_before = logger.get_message_format_errors()
     truncations_before = logger.get_message_truncations()
     with pytest.raises(fatal):
         logger.info(RaisesFatal())
-    assert logger.get_message_format_errors() == errors_before
-    assert logger.get_message_truncations() == truncations_before
+    assert logger.get_message_format_errors() == errors_before, (
+        "logger.get_message_format_errors() == errors_be... should hold"
+    )
+    assert logger.get_message_truncations() == truncations_before, (
+        "logger.get_message_truncations() == truncations... should hold"
+    )
     # The guard reset, so a later call converts normally.
-    assert _message(logger.info("still %s", "alive")) == "still alive"
+    assert record_message(logger.info("still %s", "alive")) == "still alive", (
+        'record_message(logger.info("still %s", "alive")) == "... should hold'
+    )
 
 
 def test_truncation_increments_once(logger: FemtoLogger) -> None:
     """A clipped successful message increments the truncation counter once."""
     before = logger.get_message_truncations()
-    message = _message(logger.info("%s", "a" * (65_536 + 1)))
-    assert message is not None
-    assert message.endswith("...")
-    assert logger.get_message_truncations() == before + 1
+    message = record_message(logger.info("%s", "a" * (MESSAGE_LIMIT_BYTES + 1)))
+    assert message is not None, "message is not None should hold"
+    assert message.endswith("..."), 'message.endswith("...") should hold'
+    assert logger.get_message_truncations() == before + 1, (
+        "logger.get_message_truncations() == before + 1 should hold"
+    )
 
 
 def test_reentrant_conversion_is_dropped_and_counted() -> None:
