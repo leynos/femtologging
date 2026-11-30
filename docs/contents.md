@@ -134,3 +134,11 @@ libraries. Use the links below to explore each topic.
 
 [message-design]: ./message-interpolation-and-layout-design.md
 [adr0012]: ./adrs/adr-0012-message-interpolation-and-layout-styles.md
+
+## Benchmark planning
+
+- [Femtobench skeleton execution plan][femtobench-plan]
+  - Specifies the approval-gated package, competitor lock, and stub smoke
+    workflow for roadmap item 6.1.1.
+
+[femtobench-plan]: ./execplans/6-1-1-establish-benchmarks-femtobench-package-skeleton.md

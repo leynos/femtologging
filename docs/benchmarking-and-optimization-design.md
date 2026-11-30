@@ -196,6 +196,29 @@ Criterion's harness rather than the default `libtest` harness. The existing
 `config.rs` bench already establishes the Criterion dependency and the pattern
 of driving Python entry points through PyO3 under the `python` feature.[^6]
 
+### 5.1.1. Proposed skeleton delivery boundary
+
+The [6.1.1 execution plan][skeleton-plan] proposes an independent, private uv
+application project at `benchmarks/pyproject.toml`, with `benchmarks/uv.lock`
+and an explicitly selected `competitors` dependency group. The root production
+package and its lock remain separate. This proposal awaits approval; the
+benchmark package is not yet implemented.
+
+The root command `uv run python -m benchmarks.femtobench.runner --smoke`
+selects the existing root project and runs a standard-library-only stub. An
+explicit `uv run --project benchmarks --locked` invocation checks the separate
+benchmark environment. The stub emits a no-measurements success message and
+writes no benchmark results. Generated artefacts will live under
+`benchmarks/results/`, ignored except for `.gitkeep`.
+
+The skeleton README reserves synchronous and queued `logging` case rows,
+identified by the Python implementation and version rather than a distribution
+pin. Full runtime metadata, result schema, adapters, timing, and benchmark CI
+remain the later roadmap tasks 6.1.2–6.1.5. This boundary prevents a successful
+stub run from being represented as a completed comparison.
+
+[skeleton-plan]: ./execplans/6-1-1-establish-benchmarks-femtobench-package-skeleton.md
+
 ### 5.2. Adapter layer and the fairness contract
 
 The adapter layer is where fairness is enforced or lost. Each adapter exposes a
