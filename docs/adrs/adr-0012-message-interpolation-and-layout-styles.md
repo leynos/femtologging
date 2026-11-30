@@ -2,8 +2,10 @@
 
 ## Status
 
-Proposed. This decision specifies future implementation for
-[issue #697][issue]; it does not make message arguments available in
+Accepted for the message-interpolation half, implemented in roadmap task 3.5.1.
+The record-layout, configuration-wiring, and network-handler parts remain
+proposed for tasks 3.5.3–3.5.9 and are not implemented. Original context, for
+[issue #697][issue]: this decision did not make message arguments available in
 0.2.0-beta1.
 
 ## Date

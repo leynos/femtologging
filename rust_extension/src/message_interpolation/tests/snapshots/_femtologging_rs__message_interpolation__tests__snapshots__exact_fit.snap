@@ -1,0 +1,8 @@
+---
+source: src/message_interpolation/tests/snapshots.rs
+expression: describe(&accumulator)
+---
+text="abcdefgh"
+charge=8
+disposition=Complete
+truncated=false

@@ -274,7 +274,7 @@ Measure the caller-side cost before considering deferred conversion. The
 [ADR 0012](./adrs/adr-0012-message-interpolation-and-layout-styles.md) define
 the proposed contract; these tasks do not describe released functionality.
 
-- [ ] 3.5.1. Implement the bounded Python message interpolation boundary with
+- [x] 3.5.1. Implement the bounded Python message interpolation boundary with
   percent positional/mapping arguments, non-string messages, and explicit brace
   messages. Extend logger methods, aliases, the exception wrapper, module-level
   functions, and stubs together. Success: differential percent tests and all

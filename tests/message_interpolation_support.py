@@ -72,7 +72,7 @@ def stdlib_oracle(message: object, args: tuple[object, ...]) -> str:
     return record.getMessage()
 
 
-def record_message(rendered: str | None) -> str | None:
+def record_message(rendered: str | None, name: str = LOGGER_NAME) -> str | None:
     """Return the record message from a default-formatted rendering.
 
     The default formatter renders ``name [LEVEL] message``; tests assert the
@@ -83,6 +83,8 @@ def record_message(rendered: str | None) -> str | None:
     ----------
     rendered
         The value returned by a logging call, or ``None``.
+    name
+        The logger name whose ``[INFO]`` prefix the rendering carries.
 
     Returns
     -------
@@ -91,7 +93,7 @@ def record_message(rendered: str | None) -> str | None:
     """
     if rendered is None:
         return None
-    prefix = f"{LOGGER_NAME} [INFO] "
+    prefix = f"{name} [INFO] "
     assert rendered.startswith(prefix), (
         f"expected the default layout prefix {prefix!r}; got {rendered!r}"
     )
