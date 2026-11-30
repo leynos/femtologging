@@ -161,11 +161,16 @@ It prints:
 checkout [INFO] processed 3 orders
 ```
 
-The change is mechanical and moves work rather than adding it: the string is
-built on the calling thread only after the level check inside the call, so a
-suppressed record is still cheap. Guard an expensive interpolation with
-`logger.isEnabledFor("DEBUG")`, as [Emit records](users-guide.md#emit-records)
-shows, rather than building text that is discarded.
+The change is mechanical, but it can move work earlier. Python evaluates an
+f-string before the call, so `logger.debug(f"{expensive()}")` runs
+`expensive()` even when the record is then suppressed: the logger's level check
+happens inside the call and cannot prevent work the caller already did.
+Picologging's lazy `%` arguments deferred that work until a handler formatted
+an accepted record.
+
+Guard expensive construction with `logger.isEnabledFor("DEBUG")`, as
+[Emit records](users-guide.md#emit-records) shows, so the argument is only
+built when the record will be accepted.
 
 ## 3. Stop relying on a `None` return
 
@@ -331,9 +336,13 @@ Both libraries refuse the call, so the migration work is in the keys that _are_
 supported and behave differently:
 
 - **Handler classes.** Use `femtologging.StreamHandler`,
-  `femtologging.FileHandler`, `femtologging.SocketHandler`, or the fully
-  qualified `femtologging.handlers.RotatingFileHandler` and friends. A
-  `picologging.*` class name is not recognized.
+  `femtologging.FileHandler`, `femtologging.SocketHandler`,
+  `femtologging.RotatingFileHandler`, or
+  `femtologging.TimedRotatingFileHandler`. The accepted aliases are those the
+  configuration front end knows: `femtologging.<Name>`, the matching
+  `femtologging.Femto<Name>`, and the standard library's
+  `logging.<Name>`/`logging.handlers.<Name>` spellings. A `picologging.*` class
+  name is not recognized, and neither is a `femtologging.handlers.*` one.
 - **Handler `level`.** A `level` key raises
   `ValueError: handler level is not supported`; see
   [Move a handler level onto its logger](#51-move-a-handler-level-onto-its-logger).
@@ -356,8 +365,8 @@ call a target. `dictConfig()` accepts them by default and refuses them under
 ### 5.1 Move a handler level onto its logger
 
 A picologging `dictConfig` can give a handler its own `level`; femtologging's
-refuses one. Move the threshold onto the logger, which checks its own level on
-the calling thread.
+refuses one. Where every destination of a logger should share the threshold,
+move it onto the logger, which checks its own level on the calling thread.
 
 <!-- tested-example: picologging-before-handler-level -->
 ```python-picologging
@@ -423,8 +432,16 @@ with open("alerts.log", encoding="utf-8") as log_file:
 ```
 
 The default rendering adds the logger name and level, so the file text differs.
-Where several loggers share one handler and need different thresholds, give
-each logger the level it needs.
+
+This rewrite is only equivalent when every destination of the logger shares the
+threshold. A logger sends each accepted record to all of its handlers, and its
+level gate runs before any of them, so moving one handler's threshold onto the
+logger also changes what the logger's other handlers receive. For a logger with
+a debug file and an alerts destination, keep the logger at the lower level and
+filter the alerts handler instead, with `FileHandlerBuilder.with_filters()` and
+a `LevelFilterBuilder`, or wrap a standard-library handler that keeps its own
+level in `StdlibHandlerAdapter`. See
+[Filter every record a handler receives](users-guide.md#filter-every-record-a-handler-receives).
 
 ## 6. Shut down before exit
 
@@ -604,9 +621,12 @@ no records dropped
 - `"block"` waits without a time limit, so a stalled disk holds the wait as
   long as it lasts. Through a logger it is the shared dispatch worker that
   waits, delaying every logger on its shard.
-- A drop is a lost record. If the application cannot lose one, use a blocking
-  policy where it exists, and treat the network handlers' documented shutdown
-  discard as a loss you have accepted.
+- A drop is a lost record. A blocking policy prevents drops only at the file
+  handler's own queue. Logger admission runs first, so a record refused by the
+  logger's allowance or by its shard queue is dropped before any handler policy
+  applies, and `"block"` never sees it. Treat `get_dropped()` as the signal for
+  those losses, and treat the network handlers' documented shutdown discard as
+  a loss you have accepted.
 - The counters are per logger and never include record content, so they are
   safe to export as metrics.
 

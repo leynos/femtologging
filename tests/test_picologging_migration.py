@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ast
 import re
+import sys
 import tomllib
 import typing as typ
 
@@ -198,6 +199,16 @@ def _stand_in_interpreter(tmp_path: Path, script: str) -> str:
     return str(interpreter)
 
 
+# The stand-in is a POSIX shell script, which a native Windows process launch
+# cannot execute, so these three tests skip there rather than failing before
+# their child starts. No CI lane runs the suite on Windows.
+only_on_posix = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="The stand-in interpreter is a POSIX shell script.",
+)
+
+
+@only_on_posix
 def test_runner_reports_a_failing_example(tmp_path: Path) -> None:
     """A non-zero exit becomes a reported failure, not a pass."""
     interpreter = _stand_in_interpreter(tmp_path, "exit 3")
@@ -209,6 +220,7 @@ def test_runner_reports_a_failing_example(tmp_path: Path) -> None:
     )
 
 
+@only_on_posix
 def test_runner_reports_mismatched_output(tmp_path: Path) -> None:
     """Output that differs from the published text is a failure."""
     interpreter = _stand_in_interpreter(tmp_path, "printf 'not published\\n'")
@@ -220,6 +232,29 @@ def test_runner_reports_mismatched_output(tmp_path: Path) -> None:
     )
 
 
+@only_on_posix
+def test_runner_reports_a_timeout_and_continues(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One hung example is reported without abandoning the others.
+
+    The timeout is injected rather than waited out, so the test pins the
+    collection behaviour without a 25-second pause per example.
+    """
+    monkeypatch.setattr(baseline, "BASELINE_TIMEOUT_SECONDS", 0.01)
+    interpreter = _stand_in_interpreter(tmp_path, "sleep 5")
+    failures = baseline.check_source_examples(interpreter, tmp_path)
+    reported = [failure.example_id for failure in failures]
+    assert set(reported) == {example.id for example in SOURCE_EXAMPLES}, (
+        f"a timeout must not hide the other examples: {reported}"
+    )
+    reasons = [failure.reason for failure in failures]
+    assert all("did not finish within" in reason for reason in reasons), (
+        f"the timeout was not reported: {reasons}"
+    )
+
+
+@only_on_posix
 def test_runner_accepts_matching_output(tmp_path: Path) -> None:
     """A run that prints each published output passes cleanly.
 

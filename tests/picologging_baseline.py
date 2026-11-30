@@ -245,7 +245,9 @@ def check_source_examples(interpreter: str, scratch: Path) -> list[BaselineFailu
     Each example runs in its own directory under ``scratch`` so two examples
     writing the same file name cannot interfere, and every failure is collected
     rather than stopping at the first, because a guide edit usually breaks more
-    than one claim and a report naming them all is easier to act on.
+    than one claim and a report naming them all is easier to act on. A timeout
+    is collected the same way, so one hung example still leaves the rest
+    reported.
 
     Parameters
     ----------
@@ -269,11 +271,19 @@ def check_source_examples(interpreter: str, scratch: Path) -> list[BaselineFailu
         except KeyError:
             failures.append(BaselineFailure(example.id, "has no published output"))
             continue
-        failures.extend(
-            _compare(
-                example, expected, run_source_example(example, interpreter, directory)
+        try:
+            result = run_source_example(example, interpreter, directory)
+        except subprocess.TimeoutExpired:
+            # A hung example is one failed claim, not a reason to abandon the
+            # rest of the report.
+            failures.append(
+                BaselineFailure(
+                    example.id,
+                    f"did not finish within {BASELINE_TIMEOUT_SECONDS:g}s",
+                )
             )
-        )
+            continue
+        failures.extend(_compare(example, expected, result))
     return failures
 
 
