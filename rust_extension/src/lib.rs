@@ -51,6 +51,8 @@ use pyo3::prelude::*;
 mod config;
 pub mod exception_schema;
 mod filters;
+// The bounded message boundary: the accounting half is native, the Python
+// half is gated behind the `python` feature. See `mod.rs`.
 mod formatter;
 pub mod frame_filter;
 mod handler;
@@ -60,6 +62,7 @@ mod level;
 mod log_context;
 mod log_record;
 mod logger;
+mod message_interpolation;
 mod monotonic_clock;
 mod shutdown_ack;
 mod shutdown_signal;

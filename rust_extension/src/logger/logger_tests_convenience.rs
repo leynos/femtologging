@@ -5,7 +5,7 @@ use crate::handler::FemtoHandlerTrait;
 use crate::log_context;
 use crate::test_utils::collecting_handler::CollectingHandler;
 use pyo3::Python;
-use pyo3::types::PyBool;
+use pyo3::types::{PyBool, PyString, PyTuple};
 use rstest::rstest;
 use std::sync::Arc;
 
@@ -20,11 +20,51 @@ fn call_py_log_method(
     message: &str,
 ) -> PyResult<Option<String>> {
     match method_name {
-        "py_debug" => logger.py_debug(py, message, None, None, None),
-        "py_info" => logger.py_info(py, message, None, None, None),
-        "py_warning" => logger.py_warning(py, message, None, None, None),
-        "py_error" => logger.py_error(py, message, None, None, None),
-        "py_critical" => logger.py_critical(py, message, None, None, None),
+        "py_debug" => logger.py_debug(
+            py,
+            PyString::new(py, message).as_any(),
+            &PyTuple::empty(py),
+            "%".to_owned(),
+            None,
+            None,
+            None,
+        ),
+        "py_info" => logger.py_info(
+            py,
+            PyString::new(py, message).as_any(),
+            &PyTuple::empty(py),
+            "%".to_owned(),
+            None,
+            None,
+            None,
+        ),
+        "py_warning" => logger.py_warning(
+            py,
+            PyString::new(py, message).as_any(),
+            &PyTuple::empty(py),
+            "%".to_owned(),
+            None,
+            None,
+            None,
+        ),
+        "py_error" => logger.py_error(
+            py,
+            PyString::new(py, message).as_any(),
+            &PyTuple::empty(py),
+            "%".to_owned(),
+            None,
+            None,
+            None,
+        ),
+        "py_critical" => logger.py_critical(
+            py,
+            PyString::new(py, message).as_any(),
+            &PyTuple::empty(py),
+            "%".to_owned(),
+            None,
+            None,
+            None,
+        ),
         // Only the names the parameterised cases supply reach this dispatch;
         // an unknown one is reported as an error so a typo fails the case
         // rather than terminating the test process.
@@ -108,7 +148,14 @@ fn exception_omitted_exc_info_defaults_to_true() {
         let logger =
             FemtoLogger::new("test".to_owned()).expect("test logger should be constructible");
         let result = logger
-            .py_exception_impl(py, "no active exc", None, None)
+            .py_exception_impl(
+                py,
+                PyString::new(py, "no active exc").as_any(),
+                &PyTuple::empty(py),
+                "%".to_owned(),
+                None,
+                None,
+            )
             .expect("exception() with omitted exc_info should not fail");
         assert_eq!(result, Some("test [ERROR] no active exc".to_owned()));
     });
@@ -121,7 +168,14 @@ fn exception_with_explicit_exc_info_false() {
             FemtoLogger::new("test".to_owned()).expect("test logger should be constructible");
         let false_val = PyBool::new(py, false).to_owned().into_any();
         let result = logger
-            .py_exception_impl(py, "no capture", Some(&false_val.as_borrowed()), None)
+            .py_exception_impl(
+                py,
+                PyString::new(py, "no capture").as_any(),
+                &PyTuple::empty(py),
+                "%".to_owned(),
+                Some(&false_val.as_borrowed()),
+                None,
+            )
             .expect("exception(exc_info=False) should not fail");
         assert_eq!(result, Some("test [ERROR] no capture".to_owned()));
     });
@@ -138,7 +192,14 @@ fn exception_with_explicit_python_none_suppresses_capture() {
             FemtoLogger::new("test".to_owned()).expect("test logger should be constructible");
         let none_val = py.None().into_bound(py).into_any();
         let result = logger
-            .py_exception_impl(py, "none passed", Some(&none_val.as_borrowed()), None)
+            .py_exception_impl(
+                py,
+                PyString::new(py, "none passed").as_any(),
+                &PyTuple::empty(py),
+                "%".to_owned(),
+                Some(&none_val.as_borrowed()),
+                None,
+            )
             .expect("exception(exc_info=<Python None>) should not fail");
         assert_eq!(result, Some("test [ERROR] none passed".to_owned()));
     });
@@ -159,7 +220,15 @@ fn convenience_methods_do_not_merge_rust_scoped_context() {
         let _guard = log_context::push_log_context([("request_id", "123")])
             .expect("context push should succeed");
         let result = logger
-            .py_info(py, "message", None, None, None)
+            .py_info(
+                py,
+                PyString::new(py, "message").as_any(),
+                &PyTuple::empty(py),
+                "%".to_owned(),
+                None,
+                None,
+                None,
+            )
             .expect("py_info should not fail");
         assert!(result.is_some());
         assert!(logger.flush_handlers());

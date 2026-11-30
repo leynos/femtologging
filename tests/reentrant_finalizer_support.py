@@ -59,6 +59,9 @@ REPLACE_CONFIGURATION_MARKER = "replace-configuration-finalizer-complete"
 RESET_MANAGER_SCENARIO = FIXTURES / "reentrant_reset_manager.py"
 RESET_MANAGER_MARKER = "reset-manager-finalizer-complete"
 
+MESSAGE_REENTRY_SCENARIO = FIXTURES / "message_conversion_reentry.py"
+MESSAGE_REENTRY_MARKER = "message-reentry-complete"
+
 
 def run_reentrant_finalizer_script(
     script: Path,

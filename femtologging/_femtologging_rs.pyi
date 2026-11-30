@@ -55,9 +55,10 @@ class FemtoLogger:
     def log(
         self,
         level: LevelArg,
-        message: str,
+        message: object,
         /,
-        *,
+        *args: object,
+        message_style: Literal["%", "{"] = "%",
         exc_info: ExcInfo = None,
         stack_info: bool = False,
         extra: StructuredFields | None = None,
@@ -118,6 +119,17 @@ class FemtoLogger:
         ...
     def get_context_dropped(self) -> int:
         """Return records dropped because Rust context validation failed."""
+        ...
+    def get_message_format_errors(self) -> int:
+        """Return how many message conversions failed ordinarily.
+
+        Each contained conversion failure increments this once, including a
+        template or argument-count limit and a recursive conversion attempt.
+        Fatal exceptions propagate instead and are not counted here.
+        """
+        ...
+    def get_message_truncations(self) -> int:
+        """Return how many successful messages were clipped by the budget."""
         ...
     def get_disabled_drops(self) -> int:
         """Return records refused because configuration disabled the logger.
@@ -208,9 +220,10 @@ class FemtoLogger:
         ...
     def debug(
         self,
-        message: str,
+        message: object,
         /,
-        *,
+        *args: object,
+        message_style: Literal["%", "{"] = "%",
         exc_info: ExcInfo = None,
         stack_info: bool = False,
         extra: StructuredFields | None = None,
@@ -219,9 +232,10 @@ class FemtoLogger:
         ...
     def info(
         self,
-        message: str,
+        message: object,
         /,
-        *,
+        *args: object,
+        message_style: Literal["%", "{"] = "%",
         exc_info: ExcInfo = None,
         stack_info: bool = False,
         extra: StructuredFields | None = None,
@@ -230,9 +244,10 @@ class FemtoLogger:
         ...
     def warning(
         self,
-        message: str,
+        message: object,
         /,
-        *,
+        *args: object,
+        message_style: Literal["%", "{"] = "%",
         exc_info: ExcInfo = None,
         stack_info: bool = False,
         extra: StructuredFields | None = None,
@@ -241,9 +256,10 @@ class FemtoLogger:
         ...
     def error(
         self,
-        message: str,
+        message: object,
         /,
-        *,
+        *args: object,
+        message_style: Literal["%", "{"] = "%",
         exc_info: ExcInfo = None,
         stack_info: bool = False,
         extra: StructuredFields | None = None,
@@ -252,9 +268,10 @@ class FemtoLogger:
         ...
     def critical(
         self,
-        message: str,
+        message: object,
         /,
-        *,
+        *args: object,
+        message_style: Literal["%", "{"] = "%",
         exc_info: ExcInfo = None,
         stack_info: bool = False,
         extra: StructuredFields | None = None,
@@ -263,9 +280,10 @@ class FemtoLogger:
         ...
     def _exception_impl(
         self,
-        message: str,
+        message: object,
         /,
-        *,
+        *args: object,
+        message_style: Literal["%", "{"] = "%",
         exc_info: ExcInfo = True,
         stack_info: bool = False,
     ) -> str | None:
@@ -279,9 +297,10 @@ class FemtoLogger:
     # Stub declared here so type-checkers see it on the class.
     def exception(
         self,
-        message: str,
+        message: object,
         /,
-        *,
+        *args: object,
+        message_style: Literal["%", "{"] = "%",
         exc_info: ExcInfo = True,
         stack_info: bool = False,
     ) -> str | None:
@@ -313,9 +332,10 @@ class _NamedLogFn(typ.Protocol):
 
     def __call__(
         self,
-        message: str,
+        message: object,
         /,
-        *,
+        *args: object,
+        message_style: Literal["%", "{"] = "%",
         name: str | None = ...,
     ) -> str | None: ...
 

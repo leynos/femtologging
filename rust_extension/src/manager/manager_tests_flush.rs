@@ -84,7 +84,9 @@ fn flush_all_handlers_releases_the_gil_for_a_queued_python_handler() -> pyo3::Py
         logger.borrow(py).py_log(
             py,
             FemtoLevel::Info,
-            "queued before manager flush",
+            pyo3::types::PyString::new(py, "queued before manager flush").as_any(),
+            &pyo3::types::PyTuple::empty(py),
+            "%".to_owned(),
             None,
             None,
             None,

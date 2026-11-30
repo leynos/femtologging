@@ -10,7 +10,7 @@
 
 use super::*;
 use pyo3::Python;
-use pyo3::types::{PyAnyMethods, PyBool, PyTuple};
+use pyo3::types::{PyAnyMethods, PyBool, PyString, PyTuple};
 use rstest::rstest;
 use std::any::Any;
 use std::sync::Arc;
@@ -252,7 +252,16 @@ fn py_log_stack_info_variations(
         let logger =
             FemtoLogger::new("test".to_owned()).expect("test logger should be constructible");
         let result = logger
-            .py_log(py, FemtoLevel::Info, message, None, stack_info, None)
+            .py_log(
+                py,
+                FemtoLevel::Info,
+                PyString::new(py, message).as_any(),
+                &PyTuple::empty(py),
+                "%".to_owned(),
+                None,
+                stack_info,
+                None,
+            )
             .expect("py_log should handle stack-info variations");
 
         if includes_stack {
@@ -270,7 +279,16 @@ fn py_log_filtered_by_level() {
             FemtoLogger::new("test".to_owned()).expect("test logger should be constructible");
         logger.set_level(FemtoLevel::Error);
         let result = logger
-            .py_log(py, FemtoLevel::Info, "ignored", None, None, None)
+            .py_log(
+                py,
+                FemtoLevel::Info,
+                PyString::new(py, "ignored").as_any(),
+                &PyTuple::empty(py),
+                "%".to_owned(),
+                None,
+                None,
+                None,
+            )
             .expect("py_log should not fail");
         assert!(
             result.is_none(),
@@ -326,7 +344,9 @@ fn py_log_exc_info_variation_cases(
             .py_log(
                 py,
                 FemtoLevel::Error,
-                message,
+                PyString::new(py, message).as_any(),
+                &PyTuple::empty(py),
+                "%".to_owned(),
                 exc_info.as_ref(),
                 stack_info,
                 None,

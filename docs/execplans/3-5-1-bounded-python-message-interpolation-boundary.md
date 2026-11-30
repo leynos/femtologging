@@ -1,6 +1,6 @@
 # Implement the bounded Python message interpolation boundary (3.5.1)
 
-Status: DRAFT — awaiting explicit approval before implementation.
+Status: APPROVED — implementation authorized on 2026-11-30.
 
 Branch: `3-5-1-bounded-python-message-interpolation-boundary`.
 
@@ -648,11 +648,23 @@ contract, property generator, or gate to stay inside a tolerance.
 - [x] (2026-11-30) Drafted approval-gated implementation and verification plan.
 - [x] (2026-11-30) Applied all six expert perspectives and reconciled findings.
 - [x] (2026-11-30) Passed planning-only documentation gates.
-- [ ] Publish the planning-only draft PR.
-- [ ] Obtain explicit plan approval.
-- [ ] EP-M1: accounting boundary and Rust evidence.
-- [ ] EP-M2: Python integration and failure invariants.
+- [x] (2026-11-30) Published the planning-only draft PR (#719) and obtained
+  explicit implementation approval.
+- [x] (2026-11-30) EP-M1: accounting boundary and Rust evidence. The
+  `message_interpolation` module adds checked template/output budgets over
+  `bytebudget`, a bounded output accumulator, native unit tests, a proptest
+  reference model, and rstest-bdd accounting scenarios. 34 focused tests pass
+  in the `--no-default-features` native lane and the `--features python` lane.
+- [x] (2026-11-30) EP-M2: Python integration and failure invariants. Every
+  logger method, the exception wrapper, module-level functions, stubs, and
+  `_compat.py` accept positional arguments and `message_style`. Percent and
+  brace interpolation use Python's own operators, the conversion and sentinel
+  guards are thread-local, and the format-error and truncation counters are
+  exposed. Python unit, entry-point, failure, Hypothesis, and pytest-bdd suites
+  pass, and the full pytest suite reports 2579 passed, 17 skipped.
 - [ ] EP-M3: observable acceptance, documentation, and roadmap completion.
+  Behavioural output and ownership smoke tests, guide/design/developer
+  documentation, cost evidence, and the roadmap checkbox remain.
 
 ## Surprises & discoveries
 
@@ -682,8 +694,24 @@ contract, property generator, or gate to stay inside a tolerance.
 
 ## Outcomes & retrospective
 
-The initial draft maps the existing call pipeline to the normative contract. No
-implementation has begun and no feature acceptance is claimed. Expert review
+EP-M1 and EP-M2 delivered the bounded caller-side materializer. The
+`message_interpolation` module splits into `accounting` (native checked
+budgets), `python` (Python operations), `guards` (caller-thread re-entry), and
+`materialize` (orchestration and failure policy), with the producer glue in
+`logger/producer/boundary.rs`. Percent and brace calls run Python's own
+operators; a lone truthy mapping is the percent operand, brace positional
+arguments spread into `str.format`, and no-argument strings stay literal. The
+first drafts of the accumulator trimmed only the incoming chunk rather than the
+retained text, which proptest caught as a prefix violation; the fix releases
+the retained tail before charging the marker and discards the chunk once the
+retained text already fills the content budget.
+
+Verification so far: 34 focused Rust tests across the native and python lanes;
+Python suites for interpolation (40), entry points (15), failures (11), and
+properties (5), plus 5 pytest-bdd scenarios; the full pytest run reports 2579
+passed and 17 skipped with no regressions. Remaining for EP-M3: insta/Syrupy
+snapshots, the ownership mutation/weak-reference smoke test, the pyperf cost
+experiment, documentation updates, and the roadmap checkbox. Expert review
 resolved Unicode precedence, native-test feature gating, fatal-exception
 ownership, deferred capture lifetime, the first atomic commit boundary, and
 executable baseline measurement. Planning-only `make fmt`, `make check-fmt`,
