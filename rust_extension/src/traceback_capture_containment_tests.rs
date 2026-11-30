@@ -182,8 +182,13 @@ fn a_short_literal_that_expands_past_the_ceiling_keeps_its_quotes() {
 #[test]
 fn a_bytearray_apostrophe_keeps_cpython_escaping() {
     Python::attach(|py| {
-        // CPython's `bytearray` repr selects double quotes but still escapes an
-        // apostrophe, unlike the shared `bytes` renderer.
+        // The expectation is this interpreter's own `bytearray` repr (3.12
+        // escapes the apostrophe, 3.15 does not), so the test follows the
+        // interpreter instead of pinning one release's escaping.
+        let expected: String = py
+            .eval(c"repr(bytearray(b\"a'\"))", None, None)
+            .and_then(|repr| repr.extract())
+            .expect("the interpreter should render a bytearray");
         let payload = capture_raised(
             py,
             c"raise ValueError(bytearray(b\"a'\"))",
@@ -191,7 +196,7 @@ fn a_bytearray_apostrophe_keeps_cpython_escaping() {
         );
 
         assert_eq!(
-            payload.args_repr[0], "bytearray(b\"a\\'\")",
+            payload.args_repr[0], expected,
             "the inline bytearray must match CPython's representation"
         );
     });
