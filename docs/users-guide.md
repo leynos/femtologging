@@ -228,15 +228,100 @@ A few details are worth knowing early:
   when it is filtered out or the logger is
   [disabled](#disable-loggers-a-configuration-omits). The standard library
   always returns `None`.
-- Logger methods accept one string message. Passing message arguments, a
-  mapping argument, or a non-string message raises `TypeError`; build the text
-  first, for example with an f-string. Formatter layouts support `%` style only.
+- Logger methods accept a message plus positional arguments, a single mapping,
+  or a non-string object; see [Message arguments](#message-arguments).
+  Formatter layouts support `%` style only.
 - The default rendering keeps each message on one line. Line breaks in the
   message are written as escapes such as `\n`, so a message cannot forge a line
   that looks like another record. See [Multiline messages](#multiline-messages).
 - Module-level `femtologging.debug()`, `info()`, `warn()`, and `error()` log
   through the root logger, or through the logger named by their `name` keyword
   argument.
+
+### Message arguments
+
+Logger methods and the module-level `femtologging.debug()`, `info()`, `warn()`,
+and `error()` functions accept the standard library's message shape: a message
+followed by optional positional arguments and a keyword-only `message_style`.
+The record's message is produced once on the calling thread, after the logger
+has accepted the level, and only the final text reaches the queue.
+
+<!-- tested-example: guide-message-arguments -->
+```python
+from femtologging import get_logger
+
+logger = get_logger("reports")
+logger.set_level("INFO")
+
+# Percent interpolation is the default. A lone truthy mapping is the operand,
+# exactly as in the standard library.
+assert logger.info("user %s logged in", "Ada") == "reports [INFO] user Ada logged in"
+assert logger.info("%(user)s scored %(score)d", {"user": "Ada", "score": 3}) == (
+    "reports [INFO] Ada scored 3"
+)
+
+# Brace syntax is opt-in; positional arguments spread into str.format, and a
+# lone mapping is used for str.format_map.
+assert logger.info("user {}", "Ada", message_style="{") == ("reports [INFO] user Ada")
+assert logger.info("{user}", {"user": "Ada"}, message_style="{") == (
+    "reports [INFO] Ada"
+)
+
+# A no-argument string is literal: percent signs and braces stay as written.
+assert logger.info("100% ready; {} pending") == "reports [INFO] 100% ready; {} pending"
+
+# A non-string message is converted once with str().
+assert logger.info(42) == "reports [INFO] 42"
+```
+
+`message_style` must be `"%"` or `"{"`; any other string raises `ValueError`,
+and a non-string value raises `TypeError`, even when the call is disabled.
+`message_style` selects message interpolation only. It does not change the
+record layout, which still uses `%` formatting.
+
+#### Message limits and failures
+
+Interpolation is bounded, and the bounds apply only to newly materialized text:
+
+| Component                  | Limit                               | On overflow                |
+| -------------------------- | ----------------------------------- | -------------------------- |
+| Positional arguments       | 32                                  | failure sentinel           |
+| Interpolation template     | 65,536 UTF-8 bytes                  | failure sentinel           |
+| Materialized message       | 65,536 UTF-8 bytes, including `...` | clipped, ending with `...` |
+| No-argument string message | unbounded (the legacy path)         | n/a                        |
+
+<!-- tested-example: guide-message-limits -->
+```python
+from femtologging import get_logger
+
+logger = get_logger("reports")
+logger.set_level("INFO")
+
+# An oversized result is clipped at a UTF-8 scalar boundary with a "...".
+clipped = logger.info("%s", "a" * 70_000)
+assert clipped.endswith("...")
+assert logger.get_message_truncations() >= 1
+
+# An ordinary conversion failure is contained: the fixed sentinel is emitted
+# and the error counter rises.
+assert logger.info("%d", "not a number") == (
+    "reports [INFO] <message formatting failed>"
+)
+assert logger.get_message_format_errors() >= 1
+```
+
+An ordinary exception from conversion, mapping lookup, or a format mismatch
+becomes `<message formatting failed>` and increments
+`get_message_format_errors()` once; the record still passes through filters and
+dispatch. `MemoryError` and exceptions outside `Exception` (`KeyboardInterrupt`,
+`SystemExit`, `GeneratorExit`) propagate and emit no record. A successful
+message that is clipped increments `get_message_truncations()`. Neither counter
+is a queue-drop counter.
+
+A message whose conversion logs again cannot recurse: while a conversion or a
+failure-sentinel dispatch is active on a thread, a nested call that would need
+conversion is counted and dropped before any record is built. A no-argument
+string message bypasses conversion entirely, so it is always safe.
 
 ### Control levels
 

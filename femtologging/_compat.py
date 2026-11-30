@@ -40,7 +40,11 @@ if typ.TYPE_CHECKING:
 _MISSING = typ.cast("ExcInfo", object())
 
 
-def _exception_wrapper(
+# The wrapper deliberately mirrors the public ``exception()`` signature: the
+# message, its positional arguments, the style selector, the exc_info sentinel,
+# and stack_info all have to reach the native method. Grouping them into a
+# struct would change the drop-in call shape the stdlib parity promises.
+def _exception_wrapper(  # ruff: ignore[too-many-arguments] mirrors exception()'s public signature  # pylint: disable=too-many-arguments
     self: FemtoLogger,
     message: object,
     /,

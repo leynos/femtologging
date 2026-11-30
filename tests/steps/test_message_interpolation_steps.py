@@ -85,7 +85,7 @@ def _install_file_handler(
 def _drain(ctx: InterpolationContext) -> None:
     """Flush the handler and wait for the record to reach the file."""
     builder = ctx.handler_logger
-    assert builder is not None
+    assert builder is not None, "builder is not None should hold"
     builder.flush_handlers()
 
 
@@ -125,7 +125,8 @@ class _Probe:
     def __str__(self) -> str:
         """Record ``str`` and fail if it is ever called."""
         self._hooks.append("str")
-        raise AssertionError("__str__ must not run for a disabled call")
+        message = "__str__ must not run for a disabled call"
+        raise AssertionError(message)
 
 
 @when(parsers.parse('the caller logs "{template}" with argument "{value}"'))
@@ -134,21 +135,23 @@ def when_logs_percent(
 ) -> None:
     """Log a percent message with one argument through the real logger."""
     logger = interpolation_ctx.handler_logger
-    assert logger is not None
+    assert logger is not None, "logger is not None should hold"
     interpolation_ctx.rendered = logger.info(template, value)
 
 
-@when(
-    parsers.parse(
-        'the caller logs "{template}" with mapping {{"user": "Ada", "score": 3}} in brace style'
-    )
+BRACE_MAPPING_STEP = (
+    'the caller logs "{template}" with mapping '
+    '{{"user": "Ada", "score": 3}} in brace style'
 )
+
+
+@when(parsers.parse(BRACE_MAPPING_STEP))
 def when_logs_brace_mapping(
     interpolation_ctx: InterpolationContext, template: str
 ) -> None:
     """Log a brace message with a mapping operand through the real logger."""
     logger = interpolation_ctx.handler_logger
-    assert logger is not None
+    assert logger is not None, "logger is not None should hold"
     interpolation_ctx.rendered = logger.info(
         template, {"user": "Ada", "score": 3}, message_style="{"
     )
@@ -158,7 +161,7 @@ def when_logs_brace_mapping(
 def when_submits_raising(interpolation_ctx: InterpolationContext) -> None:
     """Submit a message whose ``__str__`` records and raises."""
     logger = interpolation_ctx.handler_logger
-    assert logger is not None
+    assert logger is not None, "logger is not None should hold"
     probe = _Probe(interpolation_ctx.hooks)
     # DEBUG is below the ERROR threshold, so the call is rejected before any
     # conversion and the probe is never stringified.
@@ -170,7 +173,7 @@ def when_submits_raising(interpolation_ctx: InterpolationContext) -> None:
 def when_conversion_raises(interpolation_ctx: InterpolationContext) -> None:
     """Trigger an ordinary conversion failure."""
     logger = interpolation_ctx.handler_logger
-    assert logger is not None
+    assert logger is not None, "logger is not None should hold"
     interpolation_ctx.rendered = logger.info("%d", "not a number")
 
 
@@ -178,7 +181,7 @@ def when_conversion_raises(interpolation_ctx: InterpolationContext) -> None:
 def when_logs_over_limit(interpolation_ctx: InterpolationContext) -> None:
     """Log a percent message whose argument is one byte over the limit."""
     logger = interpolation_ctx.handler_logger
-    assert logger is not None
+    assert logger is not None, "logger is not None should hold"
     payload = "a" * (MESSAGE_LIMIT_BYTES + 1)
     interpolation_ctx.rendered = logger.info("%s", payload)
 
@@ -204,7 +207,9 @@ def then_emitted_message(
 @then("the call returns None and the hook was not invoked")
 def then_call_none_no_hook(interpolation_ctx: InterpolationContext) -> None:
     """Assert the disabled call returned ``None`` and ran no conversion hook."""
-    assert interpolation_ctx.rendered is None
+    assert interpolation_ctx.rendered is None, (
+        "interpolation_ctx.rendered is None should hold"
+    )
     assert interpolation_ctx.hooks == [], (
         f"a disabled call invoked conversion hooks: {interpolation_ctx.hooks}"
     )
@@ -214,7 +219,7 @@ def then_call_none_no_hook(interpolation_ctx: InterpolationContext) -> None:
 def then_error_counter_once(interpolation_ctx: InterpolationContext) -> None:
     """Assert one formatting error was counted."""
     logger = interpolation_ctx.handler_logger
-    assert logger is not None
+    assert logger is not None, "logger is not None should hold"
     delta = logger.get_message_format_errors() - interpolation_ctx.errors_before
     assert delta == 1, f"expected one formatting error, counted {delta}"
 
@@ -227,19 +232,21 @@ def then_truncated_output(interpolation_ctx: InterpolationContext) -> None:
     applies to the record message, so the prefix is stripped before measuring.
     """
     rendered = interpolation_ctx.rendered
-    assert rendered is not None
+    assert rendered is not None, "rendered is not None should hold"
     prefix = f"{interpolation_ctx.logger_name} [INFO] "
     assert rendered.startswith(prefix), rendered[:60]
     message = rendered[len(prefix) :]
     encoded = message.encode("utf-8")
-    assert len(encoded) <= MESSAGE_LIMIT_BYTES
-    assert message.endswith(MARKER)
+    assert len(encoded) <= MESSAGE_LIMIT_BYTES, (
+        "len(encoded) <= MESSAGE_LIMIT_BYTES should hold"
+    )
+    assert message.endswith(MARKER), "message.endswith(MARKER) should hold"
 
 
 @then("the truncation counter increases once")
 def then_truncation_counter_once(interpolation_ctx: InterpolationContext) -> None:
     """Assert one truncation was counted."""
     logger = interpolation_ctx.handler_logger
-    assert logger is not None
+    assert logger is not None, "logger is not None should hold"
     delta = logger.get_message_truncations() - interpolation_ctx.truncations_before
     assert delta == 1, f"expected one truncation, counted {delta}"
