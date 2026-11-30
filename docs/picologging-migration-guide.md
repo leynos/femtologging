@@ -67,7 +67,8 @@ handler = logging.StreamHandler(stream)
 logger.addHandler(handler)
 logger.propagate = False
 
-assert logger.info("imported as logging") is None
+emitted = logger.info("imported as logging")
+assert emitted is None
 print(stream.getvalue(), end="")
 ```
 
@@ -90,8 +91,10 @@ logger = get_logger("checkout")
 handler = FemtoStreamHandler.stderr()
 logger.add_handler(handler)
 
-assert logger.info("imported as logging") == "checkout [INFO] imported as logging"
-assert logger.flush_handlers()
+emitted = logger.info("imported as logging")
+assert emitted == "checkout [INFO] imported as logging"
+flushed = logger.flush_handlers()
+assert flushed
 handler.close()
 ```
 
@@ -127,7 +130,8 @@ logger.propagate = False
 logger.addHandler(handler)
 
 total = 3
-assert logger.info("processed %d orders", total) is None
+emitted = logger.info("processed %d orders", total)
+assert emitted is None
 print(stream.getvalue(), end="")
 ```
 
@@ -149,8 +153,10 @@ handler = FemtoStreamHandler.stderr()
 logger.add_handler(handler)
 
 total = 3
-assert logger.info(f"processed {total} orders") == "checkout [INFO] processed 3 orders"
-assert logger.flush_handlers()
+emitted = logger.info(f"processed {total} orders")
+assert emitted == "checkout [INFO] processed 3 orders"
+flushed = logger.flush_handlers()
+assert flushed
 handler.close()
 ```
 
@@ -186,8 +192,10 @@ from femtologging import get_logger
 
 logger = get_logger("billing")
 
-assert logger.info("invoice sent") == "billing [INFO] invoice sent"
-assert logger.debug("filtered out") is None
+emitted = logger.info("invoice sent")
+assert emitted == "billing [INFO] invoice sent"
+suppressed = logger.debug("filtered out")
+assert suppressed is None
 ```
 
 The string is the _default_ rendering; a handler with its own formatter still
@@ -255,8 +263,10 @@ logger = get_logger("audit")
 collector = Collector()
 logger.add_handler(collector)
 
-assert logger.info("signed in") is not None
-assert logger.flush_handlers()
+emitted = logger.info("signed in")
+assert emitted is not None
+flushed = logger.flush_handlers()
+assert flushed
 assert collector.seen == ["signed in"]
 ```
 
@@ -423,9 +433,12 @@ from femtologging import (
     .build_and_init()
 )
 logger = get_logger("shop")
-assert logger.info("below the logger level") is None
-assert logger.error("at the logger level") is not None
-assert logger.flush_handlers()
+below = logger.info("below the logger level")
+assert below is None
+shown = logger.error("at the logger level")
+assert shown is not None
+flushed = logger.flush_handlers()
+assert flushed
 
 with open("alerts.log", encoding="utf-8") as log_file:
     assert log_file.read() == "shop [ERROR] at the logger level\n"
@@ -460,8 +473,10 @@ logger = get_logger("billing")
 handler = FemtoFileHandler("billing.log")
 logger.add_handler(handler)
 
-assert logger.info("invoice 7 sent") is not None
-assert logger.flush_handlers(), "records may still be queued"
+emitted = logger.info("invoice 7 sent")
+assert emitted is not None
+flushed = logger.flush_handlers()
+assert flushed, "records may still be queued"
 
 logger.remove_handler(handler)
 handler.close()
@@ -496,6 +511,75 @@ and refuses anything else with
 refusal is deliberate. Build the handler with a formatter and pass it through
 `handlers`.
 
+A custom layout moves from `basicConfig(format=...)` to a `FormatterBuilder` on
+the handler.
+
+### Before
+
+<!-- tested-example: picologging-before-format -->
+```python-picologging
+import io
+
+import picologging
+
+stream = io.StringIO()
+picologging.basicConfig(
+    stream=stream,
+    level=picologging.INFO,
+    format="%(levelname)s %(name)s: %(message)s",
+)
+
+logger = picologging.getLogger("api")
+emitted = logger.info("served")
+assert emitted is None
+print(stream.getvalue(), end="")
+```
+
+It prints:
+
+<!-- tested-example: picologging-before-format-output -->
+```text
+INFO api: served
+```
+
+### After
+
+<!-- tested-example: picologging-after-format -->
+```python
+from femtologging import FormatterBuilder, StreamHandlerBuilder, get_logger
+
+handler = (
+    StreamHandlerBuilder
+    .stderr()
+    .with_formatter(
+        FormatterBuilder().with_format("%(levelname)s %(name)s: %(message)s")
+    )
+    .build()
+)
+logger = get_logger("api")
+logger.add_handler(handler)
+
+emitted = logger.info("served")
+assert emitted is not None
+flushed = logger.flush_handlers()
+assert flushed
+handler.close()
+```
+
+It prints:
+
+<!-- tested-example: picologging-after-format-output -->
+```text
+INFO api: served
+```
+
+Only the `%` style is implemented, with `s`, `d`, and `f` fields. Picologging
+also accepts `{`- and `$`-style format strings; neither is translated for you,
+and a `$` string raises `NotImplementedError` in picologging 0.9.3, so only a
+`%` layout migrates unchanged.
+
+The `basicConfig()` form of the same change:
+
 <!-- tested-example: picologging-after-basic-config -->
 ```python
 from femtologging import (
@@ -515,8 +599,10 @@ handler = (
 )
 basicConfig(level="INFO", handlers=[handler])
 
-assert get_logger("root").info("configured") is not None
-assert get_logger("root").flush_handlers()
+emitted = get_logger("root").info("configured")
+assert emitted is not None
+flushed = get_logger("root").flush_handlers()
+assert flushed
 handler.close()
 ```
 
@@ -595,8 +681,10 @@ logger.add_handler(handler)
 for index in range(50):
     logger.info(f"record {index}")
 
-assert logger.flush_handlers()
-assert logger.get_dropped() == 0
+flushed = logger.flush_handlers()
+assert flushed
+dropped = logger.get_dropped()
+assert dropped == 0
 handler.close()
 
 with open("bulk.log", encoding="utf-8") as log_file:

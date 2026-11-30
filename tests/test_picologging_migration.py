@@ -85,6 +85,78 @@ def test_source_examples_and_checks_agree() -> None:
     assert not problems, f"routing disagreements: {problems}"
 
 
+def test_an_unknown_source_identifier_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A published source fence with no registered check fails the routing."""
+    monkeypatch.setattr(
+        baseline,
+        "BASELINE_EXAMPLE_IDS",
+        baseline.BASELINE_EXAMPLE_IDS - {SOURCE_EXAMPLES[0].id},
+    )
+    problems = [problem.describe() for problem in baseline.routing_failures()]
+    assert any("not registered" in problem for problem in problems), (
+        f"an unregistered source example was accepted: {problems}"
+    )
+
+
+def test_a_registered_but_unpublished_identifier_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A registered identifier the guide dropped fails the routing."""
+    monkeypatch.setattr(
+        baseline,
+        "BASELINE_EXAMPLE_IDS",
+        baseline.BASELINE_EXAMPLE_IDS | {"picologging-before-retired"},
+    )
+    problems = [problem.describe() for problem in baseline.routing_failures()]
+    assert any("no longer published" in problem for problem in problems), (
+        f"a stale registration was accepted: {problems}"
+    )
+
+
+def test_an_orphaned_source_output_fence_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A source ``-output`` fence with no example fails the routing."""
+    orphan = f"{SOURCE_EXAMPLES[0].id}-orphan{OUTPUT_SUFFIX}"
+    original = baseline.load_documented_examples
+
+    def with_orphan() -> list[DocumentedExample]:
+        """Return the published examples plus one orphaned output fence."""
+        return [
+            *original(),
+            DocumentedExample(orphan, "text", "text\n", GUIDE, 1),
+        ]
+
+    monkeypatch.setattr(baseline, "load_documented_examples", with_orphan)
+    problems = [problem.describe() for problem in baseline.routing_failures()]
+    assert any("no source-side example produces" in problem for problem in problems), (
+        f"an orphaned source output fence was accepted: {problems}"
+    )
+
+
+def test_a_source_pair_is_never_sent_to_the_target_runner() -> None:
+    """No source-side example or output fence reaches the target runner."""
+    target_outputs = {
+        example.id
+        for example in EXAMPLES
+        if example.id.endswith(OUTPUT_SUFFIX)
+        and example.id.removesuffix(OUTPUT_SUFFIX)
+        not in {source.id for source in SOURCE_EXAMPLES}
+    }
+    leaked_examples = {example.id for example in SOURCE_EXAMPLES} & {
+        example.id for example in EXAMPLES if example.language == "python"
+    }
+    leaked_outputs = {
+        f"{example.id}{OUTPUT_SUFFIX}" for example in SOURCE_EXAMPLES
+    } & target_outputs
+    assert not leaked_examples, f"source examples in the target set: {leaked_examples}"
+    assert not leaked_outputs, (
+        f"source output fences in the target set: {leaked_outputs}"
+    )
+
+
 @pytest.mark.parametrize(
     "example", SOURCE_EXAMPLES, ids=[example.id for example in SOURCE_EXAMPLES]
 )

@@ -476,13 +476,19 @@ for incomplete gates; queued or timed-out work is not a pass.
   picologging 0.9.3 before publishing it. Findings that changed the guide:
   `picologging.StreamHandler` accepts its stream only positionally (a `stream=`
   keyword raises `TypeError`); `dictConfig(incremental=True)` raises
-  `ValueError("Incremental option is not supported.")`; a handler `level` raises
-  `ValueError("Unable to configure handler 'h'")`; `addLevelName`,
-  `setLogRecordFactory`, and a `$`-style formatter are absent or raise.
-- [x] (2026-11-30) EP-M1: wrote `docs/picologging-migration-guide.md` with 12
-  obligation-classified sections, six executed source-side/target-side
-  Before/After pairs, and a checklist. Registered the guide in the loader's
-  `DOCUMENTS` and added the explicit `python-picologging` source language.
+  `ValueError("Incremental option is not supported.")`; `addLevelName`,
+  `setLogRecordFactory`, and a `$`-style formatter are absent or raise. A
+  handler `level` **is** supported by picologging's `dictConfig`, and the
+  guide's before example relies on it. An earlier note here recorded
+  `ValueError("Unable to configure handler 'h'")`, but that came from passing
+  the unsupported `stream` kwarg to `StreamHandler`, not from the `level` key:
+  the same probe with a `FileHandler` and no `stream` accepts the level. The
+  asymmetry runs the other way — femtologging refuses a handler `level` while
+  picologging honours one — and that is what section 5 of the guide documents.
+- [x] (2026-11-30) EP-M1: wrote `docs/picologging-migration-guide.md` with ten
+  obligation-classified sections, six executed source-side examples paired with
+  target-side counterparts, and a checklist. Registered the guide in the
+  loader's `DOCUMENTS` and added the explicit `python-picologging` language.
 - [x] (2026-11-30) EP-M1: added `tests/picologging_baseline.py`, the separate
   baseline entry point, with a registered identifier set and an explicitly
   built minimal child environment. Verified end to end: six examples, exit 0.
@@ -514,6 +520,24 @@ for incomplete gates; queued or timed-out work is not a pass.
 - [x] (2026-11-30) EP-M3: marked only roadmap task 4.2.2 as done (`[x]`) and
   left 4.2.3 unchecked, because publishing the package and the remaining
   user-facing documentation is separate work.
+- [x] (2026-11-30) Review round 1: Codex and CodeRabbit each found real
+  defects, all confirmed against the source before repair. The guide claimed
+  interpolation happened after the level check (it happens before the call);
+  named `femtologging.handlers.RotatingFileHandler`, which `dictConfig`
+  rejects; presented a handler-threshold move as unconditionally equivalent;
+  and implied a blocking overflow policy prevents logger-level drops. The
+  baseline runner also aborted on a timeout, and its subprocess stand-ins would
+  fail on native Windows. All are fixed.
+- [x] (2026-11-30) Hosted completeness assessment returned *incomplete* with
+  five correctness findings and several evidence gaps. Repaired: example calls
+  no longer sit inside `assert` (under `python -O` they would not run at all);
+  the baseline runner probes and enforces the installed picologging and CPython
+  versions and prints every checked identifier; the missing custom-formatting
+  Before/After pair is published; routing gained negative tests for an unknown
+  source identifier, a stale registration, an orphaned output fence, and a
+  source pair reaching the target runner; `_source_ids()` now describes what it
+  actually returns; the plan's handler-`level` note and its section and example
+  counts are corrected.
 - [ ] Final gate sweep and PR delivery.
 
 ## Surprises & discoveries
@@ -615,7 +639,7 @@ EP-M1 through EP-M3 are implemented and roadmap task 4.2.2 is marked done.
 What was delivered:
 
 - `docs/picologging-migration-guide.md`, with an obligation-classified impact
-  table, ten numbered sections, five executed source-side examples paired with
+  table, ten numbered sections, six executed source-side examples paired with
   target-side counterparts, a "what does not need to change" list, a checklist,
   and exact diagnostics with fixes. It covers installation and imports, logger
   acquisition, levels and propagation, message arguments and return values,

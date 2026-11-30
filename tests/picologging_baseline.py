@@ -22,8 +22,6 @@ Examples
 from __future__ import annotations
 
 import argparse
-import dataclasses
-import os
 import subprocess  # ruff: ignore[suspicious-subprocess-import] the chosen interpreter runs published text
 import sys
 import tempfile
@@ -32,15 +30,17 @@ from pathlib import Path
 
 from tests.documentation_examples import PICOLOGGING_LANGUAGE as SOURCE_LANGUAGE
 from tests.documentation_examples import DocumentedExample, load_documented_examples
+from tests.picologging_baseline_pin import check_pin, probe_interpreter
+from tests.picologging_baseline_support import (
+    BASELINE_TIMEOUT_SECONDS,
+    BaselineFailure,
+    minimal_environment,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 OUTPUT_SUFFIX = "-output"
-BASELINE_TIMEOUT_SECONDS = 25
-#: The release the source-side examples were checked against. The guide's title
-#: names the same release, so a bump has to change both.
-PINNED_PICOLOGGING_VERSION = "0.9.3"
 #: Every source-side identifier the guide may publish. Registering them is what
 #: makes an unknown one a failure: the loader accepts any well-formed
 #: identifier, and one outside this set has no baseline run behind it.
@@ -50,29 +50,12 @@ BASELINE_EXAMPLE_IDS: frozenset[str] = frozenset({
     "picologging-before-handler",
     "picologging-before-handler-level",
     "picologging-before-config-boundary",
+    "picologging-before-format",
 })
 #: Non-Python fences in the guide that have a check elsewhere: the install
 #: command is pinned by ``test_picologging_migration_install_pins_this_release``
 #: rather than executed, because running it would install a package.
 CHECKED_ELSEWHERE: frozenset[str] = frozenset({"picologging-migration-install"})
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class BaselineFailure:
-    """One source-side example whose published claim did not hold."""
-
-    example_id: str
-    reason: str
-
-    def describe(self) -> str:
-        """Return the failure as one report line.
-
-        Returns
-        -------
-        str
-            The identifier and the reason, separated by a colon.
-        """
-        return f"{self.example_id}: {self.reason}"
 
 
 def source_examples() -> list[DocumentedExample]:
@@ -171,34 +154,6 @@ def expected_output(identifier: str) -> DocumentedExample:
         if example.id == f"{identifier}{OUTPUT_SUFFIX}":
             return example
     raise KeyError(f"{identifier}{OUTPUT_SUFFIX}")
-
-
-def minimal_environment(directory: Path) -> dict[str, str]:
-    """Return the explicit environment a source-side example runs with.
-
-    The child gets only what a fresh interpreter needs, built from a literal
-    rather than copied from the parent, so a developer's shell cannot change
-    the result: ``PATH`` for its own lookups, a UTF-8 locale, ``UTC``, and a
-    ``HOME`` inside the disposable tree.
-
-    Parameters
-    ----------
-    directory
-        The example's working directory, also used as its ``HOME``.
-
-    Returns
-    -------
-    dict[str, str]
-        The complete environment for the child process.
-    """
-    return {
-        "PATH": os.defpath,
-        "HOME": str(directory),
-        "LANG": "C.UTF-8",
-        "LC_ALL": "C.UTF-8",
-        "TZ": "UTC",
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
 
 
 def run_source_example(
@@ -334,16 +289,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     arguments = parser.parse_args(argv)
 
+    problems = check_pin(arguments.interpreter)
     with tempfile.TemporaryDirectory(prefix="picologging-baseline-") as scratch:
-        problems = check_source_examples(
+        problems += check_source_examples(
             arguments.interpreter, Path(arguments.scratch or scratch)
         )
     problems += routing_failures()
     for problem in problems:
         print(f"FAIL {problem.describe()}")
+    checked = [example.id for example in source_examples()]
+    for identifier in checked:
+        print(f"OK   {identifier}")
+    picologging_version, python_version = probe_interpreter(arguments.interpreter)
     print(
-        f"checked {len(source_examples())} source-side example(s) "
-        f"on {PINNED_PICOLOGGING_VERSION}"
+        f"checked {len(checked)} source-side example(s) on "
+        f"picologging {picologging_version}, CPython {python_version}"
     )
     return 1 if problems else 0
 

@@ -75,17 +75,20 @@ def _released_version() -> str:
 
 
 def _source_ids() -> set[str]:
-    """Return the registered source-side identifiers and their output fences.
+    """Return the published source-side identifiers and their output fences.
 
-    They are taken from the fixed registered set rather than from every
-    ``python-picologging`` fence, so an unregistered source identifier still
-    fails ``test_every_published_example_has_a_check`` instead of acquiring an
-    implicit exemption.
+    These are every ``python-picologging`` fence, not only the registered ones.
+    They are excluded from the target runner either way, so including them all
+    here is what keeps a source pair out of it. Registration is enforced
+    separately by ``tests.picologging_baseline.routing_failures()``, which
+    reports a published source identifier with no baseline run behind it, so an
+    unregistered fence fails that test rather than gaining an exemption from
+    this one.
 
     Returns
     -------
     set[str]
-        The registered identifiers plus their paired ``-output`` identifiers.
+        The source-side identifiers plus their paired ``-output`` identifiers.
     """
     return SOURCE_EXAMPLE_IDS | {
         f"{identifier}{OUTPUT_SUFFIX}" for identifier in SOURCE_EXAMPLE_IDS
