@@ -197,23 +197,29 @@ struct RecordedPool {
 
 proptest! {
     #[test]
-    fn a_pool_is_selected_only_by_the_process_it_records(
+    fn a_pool_is_selected_exactly_by_the_process_it_records(
         recorded in any::<u32>(),
-        caller in any::<u32>(),
+        other in any::<u32>(),
     ) {
+        // A generated pair may collide. Stepping off a collision keeps the
+        // non-owner branch exercised on every case rather than by chance.
+        let non_owner = if other == recorded {
+            other.wrapping_add(1)
+        } else {
+            other
+        };
         let pool = RecordedPool { process_id: recorded };
-        let selected = pool_owned_by(Some(&pool), caller, |pool| pool.process_id);
-        prop_assert_eq!(
-            selected.is_some(),
-            recorded == caller,
-            "a pool must be handed out exactly when the caller owns it"
+        let owner_selected = pool_owned_by(Some(&pool), recorded, |pool| pool.process_id);
+        let owner_got_the_pool =
+            owner_selected.is_some_and(|selected| std::ptr::eq(selected, &pool));
+        prop_assert!(
+            owner_got_the_pool,
+            "the owning process must receive the published pool itself"
         );
-        if let Some(selected) = selected {
-            prop_assert!(
-                std::ptr::eq(selected, &pool),
-                "selection must hand back the published pool, not a copy"
-            );
-        }
+        prop_assert!(
+            pool_owned_by(Some(&pool), non_owner, |pool| pool.process_id).is_none(),
+            "a non-owning process must not receive the pool"
+        );
     }
 
     #[test]

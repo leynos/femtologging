@@ -115,6 +115,14 @@ proptest! {
     fn a_read_in_the_owning_process_never_rebinds(reads in 1usize..64) {
         let shard = dispatch_shards()[0];
         let logger = FemtoLogger::assembled_for_test("repeat-dispatch".to_owned(), shard);
+        // Plant a reservation owned by another process. An owning-process read
+        // returns before the rebind path, so the word must stay untouched; an
+        // implementation that entered that path would clear or replace it.
+        let foreign_owner = std::process::id().wrapping_add(1).max(1);
+        logger
+            .dispatch
+            .starting_process
+            .store(foreign_owner, Ordering::Release);
         for _ in 0..reads {
             let (observed, _) = logger
                 .dispatch_state()
@@ -123,11 +131,11 @@ proptest! {
                 std::ptr::eq(observed, shard),
                 "a reader in the owning process must keep the published shard"
             );
+            prop_assert_eq!(
+                logger.dispatch.starting_process.load(Ordering::Acquire),
+                foreign_owner,
+                "a read in the owning process must not enter the rebind path"
+            );
         }
-        prop_assert_eq!(
-            logger.dispatch.starting_process.load(Ordering::Acquire),
-            0,
-            "no read in the owning process may claim a rebind reservation"
-        );
     }
 }

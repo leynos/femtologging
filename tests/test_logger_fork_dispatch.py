@@ -262,9 +262,11 @@ def test_a_child_progresses_while_the_parent_is_dispatching() -> None:
     and requires every child to rebind, deliver its own record, and flush
     inside an alarm window. The parent loop calls ``flush_handlers``, which
     detaches the interpreter, so a Python caller can overlap ``fork`` while
-    inside the detached barrier; this test does not force a fork during an
-    ``ArcSwap`` load, which
-    ``test_a_child_progresses_while_a_parent_holds_a_shard_guard`` covers.
+    inside the detached barrier. This test holds no publication guard across
+    the fork; ``test_a_child_progresses_while_a_parent_holds_a_shard_guard``
+    parks a caller after its ``ArcSwap`` load returns, with the guard alive,
+    and forks there. Neither test forces a fork inside the load or store
+    operation itself.
     """
     logger = get_logger("fork.active")
     logger.add_handler(_DiscardHandler())

@@ -396,9 +396,9 @@ are carried by #698, the successor issue: the panic-style Clippy baseline
 (including a `deny` severity for the lints this ADR depends on) and
 `unsafe_code = "forbid"`, which rewrote the dispatcher's two raw-pointer sites.
 The two divergences #698 found are recorded in ADR 0011: `missing_const_for_fn`
-stays a warning, and `too-many-arguments-threshold` stays 8 for the PyO3
-binding surface. The environment-seam entries in `rust_extension/clippy.toml`
-are unchanged by that work.
+remains unenabled rather than a warning, and `too-many-arguments-threshold`
+stays 8 for the PyO3 binding surface. The environment-seam entries in
+`rust_extension/clippy.toml` are unchanged by that work.
 
 The paragraph above that calls both issues "still open" records the position
 when this ADR was accepted, and is left as written. With #698 merged, the last

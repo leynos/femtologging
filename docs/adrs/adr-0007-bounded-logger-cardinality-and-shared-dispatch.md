@@ -368,5 +368,6 @@ does not provide a Loom feature; both sites are also gated `not(loom)` because
 a Loom model runs its closure repeatedly in one process and must not inherit a
 process-wide pool from the previous iteration. The models cannot make these
 load and store pairs deterministic, so the generated sequences assert the
-observable transition contract instead, and the Python regression tests named
-above cover the fork behaviour that Loom cannot reach.
+observable transition contract instead. The publication sequence is sequential;
+it is not a concurrency proof. The Python regression tests named above cover
+the fork behaviour that Loom cannot reach.

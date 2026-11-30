@@ -2082,9 +2082,10 @@ returns, with the guard still alive and the interpreter detached. The test then
 forks while that caller is parked and requires the child to rebind and deliver
 its own record. The companion
 `test_a_child_progresses_while_the_parent_is_dispatching` forks while two
-logging threads keep dispatching. Both exercise a fork while a publication
-guard is held; neither forces a fork inside the load or store operation itself,
-which remains unverified rather than a known defect.
+logging threads keep dispatching, but holds no publication guard across the
+fork. The guard test is the one that forks while a publication guard is held;
+neither test forces a fork inside the load or store operation itself, which
+remains unverified rather than a known defect.
 
 Dropping a logger follows the same per-logger in-flight check and does not
 queue a flush marker. The pool itself lives for the process lifetime. If the

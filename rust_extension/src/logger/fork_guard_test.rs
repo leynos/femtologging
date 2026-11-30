@@ -1,10 +1,13 @@
 //! Test-only hook that parks a dispatch caller while it holds a shard guard.
 //!
-//! The fork regression needs a fork to happen while another thread is inside
-//! the shard's lock-free load with the returned guard alive. Python cannot
-//! observe that point, so [`super::worker::DispatchState::handles`] calls
-//! [`park_after_shard_load`] after taking the guard. The hook is compiled only
-//! for `python` + `test-util` builds; production builds contain no call at all.
+//! The fork regression needs a fork to happen while another thread has
+//! finished the shard's lock-free load and still holds the returned guard.
+//! Python cannot observe that point, so
+//! [`super::worker::DispatchState::handles`] calls [`park_after_shard_load`]
+//! once the guard has been returned. The hook is compiled only for `python` +
+//! `test-util` builds; production builds contain no call at all. A fork
+//! *inside* the load or store operation is not forced by this hook and stays
+//! unverified rather than being covered here.
 //!
 //! The parked thread detaches the interpreter before waiting, so the parent's
 //! main thread can call `fork` while the guard is held. The child disarms the
@@ -18,7 +21,7 @@ use pyo3::prelude::*;
 
 /// Whether the next shard load should park before copying the reference.
 static ARMED: AtomicBool = AtomicBool::new(false);
-/// Whether a caller has parked inside the shard load.
+/// Whether a caller has parked after the shard load.
 static ENTERED: AtomicBool = AtomicBool::new(false);
 /// Whether the parked caller may leave the shard load.
 static RELEASED: Mutex<bool> = Mutex::new(false);
@@ -33,7 +36,7 @@ pub(crate) fn arm_fork_guard_for_test() {
     ARMED.store(true, Ordering::Release);
 }
 
-/// Report whether a caller has parked inside the shard load.
+/// Report whether a caller has parked after the shard load.
 #[pyfunction]
 pub(crate) fn fork_guard_entered_for_test() -> bool {
     ENTERED.load(Ordering::Acquire)
