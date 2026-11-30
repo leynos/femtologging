@@ -30,11 +30,12 @@ from pathlib import Path
 
 from tests.documentation_examples import PICOLOGGING_LANGUAGE as SOURCE_LANGUAGE
 from tests.documentation_examples import DocumentedExample, load_documented_examples
-from tests.picologging_baseline_pin import check_pin, probe_interpreter
 from tests.picologging_baseline_support import (
     BASELINE_TIMEOUT_SECONDS,
     BaselineFailure,
+    check_pin,
     minimal_environment,
+    probe_interpreter,
 )
 
 if typ.TYPE_CHECKING:

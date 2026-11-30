@@ -1,10 +1,10 @@
 """Shared pieces for the source-side picologging baseline run.
 
-The runner in ``tests.picologging_baseline`` and the pin check in
-``tests.picologging_baseline_pin`` both need the child timeout, the
-pinned-version constants, the minimal environment, and the failure type. They
-live here so neither module imports the other: the runner imports the pin check
-and both import this module, which keeps the dependency graph acyclic.
+The runner in ``tests.picologging_baseline`` needs four things from here: the
+child timeout and pinned-version constants, the failure type, the minimal
+explicit child environment, and the check that the chosen interpreter really
+has the pinned picologging and CPython versions. They live in one module so the
+runner stays acyclic and under the repository's 400-line module limit.
 
 Examples
 --------
@@ -16,10 +16,9 @@ from __future__ import annotations
 
 import dataclasses
 import os
-import typing as typ
-
-if typ.TYPE_CHECKING:
-    from pathlib import Path
+import subprocess  # ruff: ignore[suspicious-subprocess-import] probes a chosen interpreter
+import tempfile
+from pathlib import Path
 
 BASELINE_TIMEOUT_SECONDS = 25
 #: The picologging release the source-side examples were checked against. The
@@ -75,3 +74,84 @@ def minimal_environment(directory: Path) -> dict[str, str]:
         "TZ": "UTC",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
+
+
+def probe_interpreter(interpreter: str) -> tuple[str, str]:
+    """Return the interpreter's picologging and CPython versions.
+
+    The versions are read from the child rather than assumed, so a run reports
+    what it actually exercised.
+
+    Parameters
+    ----------
+    interpreter
+        Path to the interpreter to probe. It is made absolute without resolving
+        symbolic links, because a virtual environment's interpreter is a link
+        to the base interpreter and following it would leave the environment.
+
+    Returns
+    -------
+    tuple[str, str]
+        The installed picologging version and the child's CPython version, each
+        ``"unknown"`` when the probe could not run.
+    """
+    probe = "\n".join((
+        "import platform, picologging",
+        'print("picologging", picologging.__version__)',
+        'print("cpython", platform.python_version())',
+    ))
+    with tempfile.TemporaryDirectory(prefix="picologging-probe-") as scratch:
+        result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] probes a chosen interpreter
+            [str(Path(interpreter).absolute()), "-I", "-c", probe],
+            capture_output=True,
+            check=False,
+            cwd=scratch,
+            env=minimal_environment(Path(scratch)),
+            text=True,
+            timeout=BASELINE_TIMEOUT_SECONDS,
+        )
+    if result.returncode != 0:
+        return (UNKNOWN_VERSION, UNKNOWN_VERSION)
+    found: dict[str, str] = {}
+    for line in result.stdout.splitlines():
+        name, _, value = line.partition(" ")
+        if name in {"picologging", "cpython"} and value:
+            found[name] = value.strip()
+    return (
+        found.get("picologging", UNKNOWN_VERSION),
+        found.get("cpython", UNKNOWN_VERSION),
+    )
+
+
+def check_pin(interpreter: str) -> list[BaselineFailure]:
+    """Report a mismatch between the installed versions and the pinned ones.
+
+    Parameters
+    ----------
+    interpreter
+        Path to the interpreter that should have the pinned versions.
+
+    Returns
+    -------
+    list[BaselineFailure]
+        One entry per version that differs from its pin. An unreadable
+        interpreter reports both, because neither pin was established.
+    """
+    picologging_version, python_version = probe_interpreter(interpreter)
+    failures = []
+    if picologging_version != PINNED_PICOLOGGING_VERSION:
+        failures.append(
+            BaselineFailure(
+                "picologging",
+                f"installed version {picologging_version} is not the pinned "
+                f"{PINNED_PICOLOGGING_VERSION}",
+            )
+        )
+    if not python_version.startswith(PINNED_PYTHON_PREFIX):
+        failures.append(
+            BaselineFailure(
+                "cpython",
+                f"version {python_version} is not {PINNED_PYTHON_PREFIX}.x",
+            )
+        )
+    return failures
