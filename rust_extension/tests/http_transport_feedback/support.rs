@@ -6,11 +6,6 @@
 //! stream. A separate process is what makes the global Rust logger, the
 //! manager registry and the worker thread uncontaminated by other tests.
 
-#![expect(
-    clippy::expect_used,
-    reason = "these test helpers panic on a fixture that a failed test must surface"
-)]
-
 use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};

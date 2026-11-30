@@ -38,10 +38,6 @@ fn get_url_encoded_diagnostics_do_not_feed_their_own_handler() {
 }
 
 /// Run one child and require a clean exit with its completion marker.
-#[expect(
-    clippy::expect_used,
-    reason = "the helper asserts the fixture a failed test must surface"
-)]
 fn assert_child_completes(test_name: &str) {
     let run = run_ignored_test(test_name, CHILD_TIMEOUT).expect("the child should start");
     assert!(run.succeeded(), "{}", run.failure_report());

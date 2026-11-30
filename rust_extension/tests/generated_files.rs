@@ -4,7 +4,6 @@
 //! prune behaviour it relies on is exercised here instead. Each case drives
 //! `test_utils/generated_files.rs` against a temporary crate root through the
 //! same capability handle the build script uses.
-
 #[path = "test_utils/doc_examples.rs"]
 mod doc_examples;
 #[path = "test_utils/generated_files.rs"]
@@ -61,10 +60,6 @@ impl Content {
 
 impl Crate {
     /// Write `content` to `name`, as a build or a stale tree would.
-    #[expect(
-        clippy::expect_used,
-        reason = "the helper asserts the fixture a failed test must surface"
-    )]
     fn write(&self, name: GeneratedName, content: Content) {
         self.dir
             .write(name.path(), content.text())
@@ -72,10 +67,6 @@ impl Crate {
     }
 
     /// Read the generated file at `name`.
-    #[expect(
-        clippy::expect_used,
-        reason = "the helper asserts the fixture a failed test must surface"
-    )]
     fn read(&self, name: GeneratedName) -> String {
         self.dir
             .read_to_string(name.path())
@@ -83,10 +74,6 @@ impl Crate {
     }
 
     /// Assert the generated directory holds exactly `expected`, sorted.
-    #[expect(
-        clippy::expect_used,
-        reason = "the helper asserts the fixture a failed test must surface"
-    )]
     fn assert_holds(&self, expected: &[GeneratedName]) {
         let mut names: Vec<String> = self
             .dir
@@ -135,10 +122,6 @@ fn crate_root() -> Crate {
 /// Going through the loader rather than constructing [`Example`] values keeps
 /// the cases tied to what `build.rs` actually publishes, and it means the whole
 /// loader is reachable from this target rather than only its data types.
-#[expect(
-    clippy::expect_used,
-    reason = "the helper asserts the fixture a failed test must surface"
-)]
 fn examples(identifiers: &[&str]) -> Vec<Example> {
     let guide: String = identifiers
         .iter()

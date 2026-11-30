@@ -115,12 +115,14 @@ warn-level lint into a build failure exactly as a denial would. Recording it as
 `warn` would suggest a tolerance the lane cannot provide.
 
 Test code is covered by two `cfg_attr` expectations on the library crate root
-(`all(test, not(loom))` and `all(test, loom)`) because almost all of its unit
-test code is helper functions and test-only modules. `clippy.toml` sets
-`allow-expect-in-tests = true`, which covers `#[test]` function bodies and
-`#[cfg(test)]` modules. It does not cover helper functions, `#[fixture]`s, or
-code expanded by a test macro such as `#[rstest]`, so those sites carry an
-item-scoped expectation, or a module-scoped one in a helper module shared by
-several integration crates. An `#[rstest]` or `#[fixture]` function cannot
-carry an attribute through the macro, so such helpers avoid `expect` and
-indexing.
+(`all(test, not(loom))` and `all(test, loom)`), because almost all of its unit
+test code is helper functions in modules gated with compound conditions.
+`clippy.toml` sets `allow-expect-in-tests = true`, which under the pinned
+Clippy covers `#[test]` functions, plain `#[cfg(test)]` modules, and whole test
+targets including integration test crates and their helpers. A test-target
+`#[expect(clippy::expect_used)]` would be unfulfilled, so test code carries
+none; production code still denies the lint. The option does not treat a
+compound gate such as `cfg(all(test, not(loom)))` as test code, which is why
+the crate-root expectation still names `expect_used`. An `#[rstest]` or
+`#[fixture]` function cannot carry an attribute through the macro, so such
+helpers avoid `expect` and indexing rather than suppressing them.

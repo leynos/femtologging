@@ -266,10 +266,6 @@ fn add_handler_is_thread_safe() {
 }
 
 /// Attach each handler from its own thread, released together by a barrier.
-#[expect(
-    clippy::expect_used,
-    reason = "the helper asserts the fixture a failed test must surface"
-)]
 fn attach_concurrently(
     logger: &Arc<FemtoLogger>,
     handlers: &[Arc<dyn FemtoHandlerTrait>],

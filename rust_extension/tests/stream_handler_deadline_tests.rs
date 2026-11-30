@@ -93,10 +93,6 @@ impl ScriptedClock {
 }
 
 impl MonotonicClock for ScriptedClock {
-    #[expect(
-        clippy::expect_used,
-        reason = "the helper asserts the fixture a failed test must surface"
-    )]
     fn now(&self) -> Instant {
         let mut state = self.state.lock().expect("scripted clock lock");
         if let Some(reading) = state.remaining.pop_front() {
@@ -161,10 +157,6 @@ fn gated_writer(blocks: usize) -> (GatedWriter, Receiver<()>, Sender<()>) {
 }
 
 /// Block the worker inside its first record, before any flush can acknowledge.
-#[expect(
-    clippy::expect_used,
-    reason = "the helper asserts the fixture a failed test must surface"
-)]
 fn block_worker(handler: &FemtoStreamHandler, entered: &Receiver<()>) {
     handler.expect_handle(FemtoLogRecord::new("core", FemtoLevel::Info, "blocking"));
     entered

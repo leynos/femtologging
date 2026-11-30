@@ -29,10 +29,6 @@ const GENERATED_LEVELS: [FemtoLevel; 6] = [
 /// ```ignore
 /// assert_eq!(expected_maximum([FemtoLevel::Warn].into_iter()), log::LevelFilter::Info);
 /// ```
-#[expect(
-    clippy::expect_used,
-    reason = "the helper asserts the fixture a failed test must surface"
-)]
 fn expected_maximum(levels: impl Iterator<Item = FemtoLevel>) -> log::LevelFilter {
     levels
         .chain(std::iter::once(DEFAULT_LEVEL))

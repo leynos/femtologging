@@ -206,10 +206,6 @@ impl GatedHandler {
     }
 
     /// Release the worker's current gated flush.
-    #[expect(
-        clippy::expect_used,
-        reason = "the helper asserts the fixture a failed test must surface"
-    )]
     fn release_worker(&self) {
         self.release
             .send(())
@@ -253,10 +249,6 @@ impl Flusher {
     /// whose deadline is under test. Timing the hold from the spawn instead
     /// would let a delayed thread start late and spend more of its deadline
     /// after the release.
-    #[expect(
-        clippy::expect_used,
-        reason = "the helper asserts the fixture a failed test must surface"
-    )]
     fn spawn(handler: Arc<FemtoStreamHandler>) -> Self {
         let (entering_tx, entering_rx) = mpsc::channel();
         let (outcome_tx, outcome_rx) = mpsc::channel();
@@ -281,10 +273,6 @@ impl Flusher {
     }
 
     /// Wait until the flusher reports that it is about to call `flush()`.
-    #[expect(
-        clippy::expect_used,
-        reason = "the helper asserts the fixture a failed test must surface"
-    )]
     fn wait_until_entering(&self) {
         self.entering
             .recv_timeout(RELEASE_WAIT)
@@ -292,10 +280,6 @@ impl Flusher {
     }
 
     /// Wait for the measured outcome and join the flusher.
-    #[expect(
-        clippy::expect_used,
-        reason = "the helper asserts the fixture a failed test must surface"
-    )]
     fn finish(self) -> FlushOutcome {
         let outcome = self
             .outcome

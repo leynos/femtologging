@@ -4,11 +4,13 @@
 //! re-exports Rust types used by the Python layer.
 
 // The panic-style policy is written for production paths. Clippy's
-// `allow-expect-in-tests` covers `#[cfg(test)]` code but not the helper
-// functions and test-only modules that make up most of this crate's unit
-// tests, so one crate-level expectation, active only for the test
-// compilation, states the policy once. The ordinary library and Loom builds
-// still enforce every lint.
+// `allow-expect-in-tests` covers `#[test]` functions, plain `#[cfg(test)]`
+// modules and whole test targets, but it does not treat a module gated with a
+// compound condition such as `cfg(all(test, not(loom)))` as test code. Most of
+// this crate's unit tests are exactly those modules, so one crate-level
+// expectation, active only for the test compilation, states the policy once.
+// Integration test crates are covered by the option and carry no such
+// expectation. The ordinary library and Loom builds still enforce every lint.
 #![cfg_attr(
     all(test, not(loom)),
     expect(
@@ -44,6 +46,13 @@
 )]
 
 use pyo3::prelude::*;
+
+// Under `--cfg loom` both publication sites are compiled out, so Cargo's
+// unused-dependency check sees `arc-swap` as unused in that configuration.
+// Naming the crate keeps the Loom lane warning-free without compiling any
+// publication code.
+#[cfg(loom)]
+use arc_swap as _;
 
 // Core modules (always compiled)
 mod config;

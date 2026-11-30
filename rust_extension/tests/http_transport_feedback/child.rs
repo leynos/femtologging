@@ -7,11 +7,6 @@
 //! reach the collector exactly once each; diagnostics produced by the worker
 //! must reach the non-HTTP sink but never the collector endpoint.
 
-#![expect(
-    clippy::expect_used,
-    reason = "the child harness panics on a fixture that a failed test must surface"
-)]
-
 use std::io::Write;
 use std::num::NonZeroU64;
 use std::sync::mpsc;

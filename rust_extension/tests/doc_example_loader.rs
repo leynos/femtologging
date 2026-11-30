@@ -4,7 +4,6 @@
 //! into test sources. These cases pin the Markdown rules that decide which
 //! fences are examples, so a change to the loader cannot silently stop a guide
 //! example being compiled.
-
 #[path = "test_utils/doc_examples.rs"]
 mod doc_examples;
 
@@ -17,7 +16,6 @@ use rstest::rstest;
 /// The fence-closing cases differ only in the Markdown they scan, so they
 /// share this helper instead of repeating the extraction and indexing.
 #[expect(
-    clippy::expect_used,
     clippy::indexing_slicing,
     reason = "the helper asserts its fixture and indexes data its own setup sized"
 )]

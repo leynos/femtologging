@@ -39,10 +39,6 @@ fn install_bridge_for_test() -> bool {
 }
 
 /// Configure one non-root logger at `level` through production configuration.
-#[expect(
-    clippy::expect_used,
-    reason = "the helper asserts the fixture a failed test must surface"
-)]
 fn configure_logger(name: &str, level: FemtoLevel) {
     ConfigBuilder::new()
         .with_handler("sink", StreamHandlerBuilder::stderr())
