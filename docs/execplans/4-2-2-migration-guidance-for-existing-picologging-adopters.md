@@ -598,17 +598,32 @@ for incomplete gates; queued or timed-out work is not a pass.
   new ADR, because runtime architecture is unchanged.
 
 - D6 (2026-11-30, implementation): Budget variance, recorded before exceeding
-  the stated allowance rather than silently. The guide is about 700 lines, not
-  the ~350 the tolerance anticipated. The overrun is concentrated in executed
-  example fences, not prose: ten Before/After pairs, each with a published
-  output fence, are what the REQ-PARITY matrix and the executable-evidence
-  requirement actually need, and a shorter guide would have dropped an
-  obligation row. Prose was cut twice to reach this size; a further cut would
-  remove evidence rather than padding. The code budget also ran over because
-  the source-side runner carries its own routing checks (registration, orphaned
-  output, unlisted identifiers) that the plan located in tests. Requested
-  outcome: accept the larger guide, or reduce the matrix in a follow-up before
-  merge.
+  the stated allowance rather than silently. Measured against
+  `IMPLEMENTATION_BASE` (`9c67c023`), with ExecPlans excluded:
+
+  | Category      | Budget    | Actual    | File budget | Files |
+  | ------------- | --------- | --------- | ----------- | ----- |
+  | Documentation | 700 lines | 931 lines | 6           | 6     |
+  | Code          | 450 lines | 953 lines | 7           | 7     |
+
+  Both file-count budgets are met; both line budgets are exceeded, by 231 and
+  503 lines. The overrun is concentrated in executed example fences and the
+  verification harness, not in prose: prose was cut twice already.
+
+  The line budgets are not reachable without deleting work this same plan
+  requires. EP-M1 mandates six executed Before/After pairs with published
+  output, a separate source-side baseline runner, and routing checks for
+  unknown identifiers, orphan output fences, and source pairs sent to the
+  target runner. The hosted completeness assessment independently rejected an
+  earlier draft for lacking one of those pairs and asked for *more* coverage,
+  not less. Cutting to 700 documentation lines would drop an obligation row
+  from the REQ-PARITY matrix; cutting to 450 code lines would drop either the
+  baseline runner or the routing tests. Either would re-open the assessment.
+
+  Requested outcome: accept the measured variance, because the plan's own
+  coverage and verification requirements are what produce it. The alternative —
+  reducing the matrix — is a scope decision for the plan owner, not an
+  implementation choice.
 - D8 (2026-11-30, implementation): The roadmap checkbox was changed directly
   rather than through `mapsplice`. The installed `mapsplice` refuses the file:
   `unsupported inline node 'linkReference' in rendered roadmap`, because
