@@ -12,11 +12,13 @@ from __future__ import annotations
 
 import re
 import typing as typ
+from unittest import mock
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+import femtologging._placeholders as placeholders
 from femtologging._placeholders import (
     _expand_placeholders,
     _ExpansionBudget,
@@ -135,3 +137,74 @@ def test_scanner_matches_regex_finditer(value: str) -> None:
     assert list(_iter_placeholders(value)) == expected, (
         f"scanner spans and names must match finditer on {value!r}"
     )
+
+
+@settings(max_examples=200, deadline=None)
+@given(value=_STRUCTURED_TEXT, defaults=_DEFAULTS, limit=st.integers(0, 20))
+def test_expansion_budget_accepts_exactly_when_the_result_fits(
+    value: str,
+    defaults: dict[str, str],
+    limit: int,
+) -> None:
+    """A field is accepted iff its full expansion fits the remaining budget."""
+    expected, expected_error = _oracle_outcome(value, defaults)
+    budget = _ExpansionBudget(limit)
+    reserve = budget.reserve_for(handler_id="h", field="args")
+
+    if expected_error is not None:
+        # A small budget can reject before the unknown name is reached, so
+        # only the production-budget property pins that exact diagnostic.
+        with pytest.raises(ValueError, match=r"unknown placeholder|cumulative limit"):
+            _expand_placeholders(value, defaults, reserve)
+        return
+
+    assert expected is not None, "the oracle reports text only with no error"
+    if len(expected) <= limit:
+        assert _expand_placeholders(value, defaults, reserve) == expected, (
+            "an accepted field must equal the oracle's expansion"
+        )
+        assert len(expected) <= limit, "an accepted output cannot exceed the budget"
+        return
+
+    def _fail_assembly(_parts: list[str]) -> str:
+        """Fail if a rejected field is assembled."""
+        msg = "assembly must not run after a budget rejection"
+        raise AssertionError(msg)
+
+    with (
+        mock.patch.object(placeholders, "_assemble_parts", _fail_assembly),
+        pytest.raises(ValueError, match="cumulative limit") as raised,
+    ):
+        _expand_placeholders(value, defaults, reserve)
+    assert "characters" in str(raised.value), (
+        "the rejection must report the attempted character count"
+    )
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    fields=st.lists(
+        st.text(alphabet=st.sampled_from(("a", "b", " ", "é", "-")), max_size=8),
+        min_size=1,
+        max_size=4,
+    ),
+    limit=st.integers(0, 20),
+)
+def test_cumulative_budget_is_shared_across_fields(
+    fields: list[str],
+    limit: int,
+) -> None:
+    """Fields consume one budget in order and stop iff the total exceeds it."""
+    budget = _ExpansionBudget(limit)
+    used = 0
+    for index, field in enumerate(fields):
+        reserve = budget.reserve_for(handler_id="h", field=f"field{index}")
+        if used + len(field) > limit:
+            with pytest.raises(ValueError, match="cumulative limit"):
+                _expand_placeholders(field, {}, reserve)
+            return
+        assert _expand_placeholders(field, {}, reserve) == field, (
+            "an accepted field must survive unchanged"
+        )
+        used += len(field)
+    assert used <= limit, "accepted fields must stay within the shared budget"
