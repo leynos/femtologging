@@ -105,45 +105,21 @@ def basicConfig(config: BasicConfig | None = None, /, **kwargs: object) -> None:
     # here keeps the public contract accurate.
     """Configure the root logger using the builder API.
 
-    Parameters mirror ``logging.basicConfig`` but currently only a subset is
-    supported. ``config`` may be a :class:`BasicConfig` instance; if provided,
-    its values take precedence over individual parameters. ``level`` may be a
-    string or numeric value understood by the standard :mod:`logging` module.
-    ``filename`` configures a :class:`FemtoFileHandler`; otherwise a
-    :class:`FemtoStreamHandler` targeting ``stderr`` is installed. ``stream``
-    may be ``sys.stdout`` to redirect output. ``force`` removes any existing
-    handlers from the root logger before applying the new configuration.
-    ``handlers`` allows attaching pre-constructed handlers directly.
+    Parameters mirror ``logging.basicConfig`` within a subset. ``config`` may
+    be a :class:`BasicConfig`; when given, its set fields win over keyword
+    arguments. ``filename`` configures a file handler, otherwise a stream
+    handler on ``stderr`` is installed, and ``stream`` may select ``stdout``.
+    ``force`` clears existing root handlers first, and ``handlers`` attaches
+    pre-built ones instead. ``format`` and ``datefmt`` choose the layout of the
+    handler this function builds.
 
     Parameters
     ----------
     config : BasicConfig, optional
-        Aggregated configuration for ``basicConfig``. When provided, its
-        attributes override keyword arguments.
+        Aggregated configuration. Its set fields override keyword arguments.
     **kwargs : object
-        Supported keys mirror the dataclass fields: ``level``, ``filename``,
-        ``stream``, ``force``, ``handlers``, ``format``, and ``datefmt``.
-    level : str or int, optional
-        Logging level. Accepts case-insensitive "TRACE", "DEBUG", "INFO",
-        "WARN", "WARNING", "ERROR", and "CRITICAL". "WARN" and "WARNING" are
-        equivalent.
-    filename : str, optional
-        File to write logs to.
-    stream : typ.TextIO, optional
-        ``sys.stdout`` or ``sys.stderr``.
-    force : bool, default False
-        Remove any existing handlers before configuring.
-    handlers : cabc.Iterable[FemtoHandler], optional
-        Pre-constructed handlers to attach.
-    format : str, optional
-        A ``%``-style layout for the handler this function builds, such as
-        ``"%(levelname)s %(name)s: %(message)s"``. Only the ``%`` style is
-        supported, with ``s``, ``d``, and ``f`` fields.
-    datefmt : str, optional
-        A ``strftime`` format for the ``%(asctime)s`` field. Supplying it
-        without ``format`` selects the standard library's ``basicConfig``
-        layout, ``"%(levelname)s:%(name)s:%(message)s"``, so the date has a
-        field to apply to.
+        ``level``, ``filename``, ``stream``, ``force``, ``handlers``,
+        ``format``, and ``datefmt``.
 
     Raises
     ------
@@ -208,13 +184,17 @@ def _has_conflicting_handler_params(
     return handlers is not None and (filename is not None or stream is not None)
 
 
+def _require_optional_string(value: object, name: str) -> None:
+    """Raise ``TypeError`` unless ``value`` is a string or ``None``."""
+    if value is not None and not isinstance(value, str):
+        msg = f"`{name}` must be a string, got {type(value)!r}"
+        raise TypeError(msg)
+
+
 def _validate_formatting(config: BasicConfig) -> None:
     """Validate the formatting arguments and their combinations."""
-    for name in ("format", "datefmt"):
-        value = getattr(config, name)
-        if value is not None and not isinstance(value, str):
-            msg = f"`{name}` must be a string, got {type(value)!r}"
-            raise TypeError(msg)
+    _require_optional_string(config.format, "format")
+    _require_optional_string(config.datefmt, "datefmt")
 
     has_formatting = config.format is not None or config.datefmt is not None
     if has_formatting and config.handlers is not None:
@@ -224,13 +204,16 @@ def _validate_formatting(config: BasicConfig) -> None:
         raise ValueError(msg)
 
 
-def _validate_basic_config_params(config: BasicConfig) -> None:
-    """Validate ``basicConfig`` parameters."""
-    handlers, filename, stream = config.handlers, config.filename, config.stream
+def _require_handler_iterable(handlers: object) -> None:
+    """Raise ``TypeError`` unless ``handlers`` is ``None`` or iterable."""
     if handlers is not None and not isinstance(handlers, cabc.Iterable):
         msg = "`handlers` must be an iterable of FemtoHandler"
         raise TypeError(msg)
 
+
+def _reject_conflicting_handler_params(config: BasicConfig) -> None:
+    """Raise ``ValueError`` when the handler arguments cannot be combined."""
+    handlers, filename, stream = config.handlers, config.filename, config.stream
     if filename is not None and stream is not None:
         msg = "Cannot specify both `filename` and `stream`"
         raise ValueError(msg)
@@ -239,12 +222,26 @@ def _validate_basic_config_params(config: BasicConfig) -> None:
         msg = "Cannot specify `handlers` with `filename` or `stream`"
         raise ValueError(msg)
 
+
+def _validate_handler_choice(config: BasicConfig) -> None:
+    """Validate the arguments that choose or supply a handler."""
+    _require_handler_iterable(config.handlers)
+    _reject_conflicting_handler_params(config)
+
+
+def _validate_stream(stream: typ.TextIO | None) -> None:
+    """Validate that ``stream`` is one of the two supported streams."""
     if stream not in {None, sys.stdout, sys.stderr}:
         msg = (
             f"stream must be sys.stdout or sys.stderr, got {type(stream)!r}: {stream!r}"
         )
         raise ValueError(msg)
 
+
+def _validate_basic_config_params(config: BasicConfig) -> None:
+    """Validate ``basicConfig`` parameters."""
+    _validate_handler_choice(config)
+    _validate_stream(config.stream)
     _validate_formatting(config)
 
 
