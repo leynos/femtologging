@@ -1,7 +1,8 @@
 """Behavioural scenarios for the benchmark harness skeleton (6.1.1).
 
-Each scenario runs the real command in an isolated checkout, so a passing
-scenario is evidence that the documented command works.
+Each scenario runs the runner in an isolated checkout through a plain
+interpreter, so a pass proves dispatch and the labelled output there, not the
+documented `uv run` integration, which the separate uv commands cover.
 """
 
 from __future__ import annotations

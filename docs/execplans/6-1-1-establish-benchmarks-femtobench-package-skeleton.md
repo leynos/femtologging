@@ -232,12 +232,14 @@ the original manifest afterwards. Test ignore rules with `git check-ignore` on
 a synthetic result path and `.gitkeep`, without writing benchmark results.
 
 Syrupy captures the exact deterministic smoke success text in
-`tests/__snapshots__/test_femtobench_runner.ambr`; assert exit status and empty
-stderr separately. Do not snapshot timings, platform paths, uv installation
-messages, or argparse's interpreter-dependent wrapping. Tests use the existing
-pytest, pytest-bdd, and Syrupy installations. No Hypothesis property is added
-unless implementation introduces a relation over a non-finite input domain;
-that discovery must revise this verification plan before proceeding.
+`tests/__snapshots__/test_femtobench_cli.ambr` (the subprocess suite owns the
+snapshot, because the line is a process-output contract); assert exit status
+and empty stderr separately. Do not snapshot timings, platform paths, uv
+installation messages, or argparse's interpreter-dependent wrapping. Tests use
+the existing pytest, pytest-bdd, and Syrupy installations. No Hypothesis
+property is added unless implementation introduces a relation over a non-finite
+input domain; that discovery must revise this verification plan before
+proceeding.
 
 AXIOM-tools: Python module resolution and argparse follow their documented
 interfaces; uv respects project selection, locked resolution, and dependency
@@ -510,19 +512,16 @@ boundary. CodeGraph tools were absent from the available MCP inventory.
   either shape at that boundary; returning an int for a completed run keeps the
   success path a plain function call, and the tests assert the status a caller
   observes for the two exit paths.
-- D6 (2026-11-30, corrected 2026-12-01): the shared pytest fixtures live in
-  `tests/_femtobench_support.py`, which the CLI and BDD modules register with
-  `pytest_plugins`. An earlier version of this entry named a separate
-  `tests/femtobench_conftest.py`; that module was merged into the support
-  module, and the entry was not updated. The root `tests/conftest.py` is still
-  loaded for these suites, because pytest loads every conftest on the path from
-  the rootdir to each test module, so the suites do not and cannot avoid it.
-  What matters for the isolation claim is narrower and is met: the fixture
-  module itself imports only the standard library, and the isolation evidence
-  comes from the subprocess checkout, which runs with `-S` in a tree that
-  contains no `femtologging` package at all. Adding benchmark fixtures to the
-  root conftest would still be wrong, because it would deepen a dependency the
-  in-process suites already have without buying anything.
+- D6 (2026-11-30, corrected twice on 2026-12-01): the shared benchmark
+  fixtures and helpers live in `tests/conftest.py`. The entry first named a
+  separate `tests/femtobench_conftest.py`, then `tests/_femtobench_support.py`
+  with `pytest_plugins` registration; the module was finally merged into the
+  conftest during the budget reduction (D8), because pytest loads that conftest
+  for every test under `tests/` regardless, so a separate module and a plugin
+  registration bought nothing. The fixture code imports only the standard
+  library. The isolation claim rests on the subprocess checkout, which runs with
+  `-S` in a tree containing no `femtologging` package at all, not on which
+  module holds the fixtures.
 - D7 (2026-11-30): `mapsplice` could not address any anchor in
   `docs/roadmap.md` — task (`6.1.1`), step (`6.2`) and attempted phase anchors
   all failed with `dangling_dependency`, so the tool could not express even a
@@ -558,9 +557,12 @@ passes; and the competitor probe installs and reports `0.9.3 0.8.0` on CPython
 All gates are green: `make fmt`, `make check-fmt`, `make lint` (every Python
 tier plus both Rust halves, the lint-lane tests and the Whitaker Dylint suite),
 `make typecheck`, `make markdownlint`, `make nixie`, `make check-lock`, the
-four Rust test lanes, and the pytest lane (2531 passed, 15 skipped). Evidence
-logs are under `/tmp/femtobench-611*.out`. The delivered change is 643 net
-lines across 14 files, inside the stated code budget.
+four Rust test lanes, and the pytest lane. The count moved with the review
+remediation: 2531 passed and 15 skipped before the budget reduction, and 2524
+passed and 15 skipped on the delivered head, because seven non-required or
+duplicated cases were removed. Evidence logs are under
+`/tmp/femtobench-611*.out` and `/tmp/femtobench-720-*.out`. The delivered
+change is 643 net lines across 14 files, inside the stated code budget.
 
 The principal lessons:
 
