@@ -760,11 +760,15 @@ What was delivered:
 
 What remains outstanding:
 
-- The full `make test` gate did not complete cleanly in this worktree for two
-  environment reasons recorded under Surprises & discoveries and in D6: a
-  trybuild fingerprint `ENOENT` under a saturated compile pool, and one flaky
-  free-threaded GIL-handoff test. The documentation, lint, typecheck, spelling,
-  Markdown, Mermaid, and pytest lanes covering this change all passed.
+- The full `make test` gate did not complete cleanly in this worktree. Two
+  failures remain *unresolved*, and their causes are not established: a
+  trybuild fingerprint `ENOENT` under a saturated compile pool, and one
+  intermittent free-threaded GIL-handoff test. Neither touches a path this
+  branch changes and neither produced a diagnostic pointing at it, but
+  "unresolved" is the honest description, not "explained". See Surprises &
+  discoveries. The documentation, lint, typecheck, spelling, Markdown, Mermaid,
+  and pytest lanes covering this change all passed, apart from that one
+  intermittent test.
 - The guide exceeds the plan's line budget; D6 records the variance and its
   rationale for review.
 - `mapsplice` refused `docs/roadmap.md` (D8), so the checkbox was edited
