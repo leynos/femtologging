@@ -46,6 +46,7 @@ raises `RuntimeError` while the first `close()` is waiting. The
 | Required if called | [Test hooks](#5-stop-using-the-test-only-hooks)                                         | Build with `test-util` if any test-only hook is used                                                |
 | Required if called | [Rust API](#6-handle-the-fallible-rust-apis)                                            | Handle the new `Result` values, `flush_until()`, and `SchemaVersionError` variants                  |
 | Required if called | [Handler parameter limit](#23-handler-parameter-values-are-size-limited)                | Shorten raw handler `args` or `kwargs` values that exceed 65,536 characters                         |
+| Required if called | [Cumulative INI expansion limit](#23-handler-parameter-values-are-size-limited)         | Shorten large `[DEFAULT]` values or the number of references in handler `args` and `kwargs`         |
 | Required if called | [Timed-rotating handler errors](#25-catch-runtimeerror-from-the-timed-rotating-handler) | Catch `RuntimeError` from the timed-rotating `handle()` after 0.2.0b1; the beta raises `ValueError` |
 | Review if called   | [FileConfig INI sources](#26-check-ini-sources-passed-to-fileconfig)                    | Point `fileConfig()` at a regular file no larger than 1 MiB                                         |
 | Review if enabled  | [`disable_existing_loggers`](#7-name-the-loggers-that-must-keep-emitting)               | Name every logger that must keep emitting                                                           |
@@ -813,14 +814,18 @@ with log_context(request_id=42):
 ## 23. Handler parameter values are size-limited
 
 `fileConfig` now expands `%(name)s` placeholders with a forward-only scanner
-and rejects a raw handler `args` or `kwargs` value longer than 65,536 Unicode
-code points. The scan is linear in the raw option text; the limit bounds that
-scan, not the expanded result.
+and applies two independent limits. A handler `args` or `kwargs` value longer
+than 65,536 Unicode code points as written in the INI file is rejected before
+expansion; the scan is linear in the raw option text. Across the whole
+translation, the expanded `args` and `kwargs` values share one budget of
+1,048,576 Unicode code points, counted after substitution.
 
-A handler `args` or `kwargs` value longer than 65,536 characters, as written in
-the INI file, raises `ValueError` before any configuration is applied. The
-error names the handler, the field, the actual length and the limit, and does
-not echo the value.
+A raw value over 65,536 characters or a cumulative expansion over 1,048,576
+characters raises `ValueError` before any configuration is applied. The error
+names the handler and field without echoing configuration values. A rejected
+call leaves the previous logger configuration in place. The separate source
+rules, including the 1 MiB input limit, are in
+[section 26](#26-check-ini-sources-passed-to-fileconfig).
 
 ### Before: oversized raw handler parameter
 
@@ -872,9 +877,64 @@ assert root.flush_handlers()
 
 Shorten the raw `args` or `kwargs` text so it fits within 65,536 characters.
 The limit applies before substitution, so a short raw parameter may still
-expand through a large `[DEFAULT]` value; that expanded size is not capped
-here. Substitution remains a single pass: a default value that contains
+reference a large `[DEFAULT]` value many times and exceed the cumulative
+budget. Substitution remains a single pass: a default value that contains
 `%(name)s` is inserted verbatim and is not expanded again.
+
+### Before: a large default referenced many times
+
+<!-- tested-example: migration-cumulative-expansion-before -->
+```python
+from pathlib import Path
+
+from femtologging import fileConfig
+
+# A 64 KiB default referenced seventeen times expands past 1,048,576 chars.
+default = "x" * 65_536
+references = "%(path)s" * 17
+Path("oversized-expansion.ini").write_text(
+    "[loggers]\nkeys=root\n\n[handlers]\nkeys=file\n\n"
+    "[logger_root]\nhandlers=file\n\n"
+    "[handler_file]\nclass=femtologging.FileHandler\n"
+    f"args=('{references}',)\n\n"
+    f"[DEFAULT]\npath={default}\n",
+    encoding="utf-8",
+)
+
+try:
+    fileConfig("oversized-expansion.ini")
+except ValueError as error:
+    assert "cumulative limit is 1048576" in str(error)
+else:
+    raise AssertionError("oversized expansion must be rejected")
+```
+
+### After: shorten the default or the references
+
+<!-- tested-example: migration-cumulative-expansion-after -->
+```python
+from pathlib import Path
+
+from femtologging import fileConfig, get_logger
+
+Path("logging.ini").write_text(
+    "[loggers]\nkeys=root\n\n[handlers]\nkeys=file\n\n"
+    "[logger_root]\nlevel=INFO\nhandlers=file\n\n"
+    "[handler_file]\nclass=femtologging.FileHandler\n"
+    "args=('%(path)s',)\n\n"
+    "[DEFAULT]\npath=app.log\n",
+    encoding="utf-8",
+)
+
+fileConfig("logging.ini")
+root = get_logger("root")
+assert root.info("configured from INI") is not None
+assert root.flush_handlers()
+```
+
+Keep the default small, or shorten the number of references, so the expanded
+total stays within 1,048,576 characters. The budget is shared by every handler
+`args` and `kwargs` value in the call, so adding handlers cannot bypass it.
 
 ## 24. Expect bounded tracing capture
 

@@ -2910,11 +2910,19 @@ candidate's closer, so malformed input costs one pass. It accepts an optional
 Production callers leave it unset; the tests inject a recorder that sums the
 spans searched, which checks the bounded-work claim without a timing assertion.
 `_expand_placeholders` resolves names in a single pass and never rescans
-replacement text.
+replacement text. It charges each literal segment and each replacement against
+a per-field reserver bound to the translation's shared `_ExpansionBudget`, and
+joins the parts only after that field's result fits the remaining budget.
 
 `file_config._check_parameter_size` runs before each expansion and rejects a raw
-`args` or `kwargs` value over 65,536 Unicode code points. The limit bounds the
-raw input, not the expanded result. See
+`args` or `kwargs` value over 65,536 Unicode code points. One
+`_ExpansionBudget` of 1,048,576 Unicode code points then spans every handler
+`args` and `kwargs` value in the translation, including the implicit `"()"`
+default, so a short value that references a large default cannot exhaust
+memory. An over-budget expansion raises `ValueError` before `dictConfig`
+applies the translation, so a rejected call leaves the live logger state
+unchanged. The [bounded INI source reads](#bounded-ini-source-reads) subsection
+covers the input limit. See
 [the configuration design](configuration-design.md#23-fileconfig) and
 [tests/test_file_config_placeholders.py](../tests/test_file_config_placeholders.py).
 

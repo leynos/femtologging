@@ -984,9 +984,16 @@ configuration files, as per `logging.config.fileConfig`.
     - **Raw Parameter Size Limit:** A handler's raw `args` or `kwargs` value
       is rejected with `ValueError` when it exceeds 65,536 Unicode code
       points. The check runs before expansion, so the placeholder scan is
-      bounded by the raw option text. It does not bound the expanded result,
-      which a short placeholder can grow through a large default; a separate
-      issue tracks cumulative expansion size.
+      bounded by the raw option text.
+
+    - **Cumulative Expansion Limit:** One budget of 1,048,576 Unicode code
+      points spans every handler `args` value (including the implicit `"()"`
+      default) and every present `kwargs` value in one `fileConfig` call. The
+      expander checks the budget before copying each literal segment and each
+      replacement, and it assembles a field only after that field fits the
+      budget remaining. An over-budget field raises `ValueError` naming the
+      handler and field without echoing configuration values, and the call
+      applies no configuration.
 
   - **Delegation to** `dictConfig`**:** Finally, the fully formed
     `dictConfig`-compatible dictionary is passed to

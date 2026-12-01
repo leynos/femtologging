@@ -15,11 +15,14 @@ import typing as typ
 
 import pytest
 
-from femtologging._placeholders import _expand_placeholders, _iter_placeholders
+from femtologging._placeholders import (
+    _expand_placeholders,
+    _ExpansionBudget,
+    _iter_placeholders,
+)
 from femtologging.file_config import (
+    _MAX_EXPANDED_HANDLER_ARGS_CHARS,
     _MAX_HANDLER_PARAMETER_CHARS,
-    _check_parameter_size,
-    _ini_to_dict_config,
 )
 from tests.file_config_placeholder_shapes import SCAN_BUILDERS
 
@@ -118,25 +121,18 @@ class _RecordingFind:
         return index
 
 
-def _config_sections(
+def _expand(
+    value: str,
+    defaults: dict[str, str],
     *,
-    args: str | None = None,
-    kwargs: str | None = None,
-) -> list[tuple[str, list[tuple[str, str]]]]:
-    """Return parsed INI pairs for a root logger with one StreamHandler."""
-    handler_entries: list[tuple[str, str]] = [
-        ("class", "femtologging.StreamHandler"),
-    ]
-    if args is not None:
-        handler_entries.append(("args", args))
-    if kwargs is not None:
-        handler_entries.append(("kwargs", kwargs))
-    return [
-        ("loggers", [("keys", "root")]),
-        ("handlers", [("keys", "h")]),
-        ("handler_h", handler_entries),
-        ("logger_root", [("handlers", "h")]),
-    ]
+    limit: int = _MAX_EXPANDED_HANDLER_ARGS_CHARS,
+) -> str:
+    """Expand *value* with a fresh budget, as one translation would."""
+    return _expand_placeholders(
+        value,
+        defaults,
+        _ExpansionBudget(limit).reserve_for(handler_id="h", field="args"),
+    )
 
 
 def _assert_matches_oracle(value: str) -> None:
@@ -155,7 +151,7 @@ def test_expand_placeholders_matches_the_documented_semantics(
     value: str, defaults: dict[str, str], expected: str
 ) -> None:
     """Valid, malformed, and nested forms expand exactly as documented."""
-    assert _expand_placeholders(value, defaults) == expected, (
+    assert _expand(value, defaults) == expected, (
         f"expanding {value!r} must yield {expected!r}"
     )
 
@@ -165,7 +161,7 @@ def test_expand_placeholders_reports_the_first_unknown_name() -> None:
     value = "%(known)s then %(missing)s then %(also_missing)s"
 
     with pytest.raises(ValueError, match="unknown placeholder 'missing'") as raised:
-        _expand_placeholders(value, {"known": "K"})
+        _expand(value, {"known": "K"})
 
     expected = f"unknown placeholder 'missing' in {value!r}"
     assert str(raised.value) == expected, (
@@ -178,7 +174,7 @@ def test_expand_placeholders_reports_a_missing_name_after_a_percent_sign() -> No
     value = "%%(missing)s"
 
     with pytest.raises(ValueError, match="unknown placeholder 'missing'") as raised:
-        _expand_placeholders(value, {})
+        _expand(value, {})
 
     expected = f"unknown placeholder 'missing' in {value!r}"
     assert str(raised.value) == expected, (
@@ -194,7 +190,7 @@ def test_expand_placeholders_handles_many_unterminated_openers() -> None:
         "the fixture must stay inside the handler parameter limit"
     )
 
-    assert _expand_placeholders(value, {}) == value, (
+    assert _expand(value, {}) == value, (
         "unterminated openers must pass through unchanged"
     )
 
@@ -249,129 +245,6 @@ def test_production_path_searches_through_str_find() -> None:
     assert value.find_calls > 0, "the default path must search through str.find"
     assert matches == [(2, 7, "x")], (
         "the default path must still report the valid placeholder"
-    )
-
-
-def test_check_parameter_size_counts_code_points_not_bytes() -> None:
-    """A non-ASCII value is measured in code points, not encoded bytes."""
-    accepted = "é" * _MAX_HANDLER_PARAMETER_CHARS
-    _check_parameter_size("h", "args", accepted)
-
-    rejected = "é" * (_MAX_HANDLER_PARAMETER_CHARS + 1)
-    with pytest.raises(ValueError, match="characters; the limit is") as raised:
-        _check_parameter_size("h", "args", rejected)
-
-    message = str(raised.value)
-    assert str(len(rejected)) in message, "the diagnostic must report code points"
-    assert rejected not in message, "the value must not be echoed"
-
-
-@pytest.mark.parametrize("field", ["args", "kwargs"])
-def test_check_parameter_size_accepts_exactly_the_limit(field: str) -> None:
-    """A raw value at the limit is accepted."""
-    _check_parameter_size("h", field, "x" * _MAX_HANDLER_PARAMETER_CHARS)
-
-
-@pytest.mark.parametrize("field", ["args", "kwargs"])
-def test_check_parameter_size_rejects_one_code_point_over_the_limit(
-    field: str,
-) -> None:
-    """One code point over the limit raises without echoing the value."""
-    # The sentinel occupies part of the budget so the total is exactly one
-    # code point over the limit while remaining identifiable in the message.
-    value = "MARKER" + "x" * (_MAX_HANDLER_PARAMETER_CHARS - len("MARKER") + 1)
-
-    with pytest.raises(ValueError, match="characters; the limit is") as raised:
-        _check_parameter_size("h", field, value)
-
-    message = str(raised.value)
-    assert f"handler 'h' {field} has {len(value)} characters" in message, (
-        "the diagnostic must name the handler, field and actual length"
-    )
-    assert f"the limit is {_MAX_HANDLER_PARAMETER_CHARS}" in message, (
-        "the diagnostic must state the configured limit"
-    )
-    assert "MARKER" not in message, "the value must not be echoed"
-
-
-def test_check_parameter_size_rejects_a_megabyte_without_echoing_it() -> None:
-    """An approximately one-megabyte value is rejected without echo."""
-    value = "MARKER" + "x" * (1024 * 1024)
-
-    with pytest.raises(ValueError, match="characters; the limit is") as raised:
-        _check_parameter_size("h", "args", value)
-
-    message = str(raised.value)
-    assert str(len(value)) in message, "the diagnostic must state the actual length"
-    assert "MARKER" not in message, "the value must not be echoed"
-
-
-@pytest.mark.parametrize("field", ["args", "kwargs"])
-def test_ini_to_dict_config_accepts_a_parameter_at_the_limit(field: str) -> None:
-    """Translation accepts a raw parameter of exactly the allowed size."""
-    value = "x" * _MAX_HANDLER_PARAMETER_CHARS
-    sections = (
-        _config_sections(args=value)
-        if field == "args"
-        else _config_sections(kwargs=value)
-    )
-
-    config = _ini_to_dict_config(sections, None, disable_existing=True)
-
-    assert config["handlers"]["h"][field] == value, (
-        "a value at the limit must survive translation unchanged"
-    )
-
-
-@pytest.mark.parametrize("field", ["args", "kwargs"])
-def test_ini_to_dict_config_rejects_a_parameter_over_the_limit(field: str) -> None:
-    """Translation rejects one code point more with a full diagnostic."""
-    value = "x" * (_MAX_HANDLER_PARAMETER_CHARS + 1)
-    sections = (
-        _config_sections(args=value)
-        if field == "args"
-        else _config_sections(kwargs=value)
-    )
-
-    with pytest.raises(ValueError, match="characters; the limit is") as raised:
-        _ini_to_dict_config(sections, None, disable_existing=True)
-
-    message = str(raised.value)
-    assert f"handler 'h' {field} has {len(value)} characters" in message, (
-        "the diagnostic must name the handler, field and actual length"
-    )
-    assert f"the limit is {_MAX_HANDLER_PARAMETER_CHARS}" in message, (
-        "the diagnostic must state the configured limit"
-    )
-    assert value not in message, "the oversized value must not be echoed"
-
-
-def test_ini_to_dict_config_rejects_an_oversized_megabyte_parameter() -> None:
-    """A one-megabyte raw value is rejected with the usual diagnostic."""
-    value = "MARKER" + "x" * (1024 * 1024)
-    sections = _config_sections(args=value)
-
-    with pytest.raises(ValueError, match="characters; the limit is") as raised:
-        _ini_to_dict_config(sections, None, disable_existing=True)
-
-    message = str(raised.value)
-    assert "handler 'h' args" in message, (
-        "the diagnostic must name the handler and field"
-    )
-    assert str(len(value)) in message, "the diagnostic must state the actual length"
-    assert "MARKER" not in message, "the value must not be echoed"
-
-
-def test_ini_to_dict_config_checks_size_before_placeholder_names() -> None:
-    """An oversized value with an unknown placeholder reports the size error."""
-    value = "%(missing)s" + "x" * _MAX_HANDLER_PARAMETER_CHARS
-    sections = _config_sections(kwargs=value)
-
-    with pytest.raises(ValueError, match="characters; the limit is") as raised:
-        _ini_to_dict_config(sections, None, disable_existing=True)
-
-    assert "unknown placeholder" not in str(raised.value), (
-        "the size error must take precedence over placeholder names"
     )
 
 

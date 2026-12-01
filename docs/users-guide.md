@@ -1842,6 +1842,13 @@ assert root.flush_handlers()
   written in the INI file. A longer value raises `ValueError` before any
   configuration is applied. The limit applies to the raw option text, not to
   the expanded result.
+- Placeholder expansion has a cumulative limit of 1,048,576 characters. The
+  budget covers every handler `args` and `kwargs` value in one `fileConfig()`
+  call, including the implicit `()` argument list and any handler ID listed
+  more than once. It counts literal text and every replacement occurrence, so a
+  large `[DEFAULT]` value referenced many times cannot exhaust memory.
+  Exceeding the limit raises `ValueError` before that field's expanded text is
+  assembled, and the rejected call applies no configuration.
 - `[formatters]` sections, filters, and handler `level` or `formatter` keys
   are not supported and raise `ValueError`.
 
