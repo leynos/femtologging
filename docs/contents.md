@@ -88,6 +88,10 @@ libraries. Use the links below to explore each topic.
   - Records the rule that logger and manager locks cover collection mutation
     only, so re-entrant destructors and finalizers run with no guard held.
 
+- [ADR 0013: Python call-site fields][adr0013]
+  - Proposes bounded per-logger source capture, the raw-argument boundary, and
+    the approval sequence for an implementation RFC and phase 3 roadmap work.
+
 ## Logging Architecture
 
 - [logging-class-overview.md](./logging-class-overview.md)
@@ -134,3 +138,5 @@ libraries. Use the links below to explore each topic.
 
 [message-design]: ./message-interpolation-and-layout-design.md
 [adr0012]: ./adrs/adr-0012-message-interpolation-and-layout-styles.md
+
+[adr0013]: ./adrs/adr-0013-python-call-site-fields.md
