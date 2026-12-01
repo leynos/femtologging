@@ -606,11 +606,12 @@ for incomplete gates; queued or timed-out work is not a pass.
   is needed. The budget table carries the current measurement (966/700 and
   1,021/450, file budgets met at 6 and 7).
 - [x] (2026-12-01) Roadmap status reconciled. Task 4.2.2 is checked because the
-  feature is implemented and every gate this environment can run is green. The
-  hosted assessment names two items as plan-owner decisions rather than code
-  defects: accepting the line-budget variance, and accepting the local
-  free-threaded test result as an exception if a clean `make test` cannot be
-  obtained here. If the owner declines either, that decision reopens the task.
+  feature is implemented and every gate this environment can run passes, except
+  the one intermittent local pytest failure recorded above. The hosted
+  assessment names two items as plan-owner decisions rather than code defects:
+  accepting the line-budget variance, and accepting the local free-threaded
+  test result as an exception if a clean `make test` cannot be obtained here.
+  If the owner declines either, that decision reopens the task.
 - [ ] Final gate sweep and PR delivery.
 
 ## Surprises & discoveries
@@ -643,9 +644,12 @@ for incomplete gates; queued or timed-out work is not a pass.
 - (2026-11-30, implementation) `picologging.StreamHandler` takes its stream
   positionally only. Every before example that captures output passes the
   `StringIO` positionally, which is also what the guide shows a reader.
-- (2026-11-30, gate) Two gate failures were investigated and found to be
-  environment artefacts, not defects in this change. Neither touches a path
-  this branch modifies.
+- (2026-11-30, gate) Two gate failures were investigated. Neither touches a
+  path this branch modifies and neither produced a compiler or assertion
+  diagnostic pointing at this change. They are recorded as *unresolved*
+  intermittent results, not diagnosed environment artefacts: the trybuild case
+  never reached compilation, and the GIL-handoff test's root cause was not
+  established, only observed to pass on two of three re-runs.
   - `cargo test --no-default-features` exited 101 on the trybuild case
     `tests/ui/pass/femto_logger_fallible_construction.rs`. The log holds no
     `error[E...]` diagnostic at all; the case failed writing a Cargo
@@ -656,8 +660,9 @@ for incomplete gates; queued or timed-out work is not a pass.
     lane, on `test_operations_during_close_observe_a_closed_handler`:
     `handle() succeeded after close() took the shutdown state`. Re-running the
     module three times gave one failure and two clean passes, with a different
-    parametrization failing each time, which is timing behaviour rather than a
-    deterministic defect. The local `.venv` is a free-threaded CPython 3.15t
+    parametrization failing each time. That is consistent with a timing race
+    but does not establish one; treat it as unresolved. The local `.venv` is a
+    free-threaded CPython 3.15t
     build (`sys._is_gil_enabled()` is `False`), which is the configuration
     these GIL-handoff scenarios are least able to pin; CI runs 3.15 as an
     allowed-failure lane and the supported lanes are 3.12 to 3.14. This branch
