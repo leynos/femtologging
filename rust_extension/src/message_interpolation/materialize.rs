@@ -37,6 +37,12 @@ use super::accounting::{
 use super::guards::ConversionGuard;
 use super::python::{self, MessageStyle};
 
+/// How many code points the template-admission scan reads per Python call.
+///
+/// A chunk is at most four UTF-8 bytes per scalar, so the bounded encode stays
+/// small regardless of how large the template is.
+const TEMPLATE_CHUNK_SCALARS: usize = 1024;
+
 /// The outcome of a successful boundary call.
 ///
 /// The text is owned Rust text. `disposition` distinguishes a complete message
@@ -79,13 +85,16 @@ pub(crate) fn materialize(
     if argument_count == 0 && python::is_str(message) {
         return literal_text(message);
     }
-    if argument_count > MAX_ARGUMENTS {
-        return Ok(BoundaryOutcome::Failed);
-    }
+    // Enter the guard before the argument-count check so a nested call with too
+    // many arguments is still dropped rather than dispatched as a sentinel.
     let Some(guard) = ConversionGuard::try_enter() else {
         return Ok(BoundaryOutcome::Recursive);
     };
-    let outcome = convert(py, message, args, style);
+    let outcome = if argument_count > MAX_ARGUMENTS {
+        Ok(BoundaryOutcome::Failed)
+    } else {
+        convert(py, message, args, style)
+    };
     drop(guard);
     outcome
 }
@@ -146,56 +155,65 @@ fn is_fatal(py: Python<'_>, error: &PyErr) -> bool {
         || !error.is_instance_of::<pyo3::exceptions::PyException>(py)
 }
 
-/// Perform template conversion, admission, and interpolation.
+/// Perform conversion, admission, and interpolation for the selected style.
+///
+/// A non-string message with no arguments is converted once and clipped: it is
+/// not a template, so it is never admitted, parsed, or interpolated. That keeps
+/// a rendered value containing `%` or braces literal and truncates an oversized
+/// one instead of failing it.
 fn convert_inner(
     py: Python<'_>,
     message: &Bound<'_, PyAny>,
     args: &Bound<'_, PyTuple>,
     style: MessageStyle,
 ) -> PyResult<BoundaryOutcome> {
-    let template = match style {
-        MessageStyle::Percent => percent_template(message, args)?,
-        MessageStyle::Brace => python::to_message_str(py, message)?,
-    };
-    let template_bytes = utf8_len(&template)?;
-    let mut budget = TemplateBudget::new();
-    if budget.admit(template_bytes).is_err() {
+    if args.is_empty() {
+        let converted = python::to_message_str(py, message)?;
+        return read_bounded(py, converted.as_any());
+    }
+    match style {
+        MessageStyle::Percent => percent_path(py, message, args),
+        MessageStyle::Brace => brace_path(py, message, args),
+    }
+}
+
+/// Convert, admit, and render a percent call.
+///
+/// The operand is normalized before the message is converted, exactly as the
+/// standard library does, and its truthiness is tested again before `%`. A
+/// mapping whose second test is falsy therefore leaves the template unchanged.
+fn percent_path(
+    py: Python<'_>,
+    message: &Bound<'_, PyAny>,
+    args: &Bound<'_, PyTuple>,
+) -> PyResult<BoundaryOutcome> {
+    let operand = percent_operand(py, args)?;
+    let template = python::to_message_str(py, message)?;
+    let template = python::exact_str(py, template.as_any())?;
+    if !admit_template(&template)? {
         return Ok(BoundaryOutcome::Failed);
     }
-    let rendered = match style {
-        MessageStyle::Percent => percent_render(py, &template, args)?,
-        MessageStyle::Brace => brace_render(py, &template, args)?,
+    let rendered = if python::is_truthy(&operand)? {
+        python::percent_interpolate(template.as_any(), &operand)?
+    } else {
+        template.into_any()
     };
     read_bounded(py, &rendered)
 }
 
-/// Normalize a percent template and its operand from the raw message/args.
-///
-/// Returns the converted template. The operand normalization (a single truthy
-/// mapping) is preserved separately by [`percent_render`], which performs the
-/// second truthiness test the stdlib does.
-fn percent_template<'py>(
-    message: &Bound<'py, PyAny>,
-    args: &Bound<'py, PyTuple>,
-) -> PyResult<Bound<'py, PyString>> {
-    let _ = args;
-    let py = message.py();
-    python::to_message_str(py, message)
-}
-
-/// Render a percent message with Python's `%` operator.
-///
-/// The operand is the single truthy mapping when the call passed exactly one,
-/// and the positional tuple otherwise. Both the mapping recognition and the
-/// truthiness test happen here, after the template was converted, matching the
-/// stdlib ordering.
-fn percent_render<'py>(
-    py: Python<'py>,
-    template: &Bound<'py, PyString>,
-    args: &Bound<'py, PyTuple>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let operand = percent_operand(py, args)?;
-    python::percent_interpolate(template.as_any(), &operand)
+/// Convert, admit, and render a brace call.
+fn brace_path(
+    py: Python<'_>,
+    message: &Bound<'_, PyAny>,
+    args: &Bound<'_, PyTuple>,
+) -> PyResult<BoundaryOutcome> {
+    let template = python::to_message_str(py, message)?;
+    let template = python::exact_str(py, template.as_any())?;
+    if !admit_template(&template)? {
+        return Ok(BoundaryOutcome::Failed);
+    }
+    let rendered = brace_render(py, &template, args)?;
+    read_bounded(py, &rendered)
 }
 
 /// Select the percent operand for `args`.
@@ -242,13 +260,11 @@ fn brace_render<'py>(
 /// so anything else is a user conversion returning the wrong type and follows
 /// the ordinary containment policy.
 fn read_bounded(py: Python<'_>, rendered: &Bound<'_, PyAny>) -> PyResult<BoundaryOutcome> {
-    let text = rendered.cast::<PyString>().map_err(|_| {
-        pyo3::exceptions::PyTypeError::new_err("interpolation result must be a str")
-    })?;
+    let text = python::exact_str(py, rendered)?;
     let mut accumulator = OutputAccumulator::new();
-    let scalar_count = python::code_point_len(text)?;
+    let scalar_count = python::code_point_len(&text)?;
     for index in 0..scalar_count {
-        let scalar = python::code_point_at(text, index)?;
+        let scalar = python::code_point_at(&text, index)?;
         // `chars()` on a one-character `str` yields exactly one scalar. The
         // conversion uses `to_cow` only for single scalars, never for the whole
         // result.
@@ -275,10 +291,37 @@ fn read_bounded(py: Python<'_>, rendered: &Bound<'_, PyAny>) -> PyResult<Boundar
     }))
 }
 
-/// Return the UTF-8 byte length of a Python string.
-fn utf8_len(value: &Bound<'_, PyString>) -> PyResult<u64> {
-    u64::try_from(value.to_cow()?.len())
-        .map_err(|_| pyo3::exceptions::PyOverflowError::new_err("message too long"))
+/// Charge a converted template's UTF-8 bytes in bounded pieces.
+///
+/// Returns `true` when the whole template fits its budget. A template that
+/// exceeds the budget, or that holds an unencodable scalar, is reported as
+/// `false`, which the caller maps to the fixed failure outcome. Both cases are
+/// the same observable result for a template, so no scalar-order refinement is
+/// needed here; the output path, where overflow means truncation, does refine.
+///
+/// The scan stops as soon as the budget is exhausted, so an oversized template
+/// is never encoded in full merely to measure it.
+fn admit_template(template: &Bound<'_, PyString>) -> PyResult<bool> {
+    let mut budget = TemplateBudget::new();
+    let scalar_count = python::code_point_len(template)?;
+    let mut index = 0;
+    while index < scalar_count {
+        let end = index
+            .saturating_add(TEMPLATE_CHUNK_SCALARS)
+            .min(scalar_count);
+        let chunk = python::slice(template, index, end)?;
+        let Ok(text) = chunk.to_cow() else {
+            // An unencodable scalar makes the template unrepresentable.
+            return Ok(false);
+        };
+        let bytes = u64::try_from(text.len())
+            .map_err(|_| pyo3::exceptions::PyOverflowError::new_err("message too long"))?;
+        if budget.admit(bytes).is_err() {
+            return Ok(false);
+        }
+        index = end;
+    }
+    Ok(true)
 }
 
 /// The message emitted when conversion is contained.

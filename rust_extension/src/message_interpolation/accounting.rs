@@ -117,6 +117,18 @@ impl TemplateBudget {
     pub(crate) fn charged(&self) -> u64 {
         self.budget.used().get()
     }
+
+    /// Release previously charged bytes.
+    ///
+    /// Production never releases a template charge, so this exists to exercise
+    /// the budget's transactional release contract — in particular that an
+    /// over-release is refused and leaves the charge unchanged.
+    #[cfg(test)]
+    pub(crate) fn release(&mut self, bytes: u64) -> Result<(), AccountingError> {
+        self.budget
+            .release(ByteCount::new(bytes))
+            .map_err(|_| AccountingError::OverRelease)
+    }
 }
 
 /// An accumulator for a bounded UTF-8 output.

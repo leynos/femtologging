@@ -28,6 +28,8 @@ True
 
 from __future__ import annotations
 
+import collections
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -251,3 +253,104 @@ def _call_percent_and_ignore_encoding(logger: FemtoLogger, payload: str) -> str 
         The record message, or ``None`` when the call was rejected.
     """
     return record_message(logger.info("%s", payload))
+
+
+def test_mapping_truthiness_is_checked_twice_in_order(logger: FemtoLogger) -> None:
+    """The mapping is recognised and tested before conversion, then tested again.
+
+    The standard library converts the message only after it has selected the
+    operand, and tests the selected operand again before applying ``%``. A
+    mapping whose *first* truthiness call answers ``True`` and whose *second*
+    answers ``False`` therefore leaves the template unchanged.
+    """
+    calls: list[str] = []
+
+    class FlippingMapping(collections.UserDict[str, object]):
+        """Answer the first truthiness test true and the second false."""
+
+        def __bool__(self) -> bool:
+            """Record the check and answer true only the first time."""
+            calls.append("bool")
+            return len(calls) == 1
+
+    mapping = FlippingMapping(field="value")
+
+    class Message:
+        """A template whose conversion records its own position."""
+
+        def __str__(self) -> str:
+            """Record the conversion and return a mapping template."""
+            calls.append("str")
+            return "%(field)s"
+
+    assert record_message(logger.info(Message(), mapping)) == "%(field)s", (
+        "record_message(logger.info(Message(), mapping))... should hold"
+    )
+    assert calls == ["bool", "str", "bool"], (
+        f"normalization order was {calls}, expected operand selection, then "
+        "conversion, then the second truthiness test"
+    )
+
+
+def test_non_string_output_boundary_is_reached(logger: FemtoLogger) -> None:
+    """A generated non-string message reaches and clips at the output limit."""
+
+    class Message:
+        """A non-string message wrapping generated text."""
+
+        def __init__(self, value: str) -> None:
+            """Store the text this message renders."""
+            self.value = value
+
+        def __str__(self) -> str:
+            """Return the stored text, or an empty string when unset."""
+            return self.value or ""
+
+    exact = "a" * MESSAGE_LIMIT_BYTES
+    assert record_message(logger.info(Message(exact))) == exact, (
+        "an exactly fitting non-string message must be retained in full"
+    )
+    clipped = record_message(logger.info(Message(exact + "a")))
+    assert clipped is not None, "a non-string message must still be emitted"
+    assert clipped.endswith("..."), "the overflow must be truncated"
+    assert len(clipped.encode("utf-8")) == MESSAGE_LIMIT_BYTES, (
+        'len(clipped.encode("utf-8")) == MESSAGE_LIMIT_B... should hold'
+    )
+
+
+def test_lone_surrogate_exactly_at_the_output_boundary(logger: FemtoLogger) -> None:
+    """A surrogate at the first over-budget position decides failure versus clip.
+
+    With 65,536 ASCII scalars already retained, the next scalar is the first
+    over-budget position. A valid scalar there establishes truncation and the
+    tail is ignored; a lone surrogate there is an unencodable scalar encountered
+    before any overflow, so the call fails instead.
+    """
+    exact = "a" * MESSAGE_LIMIT_BYTES
+
+    # A surrogate exactly at the boundary: no valid scalar has overflowed, so
+    # the unencodable scalar is an ordinary formatting failure.
+    errors_before = logger.get_message_format_errors()
+    assert record_message(logger.info("%s", exact + "\ud800")) == (
+        "<message formatting failed>"
+    ), "a surrogate at the boundary must fail the conversion"
+    assert logger.get_message_format_errors() == errors_before + 1, (
+        "logger.get_message_format_errors() == errors_be... should hold"
+    )
+
+    # A valid scalar at the boundary establishes truncation; the surrogate that
+    # follows it is in the ignored tail and cannot turn truncation into failure.
+    errors_before = logger.get_message_format_errors()
+    truncations_before = logger.get_message_truncations()
+    message = record_message(logger.info("%s", exact + "b\ud800"))
+    assert message is not None, "the call must succeed with a clipped message"
+    assert message.endswith("..."), "the overflow must be clipped"
+    assert len(message.encode("utf-8")) == MESSAGE_LIMIT_BYTES, (
+        'len(message.encode("utf-8")) == MESSAGE_LIMIT_B... should hold'
+    )
+    assert logger.get_message_format_errors() == errors_before, (
+        "the ignored tail surrogate must not count as a formatting error"
+    )
+    assert logger.get_message_truncations() == truncations_before + 1, (
+        "logger.get_message_truncations() == truncations... should hold"
+    )

@@ -694,6 +694,22 @@ contract, property generator, or gate to stay inside a tolerance.
   to the caller's caller; depth 0 is correct and the captured metadata is now
   carried into the record instead of discarded. An adapter-based test asserts
   the reported pathname and line number are the user's call site.
+- [x] (2026-12-01) Hosted completeness assessment repair round. CodeRabbit's
+  substantive assessment against `c0810877` reported five correctness defects
+  and several evidence gaps; each was verified against the source and fixed.
+  Percent calls now normalize the operand before converting the message and
+  test it again before `%`; a non-string message with no arguments is converted
+  once and clipped rather than treated as a template; template admission scans
+  bounded chunks and stops at overflow; interpolation results and templates are
+  coerced to an exact `str` so subclass indexing cannot run; and the
+  argument-count failure now respects the caller-thread guards. New evidence
+  covers the mapping-truthiness order, the non-string boundary, a surrogate
+  exactly at the output boundary, generated reserve/release sequences against a
+  `u128` model with over-release rejection, a nested 33-argument call, a
+  sentinel-logging filter in a subprocess, queued-handler ownership, and a
+  drained-file BDD assertion. A seeded append-without-reserve defect was
+  rejected by the budget tests and then restored. The benchmark script now
+  probes argument support and records unsupported cases instead of failing.
 - [x] (2026-12-01) Candidate cost measurement recorded at
   `/tmp/351-after-final.json` (log `/tmp/femtologging-351-pyperf-final.out`).
   The pre-change baseline could not be captured and pyperf flagged the sample

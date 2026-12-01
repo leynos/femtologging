@@ -179,3 +179,82 @@ fn over_release_is_rejected_by_the_budget() {
     // the bytebudget crate's own tests.
     assert!(AccountingError::OverRelease != AccountingError::CapacityExceeded);
 }
+
+/// One accounting operation in the generated reserve/release sequence.
+#[derive(Clone, Copy, Debug)]
+enum Operation {
+    /// Reserve the given number of bytes.
+    Reserve(u64),
+    /// Release the given number of bytes.
+    Release(u64),
+}
+
+/// A generated operation sequence and its limit.
+fn operation_strategy() -> impl Strategy<Value = (u64, Vec<Operation>)> {
+    let operation = prop_oneof![
+        (0_u64..40).prop_map(Operation::Reserve),
+        (0_u64..40).prop_map(Operation::Release),
+    ];
+    (0_u64..40, proptest::collection::vec(operation, 0..12))
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
+
+    /// Reserve/release sequences agree with an independent `u128` balance.
+    ///
+    /// The reference model keeps only a balance and the fixed limit. It does
+    /// not call `bytebudget`, so agreement is evidence about the production
+    /// budget rather than about one expression equalling itself. A rejected
+    /// operation must leave the balance unchanged, and the balance must never
+    /// exceed the limit.
+    #[test]
+    fn reserve_release_matches_u128_reference(
+        (limit, operations) in operation_strategy(),
+    ) {
+        let mut budget = TemplateBudget::with_limit(limit);
+        let mut balance: u128 = 0;
+        for operation in operations {
+            match operation {
+                Operation::Reserve(bytes) => {
+                    let fits = balance + u128::from(bytes) <= u128::from(limit);
+                    let result = budget.admit(bytes);
+                    prop_assert_eq!(result.is_ok(), fits);
+                    if fits {
+                        balance += u128::from(bytes);
+                    }
+                }
+                Operation::Release(bytes) => {
+                    let fits = u128::from(bytes) <= balance;
+                    let result = budget.release(bytes);
+                    prop_assert_eq!(result.is_ok(), fits);
+                    if fits {
+                        balance -= u128::from(bytes);
+                    }
+                }
+            }
+            prop_assert_eq!(u128::from(budget.charged()), balance);
+            prop_assert!(u128::from(budget.charged()) <= u128::from(limit));
+        }
+    }
+}
+
+/// A rejected release is reported and leaves the charge intact.
+#[test]
+fn over_release_is_reported_and_state_is_unchanged() {
+    let mut budget = TemplateBudget::with_limit(10);
+    budget.admit(4).expect("4 of 10 fits");
+    let error = budget
+        .release(5)
+        .expect_err("releasing more than charged fails");
+    assert_eq!(error, AccountingError::OverRelease);
+    assert_eq!(
+        budget.charged(),
+        4,
+        "a rejected release must not change state"
+    );
+    budget
+        .release(4)
+        .expect("releasing the charge exactly is accepted");
+    assert_eq!(budget.charged(), 0);
+}

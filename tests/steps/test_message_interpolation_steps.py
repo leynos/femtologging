@@ -226,21 +226,25 @@ def then_error_counter_once(interpolation_ctx: InterpolationContext) -> None:
 
 @then("the emitted message fits the output limit and ends with the truncation marker")
 def then_truncated_output(interpolation_ctx: InterpolationContext) -> None:
-    """Assert the record message is within the limit and ends with the marker.
+    """Assert the *drained file* holds a clipped message ending with the marker.
 
-    The default formatter adds a ``name [LEVEL] `` prefix, and the byte limit
-    applies to the record message, so the prefix is stripped before measuring.
+    Reading the file rather than the return value proves the queued record
+    itself was clipped. The default formatter adds a ``name [LEVEL] `` prefix,
+    which is stripped before measuring because the limit applies to the record
+    message.
     """
-    rendered = interpolation_ctx.rendered
-    assert rendered is not None, "rendered is not None should hold"
+    contents = _read_output(interpolation_ctx)
     prefix = f"{interpolation_ctx.logger_name} [INFO] "
-    assert rendered.startswith(prefix), rendered[:60]
-    message = rendered[len(prefix) :]
+    assert prefix in contents, (
+        "the drained file should hold the formatted record; "
+        f"it ended with {contents[-80:]!r}"
+    )
+    message = contents[contents.index(prefix) + len(prefix) :].rstrip("\n")
     encoded = message.encode("utf-8")
     assert len(encoded) <= MESSAGE_LIMIT_BYTES, (
-        "len(encoded) <= MESSAGE_LIMIT_BYTES should hold"
+        f"the queued message used {len(encoded)} bytes"
     )
-    assert message.endswith(MARKER), "message.endswith(MARKER) should hold"
+    assert message.endswith(MARKER), "the queued message must end with the marker"
 
 
 @then("the truncation counter increases once")

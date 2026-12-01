@@ -85,6 +85,52 @@ pub(crate) fn contents_of<'py>(value: &Bound<'py, PyString>) -> PyResult<Bound<'
     Ok(value.clone())
 }
 
+/// Return an exact `str` holding `value`'s characters.
+///
+/// A result or template may be a `str` subclass: `str()` returns whatever a
+/// user `__str__` produced, and a native operator on a subclass template can do
+/// the same. Indexing such an object would dispatch an overridden
+/// `__getitem__`. Calling `str.__str__` from the *type* gives a genuine `str`
+/// copy without invoking any override, so every later length and index read is
+/// the interpreter's own.
+pub(crate) fn exact_str<'py>(
+    py: Python<'py>,
+    value: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyString>> {
+    let text = value
+        .cast::<PyString>()
+        .map_err(|_| pyo3::exceptions::PyTypeError::new_err("expected a str"))?;
+    if text.is_exact_instance_of::<PyString>() {
+        return Ok(text.clone());
+    }
+    let converted = py
+        .get_type::<PyString>()
+        .getattr("__str__")?
+        .call1((text,))?;
+    converted
+        .cast_into::<PyString>()
+        .map_err(|_| pyo3::exceptions::PyTypeError::new_err("expected a str"))
+}
+
+/// Return the code points in `[start, end)` as a new Python `str`.
+///
+/// The range is in code points, so a chunk boundary never splits a scalar.
+/// Callers keep `end` at or below [`code_point_len`].
+pub(crate) fn slice<'py>(
+    value: &Bound<'py, PyString>,
+    start: usize,
+    end: usize,
+) -> PyResult<Bound<'py, PyString>> {
+    let start = isize::try_from(start)
+        .map_err(|_| pyo3::exceptions::PyOverflowError::new_err("slice start too large"))?;
+    let end = isize::try_from(end)
+        .map_err(|_| pyo3::exceptions::PyOverflowError::new_err("slice end too large"))?;
+    let slice = pyo3::types::PySlice::new(value.py(), start, end, 1);
+    let item = value.get_item(slice)?;
+    item.cast_into::<PyString>()
+        .map_err(|_| pyo3::exceptions::PyTypeError::new_err("expected a str"))
+}
+
 /// Return the number of code points in a `str`.
 ///
 /// The count is the interpreter's own code-point length, not any subclass
