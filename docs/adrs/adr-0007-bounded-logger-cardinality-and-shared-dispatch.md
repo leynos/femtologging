@@ -390,10 +390,13 @@ that finds no free slot falls through to a helping slot whose control word
 carries a tagged generation.
 
 Walking the interrupted cases against that structure. Two rules hold
-throughout: a reader dereferences only a value it holds a reference to — one
-its own thread loaded and confirmed, or a protected replacement a writer handed
-it through the helping path — and a writer never waits for a particular thread.
-The writer pays every debt it can see, and a colliding helping transaction is
+throughout: a reader dereferences only a value it holds a reference to, and a
+writer never waits for a particular thread. A reader's reference is one of
+three: its own load, confirmed while the pointer was unchanged; its own load
+after the confirmation observed a change and the writer had already paid that
+load's debt, so the writer's pre-paid reference protects the original pointer;
+or a protected replacement the writer handed it through the helping path. The
+writer pays every debt it can see, and a colliding helping transaction is
 resolved by the writer loading the storage itself.
 
 - **An unconfirmed fast-slot debt.** The reader loaded the pointer, installed
