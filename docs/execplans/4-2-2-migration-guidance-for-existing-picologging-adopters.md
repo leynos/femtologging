@@ -591,6 +591,14 @@ for incomplete gates; queued or timed-out work is not a pass.
 - [x] (2026-12-01) `make lint` is fully evidenced on the candidate:
   `lint-python` passes and `make lint-rust` exits 0 with no diagnostics across
   its 15 Clippy lanes plus the environment-policy and private-doc checks.
+- [x] (2026-12-01) Review round 4: two valid findings. The `--scratch`
+  directory was reused between runs, so a second run failed on the first run's
+  appended output; each run now gets its own directory and a regression test
+  appends and counts lines to prove it. The `disable_existing_loggers` advice
+  claimed passing `True` restores picologging's behaviour, but femtologging
+  also disables children of configured loggers, which picologging and the
+  standard library exempt; verified against the extension and now stated, with
+  the instruction to name every child that must keep emitting.
 - [ ] Final gate sweep and PR delivery.
 
 ## Surprises & discoveries
