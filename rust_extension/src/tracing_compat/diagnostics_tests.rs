@@ -100,8 +100,12 @@ fn a_saturated_count_is_rendered_as_a_lower_bound() {
 
     let below = capture_loss_message(u64::MAX - 1);
     assert!(
-        below.contains("18446744073709551614 tracing captures"),
+        below.contains("; 18446744073709551614 tracing captures"),
         "a count one below saturation must stay exact: {below}"
+    );
+    assert!(
+        !below.contains("at least"),
+        "a count below saturation must not gain the lower-bound qualifier: {below}"
     );
 }
 
