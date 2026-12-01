@@ -2,15 +2,27 @@
 
 from __future__ import annotations
 
+import re
+import typing as typ
+
 import pytest
 
-from femtologging import BasicConfig, basicConfig, get_logger, reset_manager
+from femtologging import (
+    BasicConfig,
+    StreamHandlerBuilder,
+    basicConfig,
+    get_logger,
+    reset_manager,
+)
 from tests.helpers import require_identity_hooks
 from tests.reentrant_finalizer_support import (
     BASIC_CONFIG_MARKER,
     BASIC_CONFIG_SCENARIO,
     run_reentrant_finalizer_script,
 )
+
+if typ.TYPE_CHECKING:
+    from pathlib import Path
 
 # Levels emitted by every case, ordered from most to least verbose so the
 # expected sets below read as prefixes of this sequence.
@@ -67,6 +79,8 @@ def test_basic_config_fields_are_readable_and_assignable() -> None:
     cfg.stream = None
     cfg.force = True
     cfg.handlers = None
+    cfg.format = "%(message)s"
+    cfg.datefmt = "%Y"
 
     assert cfg.level == "DEBUG", (
         f"BasicConfig.level must be assignable, got {cfg.level!r}"
@@ -80,6 +94,12 @@ def test_basic_config_fields_are_readable_and_assignable() -> None:
     assert cfg.force is True, f"BasicConfig.force must be assignable, got {cfg.force!r}"
     assert cfg.handlers is None, (
         f"BasicConfig.handlers must be assignable, got {cfg.handlers!r}"
+    )
+    assert cfg.format == "%(message)s", (
+        f"BasicConfig.format must be assignable, got {cfg.format!r}"
+    )
+    assert cfg.datefmt == "%Y", (
+        f"BasicConfig.datefmt must be assignable, got {cfg.datefmt!r}"
     )
 
 
@@ -101,3 +121,70 @@ def test_basic_config_force_runs_a_handler_finalizer_after_releasing_locks() -> 
     a process that simply exited.
     """
     run_reentrant_finalizer_script(BASIC_CONFIG_SCENARIO, BASIC_CONFIG_MARKER)
+
+
+def _configured_output(tmp_path: Path, **kwargs: object) -> str:
+    """Run ``basicConfig`` into a file and return what the handler wrote."""
+    require_identity_hooks()
+    reset_manager()
+    log_path = tmp_path / "configured.log"
+    basicConfig(filename=str(log_path), **kwargs)
+    root = get_logger("root")
+    root.info("configured")
+    assert root.flush_handlers(), "the configured handler did not flush"
+    return log_path.read_text(encoding="utf-8")
+
+
+def test_basic_config_format_chooses_the_layout(tmp_path: Path) -> None:
+    """``format`` gives the built handler the caller's layout."""
+    written = _configured_output(tmp_path, format="%(levelname)s %(name)s: %(message)s")
+    assert written == "INFO root: configured\n", (
+        f"the format argument did not choose the layout, got {written!r}"
+    )
+
+
+def test_basic_config_datefmt_applies_to_asctime(tmp_path: Path) -> None:
+    """``datefmt`` formats the ``%(asctime)s`` field of the given layout."""
+    written = _configured_output(
+        tmp_path, format="%(asctime)s %(message)s", datefmt="%Y-%m"
+    )
+    assert re.fullmatch(r"\d{4}-\d{2} configured\n", written), (
+        f"datefmt did not format asctime, got {written!r}"
+    )
+
+
+def test_basic_config_datefmt_alone_selects_the_stdlib_layout(tmp_path: Path) -> None:
+    """A date format with no layout uses the standard library's default layout."""
+    written = _configured_output(tmp_path, datefmt="%Y")
+    assert written == "INFO:root:configured\n", (
+        f"datefmt alone did not select the stdlib layout, got {written!r}"
+    )
+
+
+def test_basic_config_without_formatting_keeps_the_default_rendering(
+    tmp_path: Path,
+) -> None:
+    """Omitting both arguments leaves femtologging's own rendering alone."""
+    written = _configured_output(tmp_path)
+    assert written == "root [INFO] configured\n", (
+        f"the default rendering changed, got {written!r}"
+    )
+
+
+def test_basic_config_rejects_formatting_with_handlers() -> None:
+    """A caller-supplied handler owns its layout, so the pair is refused."""
+    reset_manager()
+    handler = StreamHandlerBuilder.stderr().build()
+    with pytest.raises(ValueError, match="`format` or `datefmt` with `handlers`"):
+        basicConfig(handlers=[handler], format="%(message)s")
+    handler.close()
+
+
+@pytest.mark.parametrize("argument", ["format", "datefmt"])
+def test_basic_config_rejects_a_non_string_formatting_argument(
+    argument: str,
+) -> None:
+    """A non-string formatting argument is a ``TypeError``, not a silent ignore."""
+    reset_manager()
+    with pytest.raises(TypeError, match=rf"`{argument}` must be a string"):
+        basicConfig(**{argument: 7})

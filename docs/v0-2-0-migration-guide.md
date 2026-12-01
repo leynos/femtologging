@@ -1150,9 +1150,11 @@ the [0.1.0 migration guide](v0-1-0-migration-guide.md).
   - **Fix:** Catch `RuntimeError`; the timed-rotating handler no longer raises
     `ValueError` for an enqueue failure. See
     [task 25](#25-catch-runtimeerror-from-the-timed-rotating-handler).
-- **Error:** `basicConfig() got an unexpected keyword argument 'format'`
-  - **Fix:** Build a handler with a `FormatterBuilder` and pass it through
-    `handlers`. See [Format output](users-guide.md#format-output).
+- **Error:** `basicConfig() got an unexpected keyword argument 'style'`
+  - **Fix:** `format` and `datefmt` are accepted; the other standard library
+    formatting keywords are not. Build a handler with a `FormatterBuilder` and
+    pass it through `handlers` when more control is needed. See
+    [Format output](users-guide.md#format-output).
 - **Error:** `… invalid handler configuration: unknown formatter id: plain`
   - **Fix:** Register the formatter with `ConfigBuilder.with_formatter()` or in
     `dictConfig()`'s `formatters` section.

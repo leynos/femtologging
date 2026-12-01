@@ -13,6 +13,7 @@ from ._femtologging_rs import (
     FemtoHandler,
     FemtoLogger,
     FileHandlerBuilder,
+    FormatterBuilder,
     LoggerConfigBuilder,
     StreamHandlerBuilder,
     get_logger,
@@ -28,6 +29,8 @@ class BasicConfig:
     stream: typ.TextIO | None = None
     force: bool = False
     handlers: cabc.Iterable[FemtoHandler] | None = None
+    format: str | None = None
+    datefmt: str | None = None
 
 
 @typ.overload
@@ -42,39 +45,56 @@ def basicConfig(config: BasicConfig, /, **kwargs: object) -> None: ...
 def basicConfig(**kwargs: object) -> None: ...
 
 
-def _resolve_basic_config_params(
-    config: BasicConfig | None,
-    kwargs: dict[str, object],
-) -> tuple[
-    str | int | None,
-    str | None,
-    typ.TextIO | None,
-    bool,
-    cabc.Iterable[FemtoHandler] | None,
-]:
-    """Merge a ``BasicConfig`` object with keyword argument overrides."""
-    if config is None:
-        return (
-            typ.cast("str | int | None", kwargs.get("level")),
-            typ.cast("str | None", kwargs.get("filename")),
-            typ.cast("typ.TextIO | None", kwargs.get("stream")),
-            bool(kwargs.get("force")),
-            typ.cast("cabc.Iterable[FemtoHandler] | None", kwargs.get("handlers")),
-        )
-    return (
-        config.level
-        if config.level is not None
-        else typ.cast("str | int | None", kwargs.get("level")),
-        config.filename
-        if config.filename is not None
-        else typ.cast("str | None", kwargs.get("filename")),
-        config.stream
-        if config.stream is not None
-        else typ.cast("typ.TextIO | None", kwargs.get("stream")),
-        bool(config.force),
-        config.handlers
-        if config.handlers is not None
-        else typ.cast("cabc.Iterable[FemtoHandler] | None", kwargs.get("handlers")),
+#: The format the standard library's ``basicConfig`` gives a handler when
+#: ``format`` is omitted but ``datefmt`` is supplied. It matches the baseline so
+#: that a date format has a field to apply to.
+DEFAULT_BASIC_CONFIG_FORMAT = "%(levelname)s:%(name)s:%(message)s"
+
+
+def _merge_basic_config(
+    config: BasicConfig | None, kwargs: dict[str, object]
+) -> BasicConfig:
+    """Merge a ``BasicConfig`` object with keyword argument overrides.
+
+    Parameters
+    ----------
+    config
+        Aggregated configuration, or ``None`` when only keyword arguments were
+        supplied.
+    kwargs
+        Keyword arguments accepted by :func:`basicConfig`.
+
+    Returns
+    -------
+    BasicConfig
+        One object holding every setting, so the rest of the module reads
+        fields rather than a long tuple.
+
+    Examples
+    --------
+    >>> _merge_basic_config(BasicConfig(level="INFO"), {"level": "ERROR"}).level
+    'INFO'
+    >>> _merge_basic_config(None, {"format": "%(message)s"}).format
+    '%(message)s'
+    """
+    explicit = config or BasicConfig()
+
+    def pick(attribute: str, default: object) -> object:
+        """Return ``attribute`` from ``explicit`` when set, else ``default``."""
+        value = getattr(explicit, attribute)
+        return default if value is None else value
+
+    return BasicConfig(
+        level=typ.cast("str | int | None", pick("level", kwargs.get("level"))),
+        filename=typ.cast("str | None", pick("filename", kwargs.get("filename"))),
+        stream=typ.cast("typ.TextIO | None", pick("stream", kwargs.get("stream"))),
+        force=bool(explicit.force or kwargs.get("force")),
+        handlers=typ.cast(
+            "cabc.Iterable[FemtoHandler] | None",
+            pick("handlers", kwargs.get("handlers")),
+        ),
+        format=typ.cast("str | None", pick("format", kwargs.get("format"))),
+        datefmt=typ.cast("str | None", pick("datefmt", kwargs.get("datefmt"))),
     )
 
 
@@ -102,7 +122,7 @@ def basicConfig(config: BasicConfig | None = None, /, **kwargs: object) -> None:
         attributes override keyword arguments.
     **kwargs : object
         Supported keys mirror the dataclass fields: ``level``, ``filename``,
-        ``stream``, ``force``, and ``handlers``.
+        ``stream``, ``force``, ``handlers``, ``format``, and ``datefmt``.
     level : str or int, optional
         Logging level. Accepts case-insensitive "TRACE", "DEBUG", "INFO",
         "WARN", "WARNING", "ERROR", and "CRITICAL". "WARN" and "WARNING" are
@@ -115,21 +135,33 @@ def basicConfig(config: BasicConfig | None = None, /, **kwargs: object) -> None:
         Remove any existing handlers before configuring.
     handlers : cabc.Iterable[FemtoHandler], optional
         Pre-constructed handlers to attach.
+    format : str, optional
+        A ``%``-style layout for the handler this function builds, such as
+        ``"%(levelname)s %(name)s: %(message)s"``. Only the ``%`` style is
+        supported, with ``s``, ``d``, and ``f`` fields.
+    datefmt : str, optional
+        A ``strftime`` format for the ``%(asctime)s`` field. Supplying it
+        without ``format`` selects the standard library's ``basicConfig``
+        layout, ``"%(levelname)s:%(name)s:%(message)s"``, so the date has a
+        field to apply to.
 
     Raises
     ------
     TypeError
-        If an unsupported keyword argument is supplied, or if ``handlers``
-        is not iterable.
+        If an unsupported keyword argument is supplied, if ``format`` or
+        ``datefmt`` is not a string, or if ``handlers`` is not iterable.
     ValueError
         If ``filename``, ``stream``, and ``handlers`` are combined in an
-        unsupported way, or if ``stream`` is neither ``sys.stdout`` nor
-        ``sys.stderr``.
+        unsupported way, if ``stream`` is neither ``sys.stdout`` nor
+        ``sys.stderr``, or if ``format`` or ``datefmt`` is combined with
+        ``handlers``.
 
     Notes
     -----
-    ``format`` and ``datefmt`` are not supported by ``basicConfig()`` yet.
-    Configure a handler with a formatter directly when custom output is needed.
+    ``format`` and ``datefmt`` configure the handler this function builds. A
+    caller-supplied ``handlers`` list is left untouched, because a built
+    handler is the only one this function can give a formatter to, so combining
+    them is refused rather than silently ignored.
 
     Examples
     --------
@@ -142,27 +174,29 @@ def basicConfig(config: BasicConfig | None = None, /, **kwargs: object) -> None:
 
             basicConfig(level="INFO")
 
+        Choosing the layout::
+
+            basicConfig(format="%(levelname)s %(name)s: %(message)s")
+
     """
-    allowed = {"level", "filename", "stream", "force", "handlers"}
+    allowed = {"level", "filename", "stream", "force", "handlers", "format", "datefmt"}
     unknown = set(kwargs) - allowed
     if unknown:
         name = next(iter(unknown))
         msg = f"basicConfig() got an unexpected keyword argument {name!r}"
         raise TypeError(msg)
 
-    level, filename, stream, force, handlers = _resolve_basic_config_params(
-        config, kwargs
-    )
+    merged = _merge_basic_config(config, kwargs)
 
-    _validate_basic_config_params(filename, stream, handlers)
+    _validate_basic_config_params(merged)
 
     root = get_logger("root")
-    if force:
+    if merged.force:
         root.clear_handlers()
 
-    _configure_handlers(root, handlers, filename, stream)
+    _configure_handlers(root, merged)
 
-    _set_logger_level(root, level)
+    _set_logger_level(root, merged.level)
 
 
 def _has_conflicting_handler_params(
@@ -174,12 +208,25 @@ def _has_conflicting_handler_params(
     return handlers is not None and (filename is not None or stream is not None)
 
 
-def _validate_basic_config_params(
-    filename: str | None,
-    stream: typ.TextIO | None,
-    handlers: cabc.Iterable[FemtoHandler] | None,
-) -> None:
+def _validate_formatting(config: BasicConfig) -> None:
+    """Validate the formatting arguments and their combinations."""
+    for name in ("format", "datefmt"):
+        value = getattr(config, name)
+        if value is not None and not isinstance(value, str):
+            msg = f"`{name}` must be a string, got {type(value)!r}"
+            raise TypeError(msg)
+
+    has_formatting = config.format is not None or config.datefmt is not None
+    if has_formatting and config.handlers is not None:
+        # A caller-supplied handler already owns its output layout, and a built
+        # handler is the only one this function can give a formatter to.
+        msg = "Cannot specify `format` or `datefmt` with `handlers`"
+        raise ValueError(msg)
+
+
+def _validate_basic_config_params(config: BasicConfig) -> None:
     """Validate ``basicConfig`` parameters."""
+    handlers, filename, stream = config.handlers, config.filename, config.stream
     if handlers is not None and not isinstance(handlers, cabc.Iterable):
         msg = "`handlers` must be an iterable of FemtoHandler"
         raise TypeError(msg)
@@ -198,34 +245,27 @@ def _validate_basic_config_params(
         )
         raise ValueError(msg)
 
+    _validate_formatting(config)
 
-def _configure_handlers(
-    root: FemtoLogger,
-    handlers: cabc.Iterable[FemtoHandler] | None,
-    filename: str | None,
-    stream: typ.TextIO | None,
-) -> None:
+
+def _configure_handlers(root: FemtoLogger, config: BasicConfig) -> None:
     """Attach or build handlers for the root logger."""
-    if handlers is not None:
-        for h in handlers:
-            root.add_handler(h)
-    else:
-        # The builder recreates the root logger via the manager, so the
-        # configuration it applies also affects the `root` instance passed in
-        # here even though we do not thread it explicitly.
-        _build_and_configure_handler(filename, stream)
+    if config.handlers is not None:
+        for handler in config.handlers:
+            root.add_handler(handler)
+        return
+    # The builder recreates the root logger via the manager, so the
+    # configuration it applies also affects the `root` instance passed in
+    # here even though we do not thread it explicitly.
+    _build_and_configure_handler(config)
 
 
-def _build_and_configure_handler(
-    filename: str | None,
-    stream: typ.TextIO | None,
-) -> None:
+def _build_and_configure_handler(config: BasicConfig) -> None:
     """Build a handler via the builder API and install it."""
     builder = ConfigBuilder()
 
     handler_id = "basic_config_handler"
-    handler = _create_handler_builder(filename, stream)
-    builder.with_handler(handler_id, handler)
+    builder.with_handler(handler_id, _create_handler_builder(config))
 
     logger_cfg = LoggerConfigBuilder().with_handlers([handler_id])
     builder.with_root_logger(logger_cfg)
@@ -233,16 +273,42 @@ def _build_and_configure_handler(
     builder.build_and_init()
 
 
+def _formatter_for(config: BasicConfig) -> FormatterBuilder | None:
+    """Return the formatter ``config`` asks for, or ``None`` when it asks for none.
+
+    ``datefmt`` alone selects the standard library's ``basicConfig`` layout, so
+    the date format has an ``asctime`` field to apply to. Without either
+    argument the handler keeps femtologging's default rendering.
+
+    Returns
+    -------
+    FormatterBuilder or None
+        The formatter to attach, or ``None`` when the caller asked for no
+        layout change.
+    """
+    if config.format is None and config.datefmt is None:
+        return None
+    formatter = FormatterBuilder()
+    formatter = formatter.with_format(config.format or DEFAULT_BASIC_CONFIG_FORMAT)
+    if config.datefmt is not None:
+        formatter = formatter.with_datefmt(config.datefmt)
+    return formatter
+
+
 def _create_handler_builder(
-    filename: str | None,
-    stream: typ.TextIO | None,
+    config: BasicConfig,
 ) -> FileHandlerBuilder | StreamHandlerBuilder:
     """Create a handler builder for ``basicConfig``."""
-    if filename is not None:
-        return FileHandlerBuilder(filename)
-    if stream is sys.stdout:
-        return StreamHandlerBuilder.stdout()
-    return StreamHandlerBuilder.stderr()
+    if config.filename is not None:
+        handler: FileHandlerBuilder | StreamHandlerBuilder = FileHandlerBuilder(
+            config.filename
+        )
+    elif config.stream is sys.stdout:
+        handler = StreamHandlerBuilder.stdout()
+    else:
+        handler = StreamHandlerBuilder.stderr()
+    formatter = _formatter_for(config)
+    return handler if formatter is None else handler.with_formatter(formatter)
 
 
 def _set_logger_level(root: FemtoLogger, level: str | int | None) -> None:

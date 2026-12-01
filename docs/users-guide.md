@@ -1486,9 +1486,14 @@ assert root.flush_handlers()
   either as keyword arguments or as a `BasicConfig` instance.
 - `filename` and `stream` are mutually exclusive, and neither can be combined
   with `handlers`.
-- Formatting arguments such as `format` and `datefmt` raise `TypeError`. To
-  control output, build a handler with a [formatter](#format-output) and pass
-  it through `handlers`.
+- `format` and `datefmt` choose the layout of the handler `basicConfig()`
+  builds, as [Format output](#format-output) describes. Supplying `datefmt`
+  without `format` selects the standard library's `basicConfig` layout,
+  `"%(levelname)s:%(name)s:%(message)s"`, so the date format has an
+  `%(asctime)s` field to apply to.
+- Combining `format` or `datefmt` with `handlers` raises `ValueError`: a
+  handler the caller supplies already owns its layout, and `basicConfig()`
+  cannot give an existing handler a formatter.
 - `BasicConfig` is a slotted dataclass, so a mistyped field name fails at once
   with `AttributeError` instead of being silently ignored.
 
@@ -2352,7 +2357,8 @@ differences are deliberate:
   with `s`, `d`, and `f` fields. The `{}` and `$` styles are not implemented.
 - **Configuration.** `dictConfig()` lacks incremental updates and handler
   levels. `fileConfig()` also lacks filters and formatters, and `basicConfig()`
-  lacks formatting arguments.
+  supports `format` and `datefmt` but not `filemode`, `style`, `encoding`, or
+  `errors`.
 - **Disabling loggers.** `disable_existing_loggers` also disables descendants of
   configured loggers, which the standard library exempts, and clears each
   disabled logger's handlers and filters. `dictConfig()` does not disable
