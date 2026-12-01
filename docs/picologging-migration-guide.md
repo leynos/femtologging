@@ -351,16 +351,19 @@ Both libraries refuse the call, so the migration work is in the keys that _are_
 supported and behave differently:
 
 - **Handler classes.** The configuration front end accepts an exact set of
-  names and rejects the rest. For each handler it knows the
-  `femtologging.<Name>` spelling and the standard library's
-  `logging.<Name>`/`logging.handlers.<Name>` spelling, plus a
-  `femtologging.Femto<Name>` alias for the network and rotating handlers only:
-  `StreamHandler`, `FileHandler`, `SocketHandler`/`FemtoSocketHandler`,
-  `RotatingFileHandler`/`FemtoRotatingFileHandler`, and
-  `TimedRotatingFileHandler`/`FemtoTimedRotatingFileHandler`. There is no
-  `femtologging.FemtoStreamHandler` or `femtologging.FemtoFileHandler`. A
-  `picologging.*` class name is not recognized, and neither is a
-  `femtologging.handlers.*` one.
+  names and rejects the rest. The complete list is `femtologging.StreamHandler`,
+  `femtologging.FileHandler`, `femtologging.SocketHandler`,
+  `femtologging.FemtoSocketHandler`, `femtologging.RotatingFileHandler`,
+  `femtologging.FemtoRotatingFileHandler`,
+  `femtologging.TimedRotatingFileHandler`,
+  `femtologging.FemtoTimedRotatingFileHandler`, and the standard library's
+  `logging.StreamHandler`, `logging.FileHandler`, `logging.RotatingFileHandler`,
+  `logging.TimedRotatingFileHandler`, `logging.handlers.RotatingFileHandler`,
+  `logging.handlers.SocketHandler`, and
+  `logging.handlers.TimedRotatingFileHandler`. Anything else is refused: there
+  is no `femtologging.FemtoStreamHandler`, `femtologging.FemtoFileHandler`,
+  `femtologging.handlers.*`, `logging.SocketHandler`, or
+  `logging.handlers.FileHandler`, and no `picologging.*` name is recognized.
 - **Handler `level`.** A `level` key raises
   `ValueError: handler level is not supported`; see
   [Move a handler level onto its logger](#51-move-a-handler-level-onto-its-logger).
@@ -592,9 +595,9 @@ INFO api: served
 ```
 
 Only the `%` style is implemented, with `s`, `d`, and `f` fields. Picologging
-also accepts `{`- and `$`-style format strings; neither is translated for you,
-and a `$` string raises `NotImplementedError` in picologging 0.9.3, so only a
-`%` layout migrates unchanged.
+accepts `%` and `{` styles and raises `NotImplementedError` for `$`, so a `%`
+layout migrates unchanged and a `{` layout has to be rewritten. Femtologging
+does not translate either of the other styles for you.
 
 The `basicConfig()` form of the same change:
 
@@ -795,8 +798,9 @@ or wrap a standard-library handler in `StdlibHandlerAdapter`. See
       string.
 - [ ] Rewrite custom handlers as `handle(logger, level, message)`, or wrap
       standard-library handlers in `StdlibHandlerAdapter`.
-- [ ] Translate configuration to the supported subset, moving handler `level`
-      onto its logger, or move to `ConfigBuilder`.
+- [ ] Translate configuration to the supported subset. Move a handler `level`
+      onto its logger only where every destination of that logger shares the
+      threshold; otherwise filter the handler itself, as section 5.1 explains.
 - [ ] Give every logger that relied on inheritance an explicit level, or name
       it in the configuration.
 - [ ] Replace `basicConfig(format=...)` with a built handler in `handlers`.
@@ -813,8 +817,10 @@ or wrap a standard-library handler in `StdlibHandlerAdapter`. See
   - **Fix:** Interpolate the message first. See
     [section 2](#2-build-the-message-first).
 - **Error:** `ValueError: handler level is not supported`
-  - **Fix:** Set the level on the logger and remove the handler's `level`. See
-    [section 5](#5-translate-configuration).
+  - **Fix:** Remove the handler's `level`. If every destination of that logger
+    shares the threshold, set it on the logger; otherwise filter the handler.
+    See
+    [section 5.1](#51-move-a-handler-level-onto-its-logger).
 - **Error:** `ValueError: incremental configuration is not supported`
   - **Fix:** Apply a full configuration instead. See
     [section 5](#5-translate-configuration).

@@ -574,9 +574,14 @@ for incomplete gates; queued or timed-out work is not a pass.
   published bodies directly. A second extraction framework would duplicate it.
 - Picologging is not a project dependency. Before snippets require an explicit
   separate execution environment, not an unconditional import in normal tests.
-- The source-side `basicConfig` formatting migration cannot assume unsupported
-  femtologging keywords raise errors. The current implementation selects a
-  subset from `**kwargs`.
+- ~~The source-side `basicConfig` formatting migration cannot assume
+  unsupported femtologging keywords raise errors. The current implementation
+  selects a subset from `**kwargs`.~~ **Superseded 2026-11-30 by
+  implementation:** the plan's Context section records that implementation
+  confirmed the opposite. `basicConfig` computes `set(kwargs) - allowed` and
+  raises
+  `TypeError: basicConfig() got an unexpected keyword argument 'format'`, so an
+  unsupported keyword does raise, and the guide says so.
 - Automatic library shutdown must not be inferred from the guide's application
   `atexit` example. The guide explicitly requires caller-owned shutdown.
 - (2026-11-30, implementation) A before example that writes through a stream
