@@ -370,8 +370,12 @@ supported and behave differently:
 - **Formatters.** Only the `%` style is implemented, with `s`, `d`, and `f`
   fields. A `{`- or `$`-style string is not translated for you.
 - **`disable_existing_loggers`.** `dictConfig()` does not disable existing
-  loggers by default, where picologging does. Pass
-  `disable_existing_loggers=True` to keep the old behaviour, and read
+  loggers by default, where picologging does, so pass
+  `disable_existing_loggers=True` if the application relied on that. Passing it
+  is _not_ a like-for-like replacement, though: femtologging also disables
+  children of loggers the configuration names, which picologging and the
+  standard library exempt. Name every child logger that must keep emitting,
+  with its own level and handlers, and read
   [Disable loggers a configuration omits](users-guide.md#disable-loggers-a-configuration-omits).
 - **`fileConfig()`.** It also lacks filters and formatters. Use `dictConfig()`
   or `ConfigBuilder` when either is needed; `ConfigBuilder` is the most capable

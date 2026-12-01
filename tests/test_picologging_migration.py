@@ -6,9 +6,8 @@ examples run against picologging, which the project does not depend on, so they
 are checked by ``tests.picologging_baseline`` in a separate interpreter. These
 tests hold the routing itself to account without needing picologging installed:
 every source fence is registered, none reaches the target runner, and no output
-fence falls between the two checks. The second half covers what the runner does
-when it executes an example: how it reports a failure, a timeout, a mismatch or
-a success, and whether it states the interpreter it actually used.
+fence falls between the two checks. The rest covers what the runner does when
+it executes one, and whether it states the interpreter it actually used.
 """
 
 from __future__ import annotations
@@ -43,11 +42,8 @@ if typ.TYPE_CHECKING:
     from syrupy.assertion import SnapshotAssertion
 
 GUIDE = "docs/picologging-migration-guide.md"
-#: The target-side examples whose published output is also snapshotted. Only a
-#: pair that prints something is listed: an example that asserts in place has
-#: no diagnostic text to pin, and snapshotting its empty output would record
-#: nothing. The snapshot turns a change to either side into a reviewed diff
-#: rather than text a reader has to notice.
+#: The target pairs whose printed output is snapshotted. Only pairs that print
+#: something are listed; snapshotting an empty string records nothing.
 SNAPSHOT_EXAMPLE_IDS = (
     "picologging-after-message",
     "picologging-after-config-boundary",
@@ -72,7 +68,7 @@ def test_guide_is_registered_with_the_loader() -> None:
 def test_guide_marks_every_fence() -> None:
     """Every fence in the guide carries a tested-example marker."""
     unmarked = unmarked_fences(GUIDE, read_document(GUIDE))
-    assert not unmarked, f"fences without a tested-example marker: {unmarked}"
+    assert not unmarked, f"fences without a marker: {unmarked}"
 
 
 @pytest.mark.parametrize("identifier", sorted(baseline.BASELINE_EXAMPLE_IDS))
@@ -160,19 +156,13 @@ def test_a_source_pair_is_never_sent_to_the_target_runner() -> None:
         output.id for output in target_examples.OUTPUT_EXAMPLES
     }
     assert not leaked_examples, f"source examples in the target set: {leaked_examples}"
-    assert not leaked_outputs, (
-        f"source output fences in the target set: {leaked_outputs}"
-    )
+    assert not leaked_outputs, f"source outputs in target set: {leaked_outputs}"
 
 
 def test_target_runner_rejects_a_source_example(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The target output test refuses a source-side example it is handed.
-
-    This pins the guard inside ``test_published_output_matches_its_example``
-    rather than only the set construction around it.
-    """
+    """The target test refuses a source-side example, pinning its guard."""
     source = SOURCE_EXAMPLES[0]
     output = DocumentedExample(f"{source.id}{OUTPUT_SUFFIX}", "text", "x\n", GUIDE, 1)
     monkeypatch.setattr(
@@ -219,23 +209,20 @@ def test_install_command_pins_this_release() -> None:
 
 def test_no_source_example_imports_femtologging() -> None:
     """A before example shows the application before migrating, not after."""
-    offenders = [
-        example.id for example in SOURCE_EXAMPLES if "femtologging" in example.body
-    ]
+    offenders = [e.id for e in SOURCE_EXAMPLES if "femtologging" in e.body]
     assert not offenders, f"before examples that use the target: {offenders}"
 
 
 def test_target_output_fences_pair_with_target_examples() -> None:
     """Every target ``-output`` fence names a target-side example."""
-    source_ids = {example.id for example in SOURCE_EXAMPLES}
-    known = {example.id for example in EXAMPLES}
+    source_ids = {e.id for e in SOURCE_EXAMPLES}
+    known = {e.id for e in EXAMPLES}
     orphaned = [
-        example.id
-        for example in EXAMPLES
-        if example.source == GUIDE
-        and example.id.endswith(OUTPUT_SUFFIX)
-        and example.id.removesuffix(OUTPUT_SUFFIX) not in source_ids
-        and example.id.removesuffix(OUTPUT_SUFFIX) not in known
+        e.id
+        for e in EXAMPLES
+        if e.source == GUIDE
+        and e.id.endswith(OUTPUT_SUFFIX)
+        and e.id.removesuffix(OUTPUT_SUFFIX) not in source_ids | known
     ]
     assert not orphaned, f"output fences with no example: {orphaned}"
 
@@ -285,26 +272,24 @@ def test_entry_point_reports_only_successful_examples(
     printed = capsys.readouterr().out
     assert f"OK   {failing}" not in printed, "a failed example was also reported OK"
     assert f"FAIL {failing}" in printed, "the failure was not reported"
-    assert f"checked {len(SOURCE_EXAMPLES) - 1}/{len(SOURCE_EXAMPLES)}" in printed, (
-        f"the summary miscounted: {printed}"
-    )
+    total = len(SOURCE_EXAMPLES)
+    assert f"checked {total - 1}/{total}" in printed, f"miscounted: {printed}"
 
 
 def test_probe_reports_a_non_cpython_implementation_as_unknown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A non-CPython interpreter fails the CPython pin rather than passing it."""
-    fake_output = "picologging 0.9.3\nimplementation PyPy\nversion 3.12\n"
     support = typ.cast("typ.Any", baseline_support)
-    completed = mock.Mock(returncode=0, stdout=fake_output)
+    completed = mock.Mock(
+        returncode=0, stdout="picologging 0.9.3\nimplementation PyPy\nversion 3.12\n"
+    )
     monkeypatch.setattr(
         support, "subprocess", mock.Mock(run=mock.Mock(return_value=completed))
     )
     picologging_version, python_version = support.probe_interpreter("python")
-    assert picologging_version == "0.9.3", f"wrong picologging: {picologging_version}"
-    assert python_version == support.UNKNOWN_VERSION, (
-        f"a non-CPython interpreter was reported as {python_version}"
-    )
+    assert picologging_version == "0.9.3", f"wrong version: {picologging_version}"
+    assert python_version == support.UNKNOWN_VERSION, f"PyPy passed: {python_version}"
 
 
 def test_baseline_environment_is_minimal() -> None:
@@ -377,19 +362,38 @@ def test_runner_reports_a_timeout_and_continues(
     )
 
 
-@POSIX_ONLY
-def test_runner_accepts_matching_output(tmp_path: Path) -> None:
-    """A run that prints each published output passes cleanly.
+def _fixed_expectation(body: str) -> cabc.Callable[[str], DocumentedExample]:
+    """Return a stand-in ``expected_output`` that always publishes ``body``."""
+    return lambda identifier: DocumentedExample(identifier, "text", body, GUIDE, 1)
 
-    The stand-in echoes a file planted in the directory the runner creates, so
-    the comparison is shown to accept a match as well as reject a mismatch.
+
+@POSIX_ONLY
+def test_runner_isolates_repeated_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second run into the same scratch directory still passes.
+
+    The stand-in appends and prints the line count, so a reused directory
+    would report 2 on the second run; isolation keeps both at 1.
     """
+    interpreter = _stand_in_interpreter(
+        tmp_path, "printf 'x\\n' >> out.log; wc -l < out.log | tr -d ' '"
+    )
+    monkeypatch.setattr(baseline, "expected_output", _fixed_expectation("1\n"))
     scratch = tmp_path / "scratch"
-    for index, example in enumerate(SOURCE_EXAMPLES):
-        directory = scratch / f"{index:02d}-{example.id}"
-        directory.mkdir(parents=True)
-        expected = baseline.expected_output(example.id)
-        (directory / "published").write_text(expected.body, encoding="utf-8")
-    interpreter = _stand_in_interpreter(tmp_path, "cat ./published")
-    failures = baseline.check_source_examples(interpreter, scratch)
+    scratch.mkdir()
+    first = baseline.check_source_examples(interpreter, scratch)
+    second = baseline.check_source_examples(interpreter, scratch)
+    assert not first, f"the first run failed: {first}"
+    assert not second, f"the second run reused the first run's output: {second}"
+
+
+@POSIX_ONLY
+def test_runner_accepts_matching_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run that prints the published output passes cleanly."""
+    monkeypatch.setattr(baseline, "expected_output", _fixed_expectation("ok\n"))
+    interpreter = _stand_in_interpreter(tmp_path, "printf 'ok\\n'")
+    failures = baseline.check_source_examples(interpreter, tmp_path)
     assert not failures, f"a matching run reported failures: {failures}"

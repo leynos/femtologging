@@ -25,6 +25,7 @@ import argparse
 import subprocess  # ruff: ignore[suspicious-subprocess-import] the chosen interpreter runs published text
 import sys
 import tempfile
+import time
 import typing as typ
 from pathlib import Path
 
@@ -219,9 +220,13 @@ def check_source_examples(interpreter: str, scratch: Path) -> list[BaselineFailu
         published. An empty list means every claim held.
     """
     failures: list[BaselineFailure] = []
+    # A fresh run directory each time. An example may append to a file and
+    # assert its whole contents, so reusing a directory would make a second
+    # run fail on the first run's output.
+    run_root = scratch / f"run-{time.time_ns()}"
     for index, example in enumerate(source_examples()):
-        directory = scratch / f"{index:02d}-{example.id}"
-        directory.mkdir(parents=True, exist_ok=True)
+        directory = run_root / f"{index:02d}-{example.id}"
+        directory.mkdir(parents=True, exist_ok=False)
         try:
             expected = expected_output(example.id)
         except KeyError:
