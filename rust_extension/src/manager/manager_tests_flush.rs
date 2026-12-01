@@ -41,6 +41,29 @@ impl Drop for ManagerFlushCleanup<'_> {
     }
 }
 
+/// Attach *handler* to the bridge logger and queue one literal Python record.
+///
+/// Keeping the call here keeps the scenario method focused on the flush
+/// handshake rather than the eight-argument message binding.
+fn queue_python_record(
+    py: Python<'_>,
+    handler: pyo3::Bound<'_, pyo3::PyAny>,
+) -> pyo3::PyResult<()> {
+    let logger = get_logger(py, "bridge.flush.python")?;
+    logger.borrow(py).py_add_handler(handler.unbind())?;
+    logger.borrow(py).py_log(
+        py,
+        FemtoLevel::Info,
+        pyo3::types::PyString::new(py, "queued before manager flush").as_any(),
+        &pyo3::types::PyTuple::empty(py),
+        "%".to_owned(),
+        None,
+        None,
+        None,
+    )?;
+    Ok(())
+}
+
 /// The manager bridge releases the GIL while a queued Python callback is active.
 #[test]
 #[serial]
@@ -79,18 +102,7 @@ fn flush_all_handlers_releases_the_gil_for_a_queued_python_handler() -> pyo3::Py
             release_thread: None,
         };
 
-        let logger = get_logger(py, "bridge.flush.python")?;
-        logger.borrow(py).py_add_handler(handler.clone().unbind())?;
-        logger.borrow(py).py_log(
-            py,
-            FemtoLevel::Info,
-            pyo3::types::PyString::new(py, "queued before manager flush").as_any(),
-            &pyo3::types::PyTuple::empty(py),
-            "%".to_owned(),
-            None,
-            None,
-            None,
-        )?;
+        queue_python_record(py, handler)?;
 
         let callback_started = started.call_method1("wait", (1.0,))?.extract::<bool>()?;
         assert!(

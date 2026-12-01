@@ -12,7 +12,9 @@ use pyo3::types::PyTuple;
 use crate::level::FemtoLevel;
 use crate::log_context;
 use crate::log_record::RecordMetadata;
-use crate::logger::producer::boundary::{PreparedContext, prepare_context, prepare_exc_info};
+use crate::logger::producer::boundary::{
+    MessageCall, PreparedContext, prepare_context, prepare_exc_info,
+};
 use crate::manager;
 use crate::message_interpolation::python::MessageStyle;
 
@@ -57,6 +59,19 @@ fn extract_frame_info(py: Python<'_>, depth: i32) -> PyResult<(String, u32, Stri
     Ok((filename, lineno, module_name))
 }
 
+/// One module-level call's message, its variadic tuple, and its style.
+///
+/// Grouping them keeps [`log_at_level`] within the repository's
+/// argument-count limits, matching the logger binding's `MessageCall`.
+struct MessageRequest<'a, 'py> {
+    /// The message object, borrowed from the caller's frame.
+    message: &'a Bound<'py, PyAny>,
+    /// The variadic positional arguments.
+    args: &'a Bound<'py, PyTuple>,
+    /// The resolved interpolation style.
+    style: MessageStyle,
+}
+
 /// Shared implementation for all convenience logging functions.
 ///
 /// Resolves the target logger, applies the level gate, then captures the
@@ -67,30 +82,38 @@ fn extract_frame_info(py: Python<'_>, depth: i32) -> PyResult<(String, u32, Stri
 fn log_at_level(
     py: Python<'_>,
     level: FemtoLevel,
-    message: &Bound<'_, PyAny>,
-    args: &Bound<'_, PyTuple>,
-    style: MessageStyle,
+    request: MessageRequest<'_, '_>,
     name: Option<&str>,
 ) -> PyResult<Option<String>> {
     let logger_name = name.unwrap_or(DEFAULT_LOGGER_NAME);
     let logger = manager::get_logger(py, logger_name)?;
-    let key_values = prepare_context(py, None)?;
+    let mut metadata = prepare_context(py, None)?;
     let logger_ref = logger.borrow(py);
     if logger_ref.refuse_if_disabled() || !logger_ref.is_enabled_for(level) {
         return Ok(None);
     }
-    // Rust functions are transparent in the Python frame stack, so
-    // _getframe(0) = the pyfunction, _getframe(1) = the Python caller.
-    let mut metadata = capture_python_caller(py, 1);
-    metadata.key_values = key_values;
+    // CPython gives C functions no frame object, so `_getframe(0)` from inside
+    // this pyfunction is already the Python caller's frame; depth 1 would skip
+    // to the caller's caller. Capture runs after the gate so a rejected call
+    // pays no frame inspection, and the context fields merged above are carried
+    // alongside the location.
+    let caller = capture_python_caller(py, 0);
+    metadata.module_path = caller.module_path;
+    metadata.filename = caller.filename;
+    metadata.line_number = caller.line_number;
     let capture_exc = prepare_exc_info(py, None)?;
     let context = PreparedContext {
-        key_values: metadata.key_values,
+        metadata,
         exc_info: capture_exc,
         stack_info: Some(false),
     };
-    let _ = metadata;
-    logger_ref.py_log_with_boundary(py, level, message, args, style, context)
+    let call = MessageCall {
+        level,
+        message: request.message,
+        args: request.args,
+        style: request.style,
+    };
+    logger_ref.py_log_with_boundary(py, call, context)
 }
 
 /// Validate a Python task-local logging context before it becomes active.
@@ -99,166 +122,171 @@ pub(crate) fn py_validate_log_context(context: &Bound<'_, PyAny>) -> PyResult<()
     log_context::validate_python_context(context)
 }
 
-/// Log a message at DEBUG level.
+/// Generate one module-level logging function that delegates to
+/// [`log_at_level`].
 ///
-/// Uses the root logger by default. Pass `name` to target a specific logger.
-///
-/// Parameters
-/// ----------
-/// message : str
-///     The log message.
-/// name : str, optional
-///     Logger name. Defaults to "root".
-///
-/// Returns
-/// -------
-/// str or None
-///     The formatted message if the record passed level and filter checks,
-///     otherwise None.
-///
-/// Examples
-/// --------
-/// ```python
-/// import femtologging
-/// femtologging.debug("entering request handler")
-/// femtologging.debug("query executed", name="db")
-/// ```
-#[pyfunction]
-#[pyo3(
-    name = "debug",
-    signature = (message, /, *args, message_style=String::from("%"), name=None),
-    text_signature = "(message, /, *args, message_style='%', name=None)"
-)]
-pub(crate) fn py_debug(
-    py: Python<'_>,
-    message: &Bound<'_, PyAny>,
-    args: &Bound<'_, PyTuple>,
-    message_style: String,
-    name: Option<&str>,
-) -> PyResult<Option<String>> {
-    let style = MessageStyle::from_name(&message_style)?;
-    log_at_level(py, FemtoLevel::Debug, message, args, style, name)
+/// Each function has its own doc comment, but its body is identical: resolve
+/// the style, then hand the call to the shared gate-and-materialize path. The
+/// macro keeps the four public functions from drifting apart and keeps the
+/// module free of copy-pasted bodies.
+macro_rules! module_log_function {
+    ($fn_name:ident, $py_name:literal, $level:expr, $doc:expr) => {
+        #[doc = $doc]
+        #[pyfunction]
+        #[pyo3(
+                    name = $py_name,
+                    signature = (message, /, *args, message_style = String::from("%"), name = None),
+                    text_signature = "(message, /, *args, message_style='%', name=None)"
+                )]
+        // @codescene(disable:"Excess Number of Function Arguments") the
+        // parameters are the public Python signature; grouping them would
+        // change the API.
+        pub(crate) fn $fn_name(
+            py: Python<'_>,
+            message: &Bound<'_, PyAny>,
+            args: &Bound<'_, PyTuple>,
+            message_style: String,
+            name: Option<&str>,
+        ) -> PyResult<Option<String>> {
+            let style = MessageStyle::from_name(&message_style)?;
+            log_at_level(
+                py,
+                $level,
+                MessageRequest {
+                    message,
+                    args,
+                    style,
+                },
+                name,
+            )
+        }
+    };
 }
 
-/// Log a message at INFO level.
-///
-/// Uses the root logger by default. Pass `name` to target a specific logger.
-///
-/// Parameters
-/// ----------
-/// message : str
-///     The log message.
-/// name : str, optional
-///     Logger name. Defaults to "root".
-///
-/// Returns
-/// -------
-/// str or None
-///     The formatted message if the record passed level and filter checks,
-///     otherwise None.
-///
-/// Examples
-/// --------
-/// ```python
-/// import femtologging
-/// femtologging.info("server started on port 8080")
-/// ```
-#[pyfunction]
-#[pyo3(
-    name = "info",
-    signature = (message, /, *args, message_style=String::from("%"), name=None),
-    text_signature = "(message, /, *args, message_style='%', name=None)"
-)]
-pub(crate) fn py_info(
-    py: Python<'_>,
-    message: &Bound<'_, PyAny>,
-    args: &Bound<'_, PyTuple>,
-    message_style: String,
-    name: Option<&str>,
-) -> PyResult<Option<String>> {
-    let style = MessageStyle::from_name(&message_style)?;
-    log_at_level(py, FemtoLevel::Info, message, args, style, name)
-}
+module_log_function!(
+    py_debug,
+    "debug",
+    FemtoLevel::Debug,
+    concat!(
+        "Log a message at DEBUG level.\n",
+        "\n",
+        "Uses the root logger by default. Pass `name` to target a specific logger.\n",
+        "\n",
+        "Parameters\n",
+        "----------\n",
+        "message : str\n",
+        "    The log message.\n",
+        "name : str, optional\n",
+        "    Logger name. Defaults to \"root\".\n",
+        "\n",
+        "Returns\n",
+        "-------\n",
+        "str or None\n",
+        "    The formatted message if the record passed level and filter checks,\n",
+        "    otherwise None.\n",
+        "\n",
+        "Examples\n",
+        "--------\n",
+        "```python\n",
+        "import femtologging\n",
+        "femtologging.debug(\"entering request handler\")\n",
+        "femtologging.debug(\"query executed\", name=\"db\")\n",
+        "```\n"
+    )
+);
 
-/// Log a message at WARN level.
-///
-/// Uses the root logger by default. Pass `name` to target a specific logger.
-///
-/// Parameters
-/// ----------
-/// message : str
-///     The log message.
-/// name : str, optional
-///     Logger name. Defaults to "root".
-///
-/// Returns
-/// -------
-/// str or None
-///     The formatted message if the record passed level and filter checks,
-///     otherwise None.
-///
-/// Examples
-/// --------
-/// ```python
-/// import femtologging
-/// femtologging.warn("disk space running low")
-/// ```
-#[pyfunction]
-#[pyo3(
-    name = "warn",
-    signature = (message, /, *args, message_style=String::from("%"), name=None),
-    text_signature = "(message, /, *args, message_style='%', name=None)"
-)]
-pub(crate) fn py_warn(
-    py: Python<'_>,
-    message: &Bound<'_, PyAny>,
-    args: &Bound<'_, PyTuple>,
-    message_style: String,
-    name: Option<&str>,
-) -> PyResult<Option<String>> {
-    let style = MessageStyle::from_name(&message_style)?;
-    log_at_level(py, FemtoLevel::Warn, message, args, style, name)
-}
+module_log_function!(
+    py_info,
+    "info",
+    FemtoLevel::Info,
+    concat!(
+        "Log a message at INFO level.\n",
+        "\n",
+        "Uses the root logger by default. Pass `name` to target a specific logger.\n",
+        "\n",
+        "Parameters\n",
+        "----------\n",
+        "message : str\n",
+        "    The log message.\n",
+        "name : str, optional\n",
+        "    Logger name. Defaults to \"root\".\n",
+        "\n",
+        "Returns\n",
+        "-------\n",
+        "str or None\n",
+        "    The formatted message if the record passed level and filter checks,\n",
+        "    otherwise None.\n",
+        "\n",
+        "Examples\n",
+        "--------\n",
+        "```python\n",
+        "import femtologging\n",
+        "femtologging.info(\"server started on port 8080\")\n",
+        "```\n"
+    )
+);
 
-/// Log a message at ERROR level.
-///
-/// Uses the root logger by default. Pass `name` to target a specific logger.
-///
-/// Parameters
-/// ----------
-/// message : str
-///     The log message.
-/// name : str, optional
-///     Logger name. Defaults to "root".
-///
-/// Returns
-/// -------
-/// str or None
-///     The formatted message if the record passed level and filter checks,
-///     otherwise None.
-///
-/// Examples
-/// --------
-/// ```python
-/// import femtologging
-/// femtologging.error("connection to database lost")
-/// ```
-#[pyfunction]
-#[pyo3(
-    name = "error",
-    signature = (message, /, *args, message_style=String::from("%"), name=None),
-    text_signature = "(message, /, *args, message_style='%', name=None)"
-)]
-pub(crate) fn py_error(
-    py: Python<'_>,
-    message: &Bound<'_, PyAny>,
-    args: &Bound<'_, PyTuple>,
-    message_style: String,
-    name: Option<&str>,
-) -> PyResult<Option<String>> {
-    let style = MessageStyle::from_name(&message_style)?;
-    log_at_level(py, FemtoLevel::Error, message, args, style, name)
-}
+module_log_function!(
+    py_warn,
+    "warn",
+    FemtoLevel::Warn,
+    concat!(
+        "Log a message at WARN level.\n",
+        "\n",
+        "Uses the root logger by default. Pass `name` to target a specific logger.\n",
+        "\n",
+        "Parameters\n",
+        "----------\n",
+        "message : str\n",
+        "    The log message.\n",
+        "name : str, optional\n",
+        "    Logger name. Defaults to \"root\".\n",
+        "\n",
+        "Returns\n",
+        "-------\n",
+        "str or None\n",
+        "    The formatted message if the record passed level and filter checks,\n",
+        "    otherwise None.\n",
+        "\n",
+        "Examples\n",
+        "--------\n",
+        "```python\n",
+        "import femtologging\n",
+        "femtologging.warn(\"disk space running low\")\n",
+        "```\n"
+    )
+);
+
+module_log_function!(
+    py_error,
+    "error",
+    FemtoLevel::Error,
+    concat!(
+        "Log a message at ERROR level.\n",
+        "\n",
+        "Uses the root logger by default. Pass `name` to target a specific logger.\n",
+        "\n",
+        "Parameters\n",
+        "----------\n",
+        "message : str\n",
+        "    The log message.\n",
+        "name : str, optional\n",
+        "    Logger name. Defaults to \"root\".\n",
+        "\n",
+        "Returns\n",
+        "-------\n",
+        "str or None\n",
+        "    The formatted message if the record passed level and filter checks,\n",
+        "    otherwise None.\n",
+        "\n",
+        "Examples\n",
+        "--------\n",
+        "```python\n",
+        "import femtologging\n",
+        "femtologging.error(\"connection to database lost\")\n",
+        "```\n"
+    )
+);
 
 #[cfg(test)]
 #[path = "convenience_functions_tests.rs"]
