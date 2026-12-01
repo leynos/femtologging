@@ -375,7 +375,11 @@ supported and behave differently:
   is _not_ a like-for-like replacement, though: femtologging also disables
   children of loggers the configuration names, which picologging and the
   standard library exempt. Name every child logger that must keep emitting,
-  with its own level and handlers, and read
+  keeping the handler layout it had: a child that already reached an ancestor's
+  handler through propagation should stay handler-less with the same
+  `propagate` setting, because giving it its own handler as well would deliver
+  each record twice. Set an explicit level on the child where it needs one, and
+  read
   [Disable loggers a configuration omits](users-guide.md#disable-loggers-a-configuration-omits).
 - **`fileConfig()`.** It also lacks filters and formatters. Use `dictConfig()`
   or `ConfigBuilder` when either is needed; `ConfigBuilder` is the most capable

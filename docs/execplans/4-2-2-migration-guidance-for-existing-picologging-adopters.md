@@ -599,6 +599,18 @@ for incomplete gates; queued or timed-out work is not a pass.
   also disables children of configured loggers, which picologging and the
   standard library exempt; verified against the extension and now stated, with
   the instruction to name every child that must keep emitting.
+- [x] (2026-12-01) Review round 5: two documentation findings, both fixed. The
+  child-logger advice no longer tells every child to take its own handlers,
+  which would double-deliver a record a child already reached through
+  propagation; it now says to keep the handler layout and set a level where one
+  is needed. The budget table carries the current measurement (966/700 and
+  1,021/450, file budgets met at 6 and 7).
+- [x] (2026-12-01) Roadmap status reconciled. Task 4.2.2 is checked because the
+  feature is implemented and every gate this environment can run is green. The
+  hosted assessment names two items as plan-owner decisions rather than code
+  defects: accepting the line-budget variance, and accepting the local
+  free-threaded test result as an exception if a clean `make test` cannot be
+  obtained here. If the owner declines either, that decision reopens the task.
 - [ ] Final gate sweep and PR delivery.
 
 ## Surprises & discoveries
@@ -669,11 +681,11 @@ for incomplete gates; queued or timed-out work is not a pass.
 
   | Category      | Budget    | Actual      | File budget | Files |
   | ------------- | --------- | ----------- | ----------- | ----- |
-  | Documentation | 700 lines | 958 lines   | 6           | 6     |
-  | Code          | 450 lines | 1,012 lines | 7           | 7     |
+  | Documentation | 700 lines | 966 lines   | 6           | 6     |
+  | Code          | 450 lines | 1,021 lines | 7           | 7     |
 
-  Both file-count budgets are met; both line budgets are exceeded, by 258 and
-  562 lines. The overrun is concentrated in executed example fences and the
+  Both file-count budgets are met; both line budgets are exceeded, by 266 and
+  571 lines. The overrun is concentrated in executed example fences and the
   verification harness, not in prose: prose was cut three times already.
 
   The line budgets are not reachable without deleting work this same plan
