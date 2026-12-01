@@ -58,6 +58,16 @@ libraries. Use the links below to explore each topic.
 - [adrs/adr-0012-message-interpolation-and-layout-styles.md][adr0012]
   - Proposes caller-side interpolation after level admission and independent
     brace record layouts, with explicit compatibility boundaries.
+- [adrs/adr-0014-python-call-site-fields.md][adr0014]
+  - Captures Python call-site fields before dispatch and records the
+    acceptance sequence for issue #728.
+- [adrs/adr-0015-opt-in-level-inheritance.md][adr0015]
+  - Proposes explicit level inheritance and defines the acceptance sequence
+    for the RFC and phase 3 implementation tasks.
+- [adrs/adr-0016-explicit-brace-formatter-layouts.md][adr0016]
+  - Assesses explicit brace layouts against CPython and picologging and
+    records the acceptance sequence for the layout RFC and phase 3 roadmap
+    work.
 
 - [adrs/adr-0001-python-exception-logging.md](./adrs/adr-0001-python-exception-logging.md)
   - Proposes support for `exc_info` and `stack_info` in the Python logging API.
@@ -153,3 +163,4 @@ libraries. Use the links below to explore each topic.
 [adr0013]: ./adrs/adr-0013-per-handler-level-thresholds.md
 [adr0014]: ./adrs/adr-0014-python-call-site-fields.md
 [adr0015]: ./adrs/adr-0015-opt-in-level-inheritance.md
+[adr0016]: ./adrs/adr-0016-explicit-brace-formatter-layouts.md
