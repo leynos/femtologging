@@ -2563,9 +2563,12 @@ runs after the cap deliberately: the stream handler's sender sits behind a
 mutex, and sampling the clock while holding it would make one flush wait on
 another thread's flush. The stream, socket and HTTP handlers call
 `flush_handler_until`; the file handler composes `flush_command_until` directly
-because its budget is fixed and it has no drops to carry. Production passes
-`Instant::now` as the clock, while tests pass a scripted source so the budget
-handed to each wait can be shown to shrink deterministically.
+because its budget is fixed and it has no drops to carry. `flush_handler_until`
+restores the count exactly once, and only for `QueueFlushFailure::Enqueue`; an
+acknowledgement timeout means the marker was accepted, so its count belongs to
+the worker and must not be restored. Production passes `Instant::now` as the
+clock, while tests pass a scripted source so the budget handed to each wait can
+be shown to shrink deterministically.
 
 The file handler's composition is `rust_extension/src/handlers/file/flush.rs`.
 A file-handler flush travels the same queue as a record, so its acknowledgement
@@ -2629,9 +2632,14 @@ instead makes the flush report an acknowledgement timeout. The count is taken
 only after a queue was found, because taking it is destructive: a handler whose
 worker has gone must leave the drops pending for the next flush. If the marker
 never entered the queue, `flush_handler_until` hands the count back through the
-`PendingDrops` restore half. `warn_if_due` keeps suppressed drops pending until
-the interval expires, and `RateLimitedWarner::flush` reports every pending
-count immediately, so neither path loses a drop.
+`PendingDrops` restore half. That restore happens exactly once, and only for an
+enqueue refusal: an acknowledgement timeout means the marker was accepted, so
+its count has already moved to the worker. `warn_if_due` keeps suppressed drops
+pending until the interval expires, and `RateLimitedWarner::flush` reports
+every pending count immediately, so neither path loses a drop while the
+counters are below `SATURATED_DROP_COUNT`. An invoked callback is a reporting
+attempt, not a confirmed delivery, so a count it received must not be restored
+either.
 
 Every consumer reports a cumulative figure. The handlers word it "since the
 last report" rather than "in the last interval": a suppressed interval carries
@@ -2642,6 +2650,26 @@ when it claimed it, which for a worker-side report precedes the sink write; a
 drop recorded after that take, and before the callback runs, belongs to the
 next report. A count another caller has already taken is not included even if
 that caller has not reported it yet.
+
+The counters are finite. `record_drop` and `restore_drops` clamp at
+`SATURATED_DROP_COUNT` (`u64::MAX`) inside the atomic retry loop, and
+`take_pending` merges the two swapped values with `saturating_add`. `u64::MAX`
+therefore means "at least this many". Saturation is a defensive boundary that
+stops the accounting wrapping to zero; it is not a claim that realistic
+workloads reach it. Every warning formatter for a drop count passes that count
+through `rate_limited_warner::render_drop_count`, which renders ordinary values
+as plain decimal and the saturated value as `at least 18446744073709551615`. The
+`u64` transport and callback signature are unchanged.
+
+Ownership follows from the destructive take: the returned count belongs to the
+caller. A refusal known before the attempt either takes nothing (the Python
+filter acquires its recursion guard before `warn_if_due`) or restores exactly
+once (a flush marker that never entered its queue). Restoring after a callback
+ran or a marker was accepted would double-count. While no counter is saturated,
+`produced = reported + pending + in_flight`; beyond saturation the same sum is
+a lower bound. The individual operations are atomic, but there is no
+single-snapshot transaction across `dropped`, `retry_drops` and `last_warn`,
+and no strict guarantee of one callback per interval.
 
 `http_handler/queue.rs` owns `warn_drops_naming_cause`, `flush_drops`,
 `flush_drops_naming_cause` and `warn_cumulative_drops`;

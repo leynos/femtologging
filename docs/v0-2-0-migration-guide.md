@@ -658,8 +658,11 @@ If alerts match femtologging's own warnings, update the patterns:
 
 A drop count now covers every drop since the previous report, including those
 held back while warnings were rate-limited, and `flush()`, `close()`, or
-destruction reports any count still held back. An HTTP failure no longer names
-the endpoint, so identify the handler instead; each handler has exactly one.
+destruction reports any count still held back. The count is exact below
+`u64::MAX`; at that saturation boundary the report says
+`at least 18446744073709551615`, a lower bound that realistic workloads do not
+reach. An HTTP failure no longer names the endpoint, so identify the handler
+instead; each handler has exactly one.
 
 ## 20. Refuse filter factories in untrusted configuration
 

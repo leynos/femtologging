@@ -589,7 +589,10 @@ its work on the worker thread.
 Dropped records are reported as
 `FemtoStreamHandler: 12 log records dropped since the last report`. The count
 includes drops held back while warnings were rate-limited, and `flush()`,
-`close()`, and dropping the handler report any count still held back.
+`close()`, and dropping the handler report any count still held back. The count
+is exact while it is below `u64::MAX`. At that saturation boundary the warning
+reads `at least 18446744073709551615` instead, which is a lower bound rather
+than an exact total; realistic workloads do not approach it.
 
 ### Write to a file
 
@@ -828,8 +831,8 @@ handler.close()
   its own. `close()` does not wait for it beyond the write timeout.
 - Dropped records are reported as
   `FemtoSocketHandler dropped 12 records since the last report`, with the same
-  `; triggering cause: ...` suffix, held-back counts, and close-time report as
-  the [HTTP handler](#send-records-over-http).
+  `; triggering cause: ...` suffix, held-back counts, saturation rendering, and
+  close-time report as the [HTTP handler](#send-records-over-http).
 - Both `flush()` and `close()` release the GIL while they wait, so other
   Python threads keep running.
 
@@ -909,12 +912,14 @@ handler.close()
   `FemtoHTTPHandler dropped 12 records since the last report`, followed by
   `; triggering cause: ...` when one drop prompted the report. The count
   includes drops held back while warnings were rate-limited. `flush()`,
-  `close()`, and dropping the handler report any count still held back.
-  `close()` makes that report before its deadline starts, and warns again after
-  the deadline if it has to abandon the worker. Neither warning is covered by
-  the deadline, and nor is joining a worker that did acknowledge, so worker
-  cleanup or a slow destination for femtologging's own warnings can hold
-  `close()` up.
+  `close()`, and dropping the handler report any count still held back. The
+  count is exact below `u64::MAX`; at that saturation boundary the report reads
+  `at least 18446744073709551615`, a lower bound rather than an exact total.
+  Realistic workloads do not approach it. `close()` makes that report before
+  its deadline starts, and warns again after the deadline if it has to abandon
+  the worker. Neither warning is covered by the deadline, and nor is joining a
+  worker that did acknowledge, so worker cleanup or a slow destination for
+  femtologging's own warnings can hold `close()` up.
 - Both `flush()` and `close()` release the GIL while they wait, so other
   Python threads keep running.
 - The handler ignores the HTTP client's own diagnostics, so a delivery cannot
@@ -2039,9 +2044,12 @@ Python filter callback 'function' ignored enrichment: enrichment key 'payload' h
 ```
 
 Warnings are rate-limited, and each drop warning counts every drop since the
-previous report. When a logger is destroyed, it reports any count still held
-back: `FemtoLogger: dropped 12 records; reported by flush` for records counted
-by `get_dropped()`, and
+previous report, exactly while the count is below `u64::MAX`. At that
+saturation boundary the count is a lower bound and the warning says
+`at least 18446744073709551615` instead; realistic workloads do not approach
+it. When a logger is destroyed, it reports any count still held back:
+`FemtoLogger: dropped 12 records; reported by flush` for records counted by
+`get_dropped()`, and
 `FemtoLogger: dropped 12 records after context capture failed` for those
 counted by `get_context_capture_failures()`. `flush_handlers()` does not report
 these counts itself, so that a slow destination for warnings cannot push it
@@ -2184,7 +2192,8 @@ truncation and omission through a rate-limited warning on standard error. Its
 count is tracing captures (event, span creation, span update or event merge)
 that truncated or omitted data, not whole records, so it is separate from
 `get_context_dropped()`; an event whose fields are truncated and whose span
-merge also loses data counts as two captures.
+merge also loses data counts as two captures. The count is exact below
+`u64::MAX`; at that saturation boundary it is reported as a lower bound.
 
 ### Validate exception schema versions
 

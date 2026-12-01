@@ -295,3 +295,43 @@ fn destruction_reports_drops_held_back_by_the_warning_interval() {
         "destruction should report the suppressed drop exactly once",
     );
 }
+
+/// A saturated capacity warning is rendered as a lower bound.
+///
+/// The callback still receives the saturated `u64` unchanged; only the rendered
+/// text carries the `at least` qualifier.
+#[test]
+#[serial]
+fn a_saturated_capacity_warning_is_rendered_as_a_lower_bound() {
+    let (logger, started_rx, release_tx) = blocked_logger();
+    logger.drop_warner.restore_drops(u64::MAX);
+    assert!(
+        logger
+            .log(FemtoLevel::Info, "occupies the only permit")
+            .is_some(),
+    );
+    started_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("the worker should start handling the first record");
+
+    assert!(logger.log(FemtoLevel::Info, "cannot fit").is_some());
+    assert_eq!(
+        count_warnings(
+            &take_logged_messages(),
+            concat!(
+                "FemtoLogger: dropped at least 18446744073709551615 records; ",
+                "dispatch capacity exhausted"
+            ),
+        ),
+        1,
+        "a saturated count must render as a lower bound",
+    );
+
+    release_tx
+        .send(())
+        .expect("the worker should still be waiting for its first record");
+    assert!(
+        logger.flush_handlers(),
+        "the accepted record should drain after the handler is released",
+    );
+}

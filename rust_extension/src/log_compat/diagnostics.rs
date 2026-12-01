@@ -13,7 +13,7 @@ use log::Record;
 use pyo3::prelude::*;
 
 use crate::manager;
-use crate::rate_limited_warner::{DEFAULT_WARN_INTERVAL, RateLimitedWarner};
+use crate::rate_limited_warner::{DEFAULT_WARN_INTERVAL, RateLimitedWarner, render_drop_count};
 
 use super::normalize_target;
 
@@ -160,10 +160,15 @@ pub(super) fn lookup_failure_message(diagnostic: &LookupFailureDiagnostic<'_>) -
         count,
     } = diagnostic;
     format!(
-        "femtologging: {reason} {} (normalized {}); falling back to root: {detail}; \
-         {count} record(s) affected since the last warning",
+        concat!(
+            "femtologging: {} {} (normalized {}); falling back to root: {}; ",
+            "{} record(s) affected since the last warning"
+        ),
+        reason,
         manager::describe_name(target),
         manager::describe_name(normalized),
+        detail,
+        render_drop_count(*count),
     )
 }
 

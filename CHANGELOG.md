@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Saturate dropped-record and retry counters at `u64::MAX` instead of wrapping,
+  and render a saturated count as `at least 18446744073709551615` in every
+  warning, so a long-lived process can no longer report a nonzero drop count as
+  zero. The boundary is defensive; realistic workloads do not reach it. A
+  Python callback-failure warning refused by its recursion guard now leaves its
+  count pending instead of taking and discarding it
+  ([#692](https://github.com/leynos/femtologging/issues/692)).
+
 ## [0.2.0-beta1] - 2026-11-28
 
 _First pre-release of 0.2.0. Applications upgrading from 0.1 should follow the
@@ -89,8 +101,9 @@ thread's `flush()` or `close()` on a socket or HTTP handler raises
 - Bound the whole of `flush_handlers()` by one two-second deadline
   ([#531](https://github.com/leynos/femtologging/pull/531)).
 - Count every drop since the previous report in drop warnings, and report
-  held-back counts at flush, close, and destruction
-  ([#613](https://github.com/leynos/femtologging/pull/613)).
+  held-back counts at flush, close, and destruction. These counts are exact
+  below `u64::MAX`; the Unreleased section makes that boundary saturate instead
+  of wrap ([#613](https://github.com/leynos/femtologging/pull/613)).
 - Bound `FemtoStreamHandler.flush()` by one flush timeout instead of two, and
   let `close()` return at that timeout instead of joining the worker thread
   ([#594](https://github.com/leynos/femtologging/pull/594)).
@@ -158,6 +171,8 @@ thread's `flush()` or `close()` on a socket or HTTP handler raises
   test every example in the README and guides
   ([#543](https://github.com/leynos/femtologging/pull/543)).
 
+<!-- The Fixed category repeats in each release section. -->
+<!-- markdownlint-disable-next-line MD024 -->
 ### Fixed
 
 - Release the GIL while `flush_handlers()` and each built-in handler's `flush()`

@@ -8,6 +8,8 @@
 
 use log::warn;
 
+use crate::rate_limited_warner::render_drop_count;
+
 /// Report that `count` records were dropped by this handler.
 ///
 /// Shaped to be passed directly as the reporting closure of
@@ -35,7 +37,10 @@ use log::warn;
 /// [`RateLimitedWarner::warn_if_due`]: crate::rate_limited_warner::RateLimitedWarner::warn_if_due
 /// [`RateLimitedWarner::flush`]: crate::rate_limited_warner::RateLimitedWarner::flush
 pub(super) fn warn_dropped(count: u64) {
-    warn!("FemtoStreamHandler: {count} log records dropped since the last report");
+    warn!(
+        "FemtoStreamHandler: {} log records dropped since the last report",
+        render_drop_count(count)
+    );
 }
 
 #[cfg(test)]
@@ -43,7 +48,10 @@ mod tests {
     //! Tests for the stream handler's shutdown reporting.
 
     use crate::formatter::DefaultFormatter;
+    use crate::handlers::file::test_support::{install_test_logger, take_logged_messages};
     use crate::stream_handler::FemtoStreamHandler;
+
+    use super::warn_dropped;
 
     /// The Python `close()` path calls `take_shutdown` directly, so the flush
     /// must live there: the Python object stays alive after `handler.close()`,
@@ -61,5 +69,36 @@ mod tests {
             "shutdown must report the drops still pending",
         );
         shutdown.wait();
+    }
+
+    /// A saturated count is rendered as a lower bound.
+    #[test]
+    #[serial_test::serial]
+    fn a_saturated_count_is_rendered_as_a_lower_bound() {
+        install_test_logger();
+        warn_dropped(u64::MAX);
+        warn_dropped(u64::MAX - 1);
+
+        let messages: Vec<String> = take_logged_messages()
+            .into_iter()
+            .map(|entry| entry.message)
+            .collect();
+        let saturated = concat!(
+            "FemtoStreamHandler: at least 18446744073709551615 log records ",
+            "dropped since the last report"
+        );
+        let exact_below_saturation =
+            "FemtoStreamHandler: 18446744073709551614 log records dropped since the last report";
+
+        assert!(
+            messages.iter().any(|message| message == saturated),
+            "a saturated count must render as a lower bound: {messages:?}",
+        );
+        assert!(
+            messages
+                .iter()
+                .any(|message| message == exact_below_saturation),
+            "a count one below saturation must stay exact: {messages:?}",
+        );
     }
 }

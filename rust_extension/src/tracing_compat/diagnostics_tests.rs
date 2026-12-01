@@ -91,12 +91,29 @@ fn the_message_is_a_single_bounded_line() {
 }
 
 #[test]
+fn a_saturated_count_is_rendered_as_a_lower_bound() {
+    let message = capture_loss_message(u64::MAX);
+    assert!(
+        message.contains("at least 18446744073709551615 tracing captures"),
+        "a saturated count must render as a lower bound: {message}"
+    );
+
+    let below = capture_loss_message(u64::MAX - 1);
+    assert!(
+        below.contains("18446744073709551614 tracing captures"),
+        "a count one below saturation must stay exact: {below}"
+    );
+}
+
+#[test]
 fn the_count_is_the_only_variable_part() {
     let smallest = capture_loss_message(1);
     let largest = capture_loss_message(u64::MAX);
+    // The saturated value adds the fixed `at least ` qualifier (9 bytes) on top
+    // of the 19 extra decimal digits.
     assert!(
-        largest.len() - smallest.len() <= 20,
-        "only the decimal count may grow, got {} and {} bytes",
+        largest.len() - smallest.len() <= 30,
+        "only the rendered count may grow, got {} and {} bytes",
         smallest.len(),
         largest.len()
     );

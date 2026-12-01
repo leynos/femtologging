@@ -30,7 +30,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use crate::rate_limited_warner::{DEFAULT_WARN_INTERVAL, RateLimitedWarner};
+use crate::rate_limited_warner::{DEFAULT_WARN_INTERVAL, RateLimitedWarner, render_drop_count};
 
 /// Upper bounds of the finite flush-duration histogram buckets, in microseconds.
 ///
@@ -161,7 +161,10 @@ impl FlushMetrics {
         self.bridge_failures.fetch_add(1, Ordering::Relaxed);
         self.bridge_failure_warner.record_drop();
         self.bridge_failure_warner.warn_if_due(|count| {
-            log::warn!("femtologging: {count} logger flush(es) failed during a log-bridge flush");
+            log::warn!(
+                "femtologging: {} logger flush(es) failed during a log-bridge flush",
+                render_drop_count(count)
+            );
         });
     }
 
@@ -179,7 +182,8 @@ impl FlushMetrics {
         self.timeout_warner.record_drop();
         self.timeout_warner.warn_if_due(|count| {
             log::warn!(
-                "femtologging: {count} flush acknowledgement timeout(s) since the last warning"
+                "femtologging: {} flush acknowledgement timeout(s) since the last warning",
+                render_drop_count(count)
             );
         });
     }
@@ -188,7 +192,10 @@ impl FlushMetrics {
     fn warn_handler_failures(&self) {
         self.handler_failure_warner.record_drop();
         self.handler_failure_warner.warn_if_due(|count| {
-            log::warn!("femtologging: {count} handler flush failure(s) since the last warning");
+            log::warn!(
+                "femtologging: {} handler flush failure(s) since the last warning",
+                render_drop_count(count)
+            );
         });
     }
 

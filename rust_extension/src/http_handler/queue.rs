@@ -17,7 +17,7 @@ use log::warn;
 use crate::{
     handler::{HandlerError, report_drops_then_acknowledge},
     log_record::FemtoLogRecord,
-    rate_limited_warner::RateLimitedWarner,
+    rate_limited_warner::{RateLimitedWarner, render_drop_count},
 };
 
 /// Commands processed by the worker thread.
@@ -93,9 +93,13 @@ pub(crate) fn warn_cumulative_drops(count: u64, cause: Option<&str>) {
                 "FemtoHTTPHandler dropped {} records since the last report; ",
                 "triggering cause: {}"
             ),
-            count, cause
+            render_drop_count(count),
+            cause
         ),
-        None => warn!("FemtoHTTPHandler dropped {count} records since the last report"),
+        None => warn!(
+            "FemtoHTTPHandler dropped {} records since the last report",
+            render_drop_count(count)
+        ),
     }
 }
 

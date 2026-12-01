@@ -27,7 +27,9 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use crate::rate_limited_warner::{Clock, DEFAULT_WARN_INTERVAL, RateLimitedWarner, SystemClock};
+use crate::rate_limited_warner::{
+    Clock, DEFAULT_WARN_INTERVAL, RateLimitedWarner, SystemClock, render_drop_count,
+};
 
 use super::capture_budget::{
     MAX_CONTEXT_KEYS, MAX_KEY_BYTES, MAX_SPAN_DEPTH, MAX_TOTAL_BYTES, MAX_TRACING_MESSAGE_BYTES,
@@ -110,12 +112,21 @@ pub(crate) fn default_reporter() -> &'static CaptureReporter {
 /// application logged, and cannot forge a record boundary in stderr.
 pub(crate) fn capture_loss_message(count: u64) -> String {
     format!(
-        "femtologging: tracing capture limit reached; {count} tracing captures \
-         (event, span creation, span update or event merge) that truncated or omitted \
-         data since the last warning; limits are {MAX_CONTEXT_KEYS} keys, \
-         {MAX_KEY_BYTES}-byte keys, {MAX_VALUE_BYTES}-byte values, \
-         {MAX_TOTAL_BYTES}-byte payloads, {MAX_SPAN_DEPTH} spans and \
-         {MAX_TRACING_MESSAGE_BYTES}-byte messages"
+        concat!(
+            "femtologging: tracing capture limit reached; {} tracing captures ",
+            "(event, span creation, span update or event merge) that truncated or omitted ",
+            "data since the last warning; limits are {} keys, ",
+            "{}-byte keys, {}-byte values, ",
+            "{}-byte payloads, {} spans and ",
+            "{}-byte messages"
+        ),
+        render_drop_count(count),
+        MAX_CONTEXT_KEYS,
+        MAX_KEY_BYTES,
+        MAX_VALUE_BYTES,
+        MAX_TOTAL_BYTES,
+        MAX_SPAN_DEPTH,
+        MAX_TRACING_MESSAGE_BYTES,
     )
 }
 

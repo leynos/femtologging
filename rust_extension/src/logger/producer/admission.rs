@@ -2,6 +2,8 @@
 
 use log::warn;
 
+use crate::rate_limited_warner::render_drop_count;
+
 #[cfg(not(loom))]
 use super::super::DispatcherError;
 use super::super::dispatcher::AdmissionRefusal;
@@ -117,7 +119,10 @@ impl FemtoLogger {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.drop_warner.record_drop();
         self.drop_warner.warn_if_due(|count| {
-            warn!("FemtoLogger: dropped {count} records; dispatch capacity exhausted");
+            warn!(
+                "FemtoLogger: dropped {} records; dispatch capacity exhausted",
+                render_drop_count(count)
+            );
         });
     }
 
@@ -128,7 +133,14 @@ impl FemtoLogger {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.drop_warner.record_drop();
         self.drop_warner.warn_if_due(|count| {
-            warn!("FemtoLogger: dropped {count} records; could not start the process-local dispatch pool: {error}");
+            warn!(
+                concat!(
+                    "FemtoLogger: dropped {} records; could not start the ",
+                    "process-local dispatch pool: {}"
+                ),
+                render_drop_count(count),
+                error
+            );
         });
     }
 }
