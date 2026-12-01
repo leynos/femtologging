@@ -1,4 +1,8 @@
 //! Rate-limited, recursion-resistant warnings for callback failures.
+//!
+//! A scope guard releases the re-entrancy flag when the warning callback
+//! returns or unwinds, so a failing callback cannot leave later warnings
+//! suppressed. An abort runs no destructors and therefore releases nothing.
 
 use std::fmt;
 use std::sync::Arc;
@@ -15,6 +19,9 @@ struct CallbackFailureWarningState {
     /// Counts callback failures and decides when a warning is due.
     rate_limiter: RateLimitedWarner,
     /// Prevents a warning callback from recursively reporting another warning.
+    ///
+    /// The guard resets it when the callback returns or unwinds; an abort
+    /// leaves it set because destructors do not run.
     warning_active: AtomicBool,
 }
 
@@ -23,9 +30,19 @@ impl CallbackFailureWarner {
     pub(super) fn report(&self, mut warning: impl FnMut(u64)) {
         self.0.rate_limiter.record_drop();
         self.0.rate_limiter.warn_if_due(|failure_count| {
-            let Some(_guard) = WarningActiveGuard::acquire(&self.0.warning_active) else {
+            if self
+                .0
+                .warning_active
+                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                .is_err()
+            {
                 return;
-            };
+            }
+            // `Always` cleanup runs on return and unwind alike, so the flag is
+            // released however the callback ends, short of an abort.
+            let _reset = scopeguard::guard(&self.0.warning_active, |active| {
+                active.store(false, Ordering::Release);
+            });
             warning(failure_count);
         });
     }
@@ -46,21 +63,6 @@ impl fmt::Debug for CallbackFailureWarner {
     }
 }
 
-/// Resets the warning re-entrancy flag when the guarded callback returns.
-struct WarningActiveGuard<'a>(&'a AtomicBool);
-
-impl WarningActiveGuard<'_> {
-    /// Acquire exclusive warning-callback activity, or return `None` if already active.
-    fn acquire(active: &AtomicBool) -> Option<WarningActiveGuard<'_>> {
-        active
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .ok()
-            .map(|_| WarningActiveGuard(active))
-    }
-}
-
-impl Drop for WarningActiveGuard<'_> {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
-    }
-}
+#[cfg(test)]
+#[path = "python_callback_warning_tests.rs"]
+mod tests;
