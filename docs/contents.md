@@ -51,6 +51,10 @@ libraries. Use the links below to explore each topic.
 
 ## Architecture decision records
 
+- [adrs/adr-0013-explicit-brace-formatter-layouts.md][adr0013]
+  - Assesses explicit brace layouts against CPython and picologging and records
+    the acceptance sequence for the layout RFC and phase 3 roadmap work.
+
 - [adrs/adr-0012-message-interpolation-and-layout-styles.md][adr0012]
   - Proposes caller-side interpolation after level admission and independent
     brace record layouts, with explicit compatibility boundaries.
@@ -138,3 +142,5 @@ libraries. Use the links below to explore each topic.
 
 [message-design]: ./message-interpolation-and-layout-design.md
 [adr0012]: ./adrs/adr-0012-message-interpolation-and-layout-styles.md
+
+[adr0013]: ./adrs/adr-0013-explicit-brace-formatter-layouts.md
