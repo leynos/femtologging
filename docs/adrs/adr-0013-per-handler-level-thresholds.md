@@ -1,0 +1,229 @@
+# Architectural decision record (ADR) 0013: per-handler level thresholds
+
+## Status
+
+Proposed. Maintainer acceptance is pending. This record recommends a decision
+for [issue #727][issue]; it does not authorize runtime implementation. An RFC
+follows acceptance of this ADR. Phase 3 roadmap entries and dependent issues
+follow acceptance of that RFC, not merely publication of either draft.
+
+## Date
+
+2026-12-01.
+
+## Context and problem statement
+
+One logger must be able to send diagnostic records to a file while sending only
+errors and critical events to an alerts sink. Raising the logger threshold
+removes lower-severity records from both destinations. A handler threshold must
+therefore be independent of the logger threshold.
+
+At baseline `c2e5f6b8`, `femtologging/config.py` rejects handler `level` in
+`_validate_unsupported_features`; `file_config.py` rejects the same option in
+`_check_unsupported_handler_options`. `LevelFilterBuilder.with_max_level`
+implements an upper bound, not a minimum severity. The [user's guide][users]
+describes this limitation. The migration guide cited by the issue is on the
+[draft migration branch][migration], not this baseline.
+
+There is already a supported exception: `StdlibHandlerAdapter.handle_record`
+checks the wrapped Python handler's level after converting native levels to
+stdlib numbers. That check runs during Python-backed worker dispatch. This
+proposal does not move or remove it.
+
+The native producer already evaluates configured handler filter chains through
+`logger/producer/handler_filters.rs::filter_handler_attachment`, including
+ancestor dispatch. Accepted handlers receive record snapshots when filter
+chains exist. The accepted handler-filter addendum to [ADR-0003][filters]
+requires producer evaluation, ordered enrichment, and independent snapshots. A
+threshold must preserve these contracts.
+
+CPython 3.13.0 `Logger.callHandlers` and picologging 0.9.3
+`Logger_logAndHandle` compare each record's severity with each handler's
+threshold before calling that handler, including handlers on ancestors. Neither
+traversal reapplies ancestor logger thresholds.[^1][^2] These are semantic
+reference points, not claims of complete API equivalence.
+
+## Decision drivers
+
+- Configure independent destinations without suppressing their siblings.
+- Decide native handler eligibility before the logging call returns.
+- Keep configured callback filters and their side effects on the producer.
+- Give all supported configuration front ends one threshold meaning.
+- Keep native level numbers distinct from stdlib severity numbers.
+- Preserve the existing queue, delivery, and adapter contracts.
+
+## Proposed direction
+
+Adopt a first-class, configuration-time minimum level on native handlers.
+Represent an absent threshold as no additional restriction. Check it on the
+producer before that handler's configured filter chain and before dispatcher
+queue admission. Rejecting one handler must not prevent sibling or ancestor
+handlers from being considered.
+
+The effective predicate is the conjunction of the originating logger's gate,
+this handler's minimum, and this handler's filters. A handler threshold cannot
+resurrect a record rejected by the originating logger. Threshold rejection
+skips that handler's callbacks and produces no queue-overflow event. It does
+not promise that message construction, logger filters, or exception capture
+were avoided.
+
+Store one canonical threshold per built handler. Do not retain both a hidden
+minimum filter and a field that can drift apart. Explicit level filters remain
+independent predicates: a handler minimum of `ERROR` combined with an explicit
+maximum filter of `WARN` deliberately accepts nothing. No option wins by
+precedence. Configuration tooling must document this intersection; it must not
+silently rewrite or reorder the user's filter chain.
+
+The first implementation configures thresholds at construction or full
+configuration replacement. Live handler `setLevel()` mutation, incremental
+configuration, and a cross-handler atomic update operation are deferred. This
+is useful configuration parity, not full mutable stdlib Handler parity.
+
+## Scope and requirements
+
+### Functional requirements
+
+- **HT-1:** The same logger can deliver `DEBUG` and above to one handler and
+  `ERROR` and above to another, with inclusive boundaries.
+- **HT-2:** `dictConfig`, `fileConfig`, every native `*HandlerBuilder`, and
+  direct Rust handler configuration express the same minimum predicate.
+- **HT-3:** Thresholds precede configured handler filters on direct and
+  ancestor dispatch. Existing enrichment and snapshot order remains intact.
+- **HT-4:** Explicit filters compose by conjunction; threshold state has one
+  runtime owner and is not mirrored in a synthetic filter.
+- **HT-5:** Omission preserves current routing. Invalid configuration fails
+  before replacing the active runtime configuration.
+
+### Technical requirements
+
+The RFC must name the owner, construction paths, and producer access seam for
+this canonical state. It must cover the file and stream `HandlerConfig` types
+separately, plus socket and HTTP configuration, rotating handlers, Python
+bindings, serialization, and type stubs. `CommonBuilder`, `HandlerBuilder`,
+`FemtoHandlerTrait`, and the existing handler-selection function are reuse
+points; a new general filtering subsystem is unnecessary.
+
+Direct Rust `handle` calls and calls routed through the dispatcher must have
+explicitly distinguished contracts. The dispatcher must carry its producer
+selection forward rather than repeat a mutable decision in a worker. Queue
+saturation and emission failure remain separate from eligibility; a synchronous
+logging return value is not a delivery receipt.
+
+HTTP thresholds belong in the builder and Rust surface. Adding an HTTP class to
+dictionary or INI configuration is outside this decision. The RFC must preserve
+those existing front-end limits rather than imply universal handler class
+support.
+
+### Level-number semantics
+
+Native record numbers remain `TRACE=0`, `DEBUG=1`, `INFO=2`, `WARN=3`,
+`ERROR=4`, and `CRITICAL=5`. The selected public threshold syntax uses native
+`FemtoLevel` values in Rust and enum values or recognized names in Python.
+Dictionary and INI configuration use names. `WARNING` aliases `WARN`. Raw
+integers are rejected rather than guessed to be native or stdlib values.
+
+Omitting `level` means unrestricted. The handler-specific name `NOTSET` also
+means unrestricted; it never consults an ancestor logger. It is not a new
+record severity. `TRACE` is the minimum native severity and therefore also
+accepts every native record, but remains a concrete severity.
+
+The existing outbound stdlib adapter translates native numbers to stdlib
+numbers: `DEBUG` to 10, `INFO` to 20, `WARN` to 30, `ERROR` to 40, and
+`CRITICAL` to 50. Its TRACE convention remains 5. This translation must not be
+applied to native record storage or serialization. Arbitrary stdlib numeric
+thresholds and user-defined severity levels are out of scope.
+
+## Options considered
+
+### Retain logger-only thresholds
+
+Rejected. Moving the gate onto the logger changes every destination and fails
+HT-1. Wrapping a stdlib handler remains a working migration option, but does
+not supply native configuration parity.
+
+### Translate handler levels into hidden level filters
+
+Rejected as the public model. It reuses predicate evaluation, but a generated
+filter needs reserved identity, ordering, serialization, and replacement rules.
+An explicit field expresses the independent threshold directly and avoids a
+second representation that can disagree with it. Ordinary level filters remain
+useful for bands and deliberately ordered filtering.
+
+### Check thresholds in handler workers
+
+Rejected for native configuration. This consumes dispatcher capacity for
+ineligible handlers and runs configured handler callbacks before learning that
+the threshold rejects the record. It also makes later mutation capable of
+changing an already queued record's routing. The existing wrapped stdlib
+handler check remains an explicitly separate interoperability boundary.
+
+### Add mutable thresholds immediately
+
+Deferred. Shared handlers, in-flight records, and updates during callback
+execution need a documented observation point. Construction-time state avoids
+that new concurrency contract while satisfying the configuration use case.
+
+## Relationship to pull request #740
+
+[PR #740][interim] is open at head `7102578da8e7b7faf013bd23f6e4bc397257cfc5`
+on 2026-12-01. It adds inclusive minimum and maximum level-filter bounds and
+rejects an inverted band within a single filter. It is not implemented in the
+baseline inspected here.
+
+This decision supersedes the need to use a minimum filter solely to express a
+native handler's minimum threshold, once the threshold implementation ships. It
+does not supersede or remove `LevelFilterBuilder.with_min_level`: explicit
+bands and ordered filter use remain valid. A band invalid within one filter
+remains an error; an empty intersection of independent valid predicates is a
+valid configuration. #740 is not a prerequisite for storing a first-class
+threshold. Its final merge state and APIs must be rechecked before the RFC and
+implementation are finalized.
+
+## Consequences and validation obligations
+
+Every considered handler adds a producer-side comparison. No performance gain
+is asserted. The RFC must specify measurements for omitted thresholds, enabled
+thresholds, rejected destinations, and fan-out, with the baseline and candidate
+using identical build and queue settings.
+
+Verification must cover the finite native severity matrix, rejection before
+callback side effects, sibling independence, ancestor routing, a shared
+handler, unchanged snapshots, and unchanged queue-drop accounting. Invalid
+inputs must leave active routing intact. A negative control that moves the gate
+after callbacks must fail the ordering check; one that gates the logger instead
+must fail the two-destination case. These are future implementation
+obligations, not checks passed by this documentation change.
+
+## Migration plan and acceptance sequence
+
+1. Review and accept this ADR, resolving first-class state versus filter sugar
+   and the configuration-only scope.
+2. Write and accept an RFC defining APIs, state ownership, dispatch ordering,
+   validation, compatibility boundaries, and verification obligations.
+3. Add a phase 3 roadmap step and file implementation tasks with dependencies.
+   Sequence shared state and producer selection before configuration adapters,
+   and require parity, migration documentation, and performance evidence before
+   declaring the feature complete. Do not mark implementation tasks complete
+   merely because the design is accepted.
+4. Merge the accepted ADR and RFC and record the filed tasks on #727. Only then
+   does the design issue meet its acceptance criteria. Production work occurs
+   in separate pull requests.
+
+## Outstanding decisions
+
+Maintainer acceptance of this proposed direction and scope remains pending. The
+RFC must resolve the exact direct-call boundary and construction APIs before
+roadmap work is authorized. Neither a draft PR nor an automated review
+constitutes that acceptance.
+
+[issue]: https://github.com/leynos/femtologging/issues/727
+[migration]: https://github.com/leynos/femtologging/blob/4-2-2-migration-guidance-for-existing-picologging-adopters/docs/picologging-migration-guide.md
+[users]: ../users-guide.md
+[filters]: adr-0003-python-stdlib-filter-parity.md
+[interim]: https://github.com/leynos/femtologging/pull/740
+
+[^1]: [CPython 3.13.0 logging implementation](https://github.com/python/cpython/blob/v3.13.0/Lib/logging/__init__.py),
+    `Logger.callHandlers`.
+
+[^2]: [picologging 0.9.3 logger implementation](https://github.com/microsoft/picologging/blob/0.9.3/src/picologging/logger.cxx),
+    `Logger_logAndHandle`.
