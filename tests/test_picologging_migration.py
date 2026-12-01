@@ -32,6 +32,7 @@ from tests.documentation_examples import (
 )
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
     from pathlib import Path
 
     from syrupy.assertion import SnapshotAssertion
@@ -85,33 +86,38 @@ def test_source_examples_and_checks_agree() -> None:
     assert not problems, f"routing disagreements: {problems}"
 
 
-def test_an_unknown_source_identifier_is_reported(
+@pytest.mark.parametrize(
+    ("adjust", "expected"),
+    [
+        pytest.param(
+            lambda registered: registered - {SOURCE_EXAMPLES[0].id},
+            "not registered",
+            id="unregistered-source",
+        ),
+        pytest.param(
+            lambda registered: registered | {"picologging-before-retired"},
+            "no longer published",
+            id="stale-registration",
+        ),
+    ],
+)
+def test_registration_mismatch_is_reported(
+    adjust: cabc.Callable[[frozenset[str]], frozenset[str]],
+    expected: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A published source fence with no registered check fails the routing."""
+    """A registration that disagrees with the guide fails the routing.
+
+    The two directions are the same defect seen from each side, so they share
+    one case table: a published fence with no registration, and a registration
+    with no published fence.
+    """
     monkeypatch.setattr(
-        baseline,
-        "BASELINE_EXAMPLE_IDS",
-        baseline.BASELINE_EXAMPLE_IDS - {SOURCE_EXAMPLES[0].id},
+        baseline, "BASELINE_EXAMPLE_IDS", adjust(baseline.BASELINE_EXAMPLE_IDS)
     )
     problems = [problem.describe() for problem in baseline.routing_failures()]
-    assert any("not registered" in problem for problem in problems), (
-        f"an unregistered source example was accepted: {problems}"
-    )
-
-
-def test_a_registered_but_unpublished_identifier_is_reported(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A registered identifier the guide dropped fails the routing."""
-    monkeypatch.setattr(
-        baseline,
-        "BASELINE_EXAMPLE_IDS",
-        baseline.BASELINE_EXAMPLE_IDS | {"picologging-before-retired"},
-    )
-    problems = [problem.describe() for problem in baseline.routing_failures()]
-    assert any("no longer published" in problem for problem in problems), (
-        f"a stale registration was accepted: {problems}"
+    assert any(expected in problem for problem in problems), (
+        f"a {expected} registration was accepted: {problems}"
     )
 
 
