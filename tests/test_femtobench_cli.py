@@ -76,6 +76,8 @@ def test_smoke_succeeds_without_the_product_and_writes_no_result(
     ("arguments", "case"),
     [
         pytest.param(["--not-a-mode"], "unknown option", id="unknown-option"),
+        # `--s` is an abbreviation of `--smoke`; it must not be accepted.
+        pytest.param(["--s"], "abbreviated option", id="abbreviated-option"),
         pytest.param([], "missing mode", id="missing-mode"),
     ],
 )

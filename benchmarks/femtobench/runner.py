@@ -58,6 +58,10 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=_PROGRAM,
         description="Drive femtobench benchmark cases from a repository checkout.",
+        # Abbreviations would make `--s` a silent alias for `--smoke`, so an
+        # option the command does not document would dispatch a case instead
+        # of failing as a usage error.
+        allow_abbrev=False,
     )
     parser.add_argument(
         "--smoke",

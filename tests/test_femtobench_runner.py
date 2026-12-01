@@ -61,6 +61,7 @@ def test_help_prints_usage_without_invoking_the_stub(
     [
         pytest.param([], id="missing-mode"),
         pytest.param(["--nope"], id="unknown-option"),
+        pytest.param(["--s"], id="abbreviated-option"),
     ],
 )
 def test_usage_failures_invoke_the_stub_zero_times(

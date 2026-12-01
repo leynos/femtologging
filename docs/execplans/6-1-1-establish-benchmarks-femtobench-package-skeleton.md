@@ -507,10 +507,19 @@ boundary. CodeGraph tools were absent from the available MCP inventory.
   either shape at that boundary; returning an int for a completed run keeps the
   success path a plain function call, and the tests assert the status a caller
   observes for the two exit paths.
-- D6 (2026-11-30): the shared pytest fixtures live in
-  `tests/femtobench_conftest.py`, imported as a plugin by the CLI and BDD
-  modules, rather than in `tests/conftest.py`. The root conftest imports the
-  compiled extension, and the benchmark suites must not depend on it.
+- D6 (2026-11-30, corrected 2026-12-01): the shared pytest fixtures live in
+  `tests/_femtobench_support.py`, which the CLI and BDD modules register with
+  `pytest_plugins`. An earlier version of this entry named a separate
+  `tests/femtobench_conftest.py`; that module was merged into the support
+  module, and the entry was not updated. The root `tests/conftest.py` is still
+  loaded for these suites, because pytest loads every conftest on the path from
+  the rootdir to each test module, so the suites do not and cannot avoid it.
+  What matters for the isolation claim is narrower and is met: the fixture
+  module itself imports only the standard library, and the isolation evidence
+  comes from the subprocess checkout, which runs with `-S` in a tree that
+  contains no `femtologging` package at all. Adding benchmark fixtures to the
+  root conftest would still be wrong, because it would deepen a dependency the
+  in-process suites already have without buying anything.
 - D7 (2026-11-30): `mapsplice` could not address any anchor in
   `docs/roadmap.md` — task (`6.1.1`), step (`6.2`) and attempted phase anchors
   all failed with `dangling_dependency`, so the tool could not express even a
