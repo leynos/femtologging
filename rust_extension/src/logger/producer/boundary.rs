@@ -21,12 +21,35 @@ use crate::log_record::{FemtoLogRecord, RecordMetadata};
 use crate::logger::python_helpers;
 use crate::message_interpolation::accounting::Disposition;
 use crate::message_interpolation::guards::SentinelGuard;
-use crate::message_interpolation::materialize::{
-    BoundaryOutcome, Materialized, failure_sentinel, materialize,
-};
+use crate::message_interpolation::materialize::{BoundaryOutcome, failure_sentinel, materialize};
 use crate::message_interpolation::python::MessageStyle;
 
 use crate::logger::FemtoLogger;
+
+/// One Python message call, after the style and level have been resolved.
+///
+/// Grouping the message, its variadic tuple, and the selected style keeps the
+/// boundary entry points within the repository's argument-count limits without
+/// changing the public Python signature, which PyO3 binds from the individual
+/// parameters.
+pub(crate) struct MessageCall<'a, 'py> {
+    /// The level the call will emit at.
+    pub(crate) level: FemtoLevel,
+    /// The message object, borrowed from the caller's frame.
+    pub(crate) message: &'a Bound<'py, PyAny>,
+    /// The variadic positional arguments.
+    pub(crate) args: &'a Bound<'py, PyTuple>,
+    /// The resolved interpolation style.
+    pub(crate) style: MessageStyle,
+}
+
+/// The final owned text of a record that is about to be dispatched.
+struct OwnedMessage {
+    /// The level the record will be emitted at.
+    level: FemtoLevel,
+    /// The materialized message text.
+    text: String,
+}
 
 /// The context a Python call already validated before the boundary runs.
 ///
@@ -34,8 +57,9 @@ use crate::logger::FemtoLogger;
 /// message is materialized they are already an owned map. Passing them as a
 /// value keeps the boundary from re-reading Python state.
 pub(crate) struct PreparedContext {
-    /// The merged key-value fields for the record.
-    pub(crate) key_values: std::collections::BTreeMap<String, String>,
+    /// The record metadata: merged key-value fields and, for module-level
+    /// calls, the captured caller location.
+    pub(crate) metadata: RecordMetadata,
     /// The validated `exc_info` argument, if capture was requested.
     pub(crate) exc_info: Option<Py<PyAny>>,
     /// Whether the caller requested a stack capture.
@@ -60,39 +84,28 @@ impl FemtoLogger {
     pub(crate) fn py_log_with_boundary(
         &self,
         py: Python<'_>,
-        level: FemtoLevel,
-        message: &Bound<'_, PyAny>,
-        args: &Bound<'_, PyTuple>,
-        style: MessageStyle,
+        call: MessageCall<'_, '_>,
         context: PreparedContext,
     ) -> PyResult<Option<String>> {
-        let outcome = materialize(py, message, args, style)?;
-        match outcome {
-            BoundaryOutcome::Ready(materialized) => {
-                self.dispatch_materialized(py, level, materialized, context)
-            }
-            BoundaryOutcome::Failed => self.dispatch_failure(py, level, context),
+        let outcome = materialize(py, call.message, call.args, call.style)?;
+        let materialized = match outcome {
+            BoundaryOutcome::Ready(materialized) => materialized,
+            BoundaryOutcome::Failed => return self.dispatch_failure(py, call.level, context),
             BoundaryOutcome::Recursive => {
                 self.message_format_errors
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                Ok(None)
+                return Ok(None);
             }
-        }
-    }
-
-    /// Build and dispatch a record whose message materialized successfully.
-    fn dispatch_materialized(
-        &self,
-        py: Python<'_>,
-        level: FemtoLevel,
-        materialized: Materialized,
-        context: PreparedContext,
-    ) -> PyResult<Option<String>> {
+        };
         if materialized.disposition == Disposition::Truncated {
             self.message_truncations
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-        self.build_and_dispatch(py, level, materialized.text, context)
+        let owned = OwnedMessage {
+            level: call.level,
+            text: materialized.text,
+        };
+        self.build_and_dispatch(py, owned, context)
     }
 
     /// Emit the fixed sentinel for a contained conversion failure.
@@ -110,8 +123,11 @@ impl FemtoLogger {
         self.message_format_errors
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let sentinel_guard = SentinelGuard::try_enter();
-        let sentinel = failure_sentinel().to_owned();
-        let result = self.build_and_dispatch(py, level, sentinel, context);
+        let sentinel = OwnedMessage {
+            level,
+            text: failure_sentinel().to_owned(),
+        };
+        let result = self.build_and_dispatch(py, sentinel, context);
         drop(sentinel_guard);
         result
     }
@@ -120,19 +136,11 @@ impl FemtoLogger {
     fn build_and_dispatch(
         &self,
         py: Python<'_>,
-        level: FemtoLevel,
-        message: String,
+        owned: OwnedMessage,
         context: PreparedContext,
     ) -> PyResult<Option<String>> {
-        let record = FemtoLogRecord::with_metadata(
-            &self.name,
-            level,
-            &message,
-            RecordMetadata {
-                key_values: context.key_values,
-                ..Default::default()
-            },
-        );
+        let record =
+            FemtoLogRecord::with_metadata(&self.name, owned.level, &owned.text, context.metadata);
         let capture_exc = context.exc_info;
         let stack_info = context.stack_info;
         let capture = move |record: &mut FemtoLogRecord| {
@@ -161,13 +169,16 @@ pub(crate) fn prepare_exc_info<'py>(
 
 /// Merge the active Python context with an optional `extra` mapping.
 ///
+/// The returned metadata already carries the merged fields, so an entry point
+/// that also captured a caller location can set them on the same value.
+///
 /// Context is validated before the level gate by every entry point, so a
 /// failure here is a programming error the caller must see even when the record
 /// would be filtered out.
 pub(crate) fn prepare_context<'py>(
     py: Python<'py>,
     extra: Option<&Bound<'py, PyAny>>,
-) -> PyResult<std::collections::BTreeMap<String, String>> {
+) -> PyResult<RecordMetadata> {
     let mut key_values = log_context::current_python_context(py)?;
     if let Some(extra_mapping) = extra {
         key_values.extend(crate::python_context::extract_python_context_map(
@@ -176,5 +187,8 @@ pub(crate) fn prepare_context<'py>(
     }
     log_context::validate_context_map(&key_values)
         .map_err(|err| pyo3::exceptions::PyValueError::new_err(err.to_string()))?;
-    Ok(key_values)
+    Ok(RecordMetadata {
+        key_values,
+        ..Default::default()
+    })
 }

@@ -23,7 +23,7 @@ use crate::log_record::{FemtoLogRecord, RecordMetadata};
 
 use super::FemtoLogger;
 #[cfg(feature = "python")]
-use super::producer::boundary::{PreparedContext, prepare_context, prepare_exc_info};
+use super::producer::boundary::{MessageCall, PreparedContext, prepare_context, prepare_exc_info};
 #[cfg(feature = "python")]
 use crate::message_interpolation::python::MessageStyle;
 
@@ -83,6 +83,8 @@ impl FemtoLogger {
                   interpreter token, level, message, *args, style, exc_info, \
                   stack_info, and extra are each a distinct parameter"
     )]
+    // @codescene(disable:"Excess Number of Function Arguments") the parameters
+    // are the public Python signature; grouping them would change the API.
     pub fn py_log(
         &self,
         py: Python<'_>,
@@ -99,7 +101,7 @@ impl FemtoLogger {
             // Context and the style selector are validated before the level
             // gate, so a disabled call still reports a bad selector or a bad
             // ``extra`` mapping rather than silently succeeding.
-            let key_values = prepare_context(py, extra)?;
+            let metadata = prepare_context(py, extra)?;
             let style = MessageStyle::from_name(&message_style)?;
             if self.refuse_if_disabled() || !self.is_enabled_for(level) {
                 return Ok(None);
@@ -108,11 +110,17 @@ impl FemtoLogger {
             // later conversion failure, as the existing capture contract needs.
             let capture_exc = prepare_exc_info(py, exc_info)?;
             let context = PreparedContext {
-                key_values,
+                metadata,
                 exc_info: capture_exc,
                 stack_info,
             };
-            self.py_log_with_boundary(py, level, message, args, style, context)
+            let call = MessageCall {
+                level,
+                message,
+                args,
+                style,
+            };
+            self.py_log_with_boundary(py, call, context)
         };
         #[cfg(not(feature = "python"))]
         let result = {
@@ -319,6 +327,8 @@ impl FemtoLogger {
         signature = (message, /, *args, message_style=String::from("%"), exc_info=None, stack_info=false),
         text_signature = "(self, message, /, *args, message_style='%', exc_info=True, stack_info=False)"
     )]
+    // @codescene(disable:"Excess Number of Function Arguments") the parameters
+    // are the public wrapper signature; grouping them would change the API.
     pub fn py_exception_impl(
         &self,
         py: Python<'_>,
