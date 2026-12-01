@@ -347,8 +347,11 @@ It prints:
 incremental configuration is not supported
 ```
 
-Both libraries refuse the call, so the migration work is in the keys that _are_
-supported and behave differently:
+Both libraries refuse the call.
+[ADR-0013](adrs/adr-0013-decline-incremental-dictconfig.md) assesses the
+separate CPython compatibility gap and recommends existing runtime APIs for
+live changes. The remaining configuration differences include supported keys
+with different behaviour and keys or values that femtologging refuses:
 
 - **Handler classes.** The configuration front end accepts an exact set of
   names and rejects the rest. The complete list is `femtologging.StreamHandler`,
