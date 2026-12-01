@@ -375,7 +375,7 @@ other file once.
 
 Code budget: 650 net added lines across at most 14 source/test/build files.
 This covers roughly 150 runner/stub lines, 350 test lines, lint integration,
-and 150 lines of contingency. Delivered: 643 net lines across 14 files (D8
+and 150 lines of contingency. Delivered: 644 net lines across 14 files (D8
 records the initial overrun and its resolution). Classify Makefile and Gherkin
 files as code. Configuration budget: 350 net lines across at most four
 manifest/ignore files, plus a separate ceiling of 1,500 generated lockfile
@@ -496,7 +496,7 @@ boundary. CodeGraph tools were absent from the available MCP inventory.
   subprocess harness was merged into `tests/conftest.py` (removing a file and a
   plugin registration), one non-required determinism test was dropped, the root
   dependency and root lock checks were merged, and docstrings were compressed
-  to the repository's concise test style. The delivered change is now 643 net
+  to the repository's concise test style. The delivered change is now 644 net
   lines across 14 files, inside both limits, with every verification-plan
   obligation intact. The initial overrun and its resolution are recorded here
   rather than presented as having always been in budget.
@@ -562,7 +562,7 @@ remediation: 2531 passed and 15 skipped before the budget reduction, and 2524
 passed and 15 skipped on the delivered head, because seven non-required or
 duplicated cases were removed. Evidence logs are under
 `/tmp/femtobench-611*.out` and `/tmp/femtobench-720-*.out`. The delivered
-change is 643 net lines across 14 files, inside the stated code budget.
+change is 644 net lines across 14 files, inside the stated code budget.
 
 The principal lessons:
 
