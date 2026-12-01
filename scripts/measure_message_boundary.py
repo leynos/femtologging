@@ -88,11 +88,20 @@ def preformatted_brace() -> str:
     return "user {} logged in".format("Ada")  # pylint: disable=consider-using-f-string
 
 
-def _expect(rendered: str | None, expected: str, case: str) -> None:
-    """Fail unless *rendered* equals *expected*."""
-    actual = "" if rendered is None else rendered
-    if actual != expected:
-        message = f"{case}: expected {expected!r}, got {actual!r}"
+def _expect(rendered: str | None, expected: str | None, case: str) -> None:
+    """Fail unless *rendered* equals *expected*, distinguishing ``None``.
+
+    A disabled case expects ``None`` from the call; an enabled case expects text.
+    Treating ``None`` and the empty string as equal would hide a call that
+    returned the wrong one.
+
+    Raises
+    ------
+    SystemExit
+        When the call returned something other than the expected value.
+    """
+    if rendered != expected:
+        message = f"{case}: expected {expected!r}, got {rendered!r}"
         raise SystemExit(message)
 
 
@@ -111,13 +120,13 @@ def _require_clean(logger: FemtoLogger, case: str) -> None:
 # Each case pairs a timed function with the level its logger runs at and the
 # exact text the first call must return. The disabled cases must return None.
 #: One timed callable, the level its logger runs at, and its expected text.
-type CaseSpec = tuple[cabc.Callable[[FemtoLogger], str | None], str, str]
+type CaseSpec = tuple[cabc.Callable[[FemtoLogger], str | None], str, str | None]
 
 CASES: typ.Final[dict[str, CaseSpec]] = {
     "disabled-literal": (
         lambda logger: logger.info("hello world"),
         DISABLED_LEVEL,
-        "",
+        None,
     ),
     "enabled-literal": (
         lambda logger: logger.info("hello world"),
@@ -147,12 +156,12 @@ CASES: typ.Final[dict[str, CaseSpec]] = {
     "disabled-percent": (
         lambda logger: logger.info("user %s logged in", "Ada"),
         DISABLED_LEVEL,
-        "",
+        None,
     ),
     "disabled-brace": (
         lambda logger: logger.info("user {} logged in", "Ada", message_style="{"),
         DISABLED_LEVEL,
-        "",
+        None,
     ),
 }
 

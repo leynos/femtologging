@@ -150,7 +150,7 @@ fn convert(
 /// `MemoryError` and anything outside `Exception` are fatal for this boundary:
 /// they are process-control or resource conditions the logging call must not
 /// swallow.
-fn is_fatal(py: Python<'_>, error: &PyErr) -> bool {
+pub(crate) fn is_fatal(py: Python<'_>, error: &PyErr) -> bool {
     error.is_instance_of::<PyMemoryError>(py)
         || !error.is_instance_of::<pyo3::exceptions::PyException>(py)
 }
@@ -188,8 +188,11 @@ fn percent_path(
     args: &Bound<'_, PyTuple>,
 ) -> PyResult<BoundaryOutcome> {
     let operand = percent_operand(py, args)?;
+    // Keep the converted template for the operator: if `str(message)` returned
+    // a `str` subclass with an overridden `__mod__`, the stdlib oracle would
+    // dispatch that override, and so must this boundary. Bounded reads use the
+    // base type's indexing, so no subclass callback runs merely to read a slice.
     let template = python::to_message_str(py, message)?;
-    let template = python::exact_str(py, template.as_any())?;
     if !admit_template(&template)? {
         return Ok(BoundaryOutcome::Failed);
     }
@@ -208,7 +211,6 @@ fn brace_path(
     args: &Bound<'_, PyTuple>,
 ) -> PyResult<BoundaryOutcome> {
     let template = python::to_message_str(py, message)?;
-    let template = python::exact_str(py, template.as_any())?;
     if !admit_template(&template)? {
         return Ok(BoundaryOutcome::Failed);
     }
@@ -260,11 +262,13 @@ fn brace_render<'py>(
 /// so anything else is a user conversion returning the wrong type and follows
 /// the ordinary containment policy.
 fn read_bounded(py: Python<'_>, rendered: &Bound<'_, PyAny>) -> PyResult<BoundaryOutcome> {
-    let text = python::exact_str(py, rendered)?;
+    let text = rendered.cast::<PyString>().map_err(|_| {
+        pyo3::exceptions::PyTypeError::new_err("interpolation result must be a str")
+    })?;
     let mut accumulator = OutputAccumulator::new();
-    let scalar_count = python::code_point_len(&text)?;
+    let scalar_count = python::code_point_len(text)?;
     for index in 0..scalar_count {
-        let scalar = python::code_point_at(&text, index)?;
+        let scalar = python::code_point_at(text, index)?;
         // `chars()` on a one-character `str` yields exactly one scalar. The
         // conversion uses `to_cow` only for single scalars, never for the whole
         // result.
@@ -302,17 +306,30 @@ fn read_bounded(py: Python<'_>, rendered: &Bound<'_, PyAny>) -> PyResult<Boundar
 /// The scan stops as soon as the budget is exhausted, so an oversized template
 /// is never encoded in full merely to measure it.
 fn admit_template(template: &Bound<'_, PyString>) -> PyResult<bool> {
+    admit_template_in_chunks(template, TEMPLATE_CHUNK_SCALARS)
+}
+
+/// Charge a template's bytes using chunks of *chunk_scalars* code points.
+///
+/// The chunk size is a parameter so tests can show that the admit/refuse
+/// decision is independent of it, including scalar-at-a-time reads.
+fn admit_template_in_chunks(
+    template: &Bound<'_, PyString>,
+    chunk_scalars: usize,
+) -> PyResult<bool> {
     let mut budget = TemplateBudget::new();
     let scalar_count = python::code_point_len(template)?;
     let mut index = 0;
     while index < scalar_count {
-        let end = index
-            .saturating_add(TEMPLATE_CHUNK_SCALARS)
-            .min(scalar_count);
+        let end = index.saturating_add(chunk_scalars).min(scalar_count);
         let chunk = python::slice(template, index, end)?;
-        let Ok(text) = chunk.to_cow() else {
-            // An unencodable scalar makes the template unrepresentable.
-            return Ok(false);
+        let text = match chunk.to_cow() {
+            Ok(text) => text,
+            // An unencodable scalar makes the template unrepresentable. A fatal
+            // error (for example a failed UTF-8 cache allocation) must still
+            // propagate rather than be contained as a formatting failure.
+            Err(error) if is_fatal(template.py(), &error) => return Err(error),
+            Err(_) => return Ok(false),
         };
         let bytes = u64::try_from(text.len())
             .map_err(|_| pyo3::exceptions::PyOverflowError::new_err("message too long"))?;
@@ -322,6 +339,15 @@ fn admit_template(template: &Bound<'_, PyString>) -> PyResult<bool> {
         index = end;
     }
     Ok(true)
+}
+
+/// Test-only entry point for the chunked admission scan.
+#[cfg(test)]
+pub(crate) fn admit_template_in_chunks_for_test(
+    template: &Bound<'_, PyString>,
+    chunk_scalars: usize,
+) -> PyResult<bool> {
+    admit_template_in_chunks(template, chunk_scalars)
 }
 
 /// The message emitted when conversion is contained.

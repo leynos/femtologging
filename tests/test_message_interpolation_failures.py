@@ -37,6 +37,8 @@ import pytest
 from femtologging import FemtoLogger
 from tests.message_interpolation_support import MESSAGE_LIMIT_BYTES
 from tests.reentrant_finalizer_support import (
+    MESSAGE_FINALIZER_MARKER,
+    MESSAGE_FINALIZER_SCENARIO,
     MESSAGE_REENTRY_MARKER,
     MESSAGE_REENTRY_SCENARIO,
     MESSAGE_SENTINEL_MARKER,
@@ -271,3 +273,12 @@ def test_sentinel_filter_cannot_reenter_conversion() -> None:
     conversion would recurse until the stack gave out.
     """
     run_reentrant_finalizer_script(MESSAGE_SENTINEL_SCENARIO, MESSAGE_SENTINEL_MARKER)
+
+
+def test_conversion_temporary_finalizer_cannot_reenter() -> None:
+    """A finalizer that logs while the conversion guard is held is dropped.
+
+    Runs in a child interpreter because a guard that failed to cover reference
+    cleanup would let the finalizer's conversion recurse.
+    """
+    run_reentrant_finalizer_script(MESSAGE_FINALIZER_SCENARIO, MESSAGE_FINALIZER_MARKER)

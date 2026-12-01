@@ -85,30 +85,21 @@ pub(crate) fn contents_of<'py>(value: &Bound<'py, PyString>) -> PyResult<Bound<'
     Ok(value.clone())
 }
 
-/// Return an exact `str` holding `value`'s characters.
+/// Call the base `str` type's `__getitem__` on *value*.
 ///
-/// A result or template may be a `str` subclass: `str()` returns whatever a
-/// user `__str__` produced, and a native operator on a subclass template can do
-/// the same. Indexing such an object would dispatch an overridden
-/// `__getitem__`. Calling `str.__str__` from the *type* gives a genuine `str`
-/// copy without invoking any override, so every later length and index read is
-/// the interpreter's own.
-pub(crate) fn exact_str<'py>(
+/// Fetching the slot from the *type* rather than the instance means a `str`
+/// subclass cannot substitute its own `__getitem__`: the interpreter indexes the
+/// underlying Unicode data. That is the public, safe way to read bounded pieces
+/// of a possibly-subclassed string without invoking user code or copying the
+/// whole value.
+fn base_getitem<'py>(
     py: Python<'py>,
-    value: &Bound<'py, PyAny>,
+    value: &Bound<'py, PyString>,
+    key: impl IntoPyObject<'py>,
 ) -> PyResult<Bound<'py, PyString>> {
-    let text = value
-        .cast::<PyString>()
-        .map_err(|_| pyo3::exceptions::PyTypeError::new_err("expected a str"))?;
-    if text.is_exact_instance_of::<PyString>() {
-        return Ok(text.clone());
-    }
-    let converted = py
-        .get_type::<PyString>()
-        .getattr("__str__")?
-        .call1((text,))?;
-    converted
-        .cast_into::<PyString>()
+    let base = py.get_type::<PyString>();
+    let item = base.getattr("__getitem__")?.call1((value, key))?;
+    item.cast_into::<PyString>()
         .map_err(|_| pyo3::exceptions::PyTypeError::new_err("expected a str"))
 }
 
@@ -125,10 +116,9 @@ pub(crate) fn slice<'py>(
         .map_err(|_| pyo3::exceptions::PyOverflowError::new_err("slice start too large"))?;
     let end = isize::try_from(end)
         .map_err(|_| pyo3::exceptions::PyOverflowError::new_err("slice end too large"))?;
-    let slice = pyo3::types::PySlice::new(value.py(), start, end, 1);
-    let item = value.get_item(slice)?;
-    item.cast_into::<PyString>()
-        .map_err(|_| pyo3::exceptions::PyTypeError::new_err("expected a str"))
+    let py = value.py();
+    let slice = pyo3::types::PySlice::new(py, start, end, 1);
+    base_getitem(py, value, slice)
 }
 
 /// Return the number of code points in a `str`.
@@ -147,9 +137,9 @@ pub(crate) fn code_point_at<'py>(
     value: &Bound<'py, PyString>,
     index: usize,
 ) -> PyResult<Bound<'py, PyString>> {
-    let item = value.get_item(index)?;
-    item.cast_into::<PyString>()
-        .map_err(|_| pyo3::exceptions::PyTypeError::new_err("expected a one-character str"))
+    let index = isize::try_from(index)
+        .map_err(|_| pyo3::exceptions::PyOverflowError::new_err("index too large"))?;
+    base_getitem(value.py(), value, index)
 }
 
 /// Apply Python percent interpolation to a converted template.

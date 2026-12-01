@@ -21,3 +21,7 @@ mod behaviour;
 
 #[path = "snapshots.rs"]
 mod snapshots;
+
+#[cfg(feature = "python")]
+#[path = "fatal.rs"]
+mod fatal;
