@@ -30,21 +30,22 @@ python -m pip install "femtologging==0.2.0b1"
 
 ## Impact at a glance
 
-| Priority           | Area                                              | What to do                                                       |
-| ------------------ | ------------------------------------------------- | ---------------------------------------------------------------- |
-| Required           | [Imports](#1-change-the-import-and-keep-names)    | Import `femtologging`; its registry is separate from `logging`'s |
-| Required if called | [Message arguments](#2-build-the-message-first)   | Interpolate before the call; `%` arguments are refused           |
-| Required if called | [Return values](#3-stop-relying-on-a-none-return) | Expect the rendered record back, not `None`                      |
-| Required if called | [Handlers](#4-rewrite-custom-handlers)            | Implement `handle(logger, level, message)`, not `emit(record)`   |
-| Required if called | [Configuration](#5-translate-configuration)       | Translate to the supported subset; handler `level` is refused    |
-| Recommended        | [Shutdown](#6-shut-down-before-exit)              | Flush, detach, and close every handler-owning logger yourself    |
-| Recommended        | [`basicConfig`](#7-pass-a-formatted-handler)      | Pass a built handler; `format` and `datefmt` are refused         |
-| Review if enabled  | [Levels](#8-set-every-level-you-rely-on)          | Set a level on each logger; no logger inherits its parent's      |
-| Review if enabled  | [Drops](#9-expect-drops-instead-of-blocking)      | Handle bounded queues; losses are counted, not reported          |
-| Review if enabled  | [Records](#10-rebuild-record-dependent-code)      | Rebuild code that reads `LogRecord` fields or `%`-formats them   |
+| Priority           | Area                                              | Picologging assumption                                            | Femtologging behaviour                                                             | Migration action                                            | Evidence                                  |
+| ------------------ | ------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------- |
+| Required           | [Imports](#1-change-the-import-and-keep-names)    | `import picologging as logging` replaces the stdlib module        | `femtologging` is imported explicitly and owns a separate registry                 | Import `femtologging`; do not rely on the alias             | [§1](#1-change-the-import-and-keep-names) |
+| Required if called | [Message arguments](#2-build-the-message-first)   | `logger.info("%s", x)` interpolates lazily in the handler         | One string message; extra positional arguments raise `TypeError`                   | Interpolate before the call                                 | [§2](#2-build-the-message-first)          |
+| Required if called | [Return values](#3-stop-relying-on-a-none-return) | Level methods return `None`                                       | They return the rendered record, or `None` when rejected                           | Stop using `is None` to mean "logged"                       | [§3](#3-stop-relying-on-a-none-return)    |
+| Required if called | [Handlers](#4-rewrite-custom-handlers)            | Subclass `Handler` and override `emit(record)`                    | Implement `handle(logger, level, message)` or `handle_record(record)`, on a worker | Rewrite custom handlers, or wrap stdlib ones                | [§4](#4-rewrite-custom-handlers)          |
+| Required if called | [Configuration](#5-translate-configuration)       | `dictConfig` accepts any handler class and a handler `level`      | An allow-list of class names; a handler `level` raises `ValueError`                | Translate to the supported subset                           | [§5](#5-translate-configuration)          |
+| Recommended        | [Shutdown](#6-shut-down-before-exit)              | A record is written on the calling thread before the call returns | A record is queued; interpreter exit flushes nothing                               | Flush, check, detach, and close every handler-owning logger | [§6](#6-shut-down-before-exit)            |
+| Recommended        | [`basicConfig`](#7-pass-a-formatted-handler)      | `basicConfig(format=...)` sets the layout                         | `format` and `datefmt` raise `TypeError`                                           | Pass a built handler through `handlers`                     | [§7](#7-pass-a-formatted-handler)         |
+| Review if enabled  | [Levels](#8-set-every-level-you-rely-on)          | A logger inherits its effective level from its parent             | Every logger starts at `INFO` and never inherits                                   | Set a level on each logger, or name it in the configuration | [§8](#8-set-every-level-you-rely-on)      |
+| Review if enabled  | [Drops](#9-expect-drops-instead-of-blocking)      | A full destination slows the caller                               | Bounded queues drop and count; logger admission runs before handler policy         | Choose an overflow policy and watch `get_dropped()`         | [§9](#9-expect-drops-instead-of-blocking) |
+| Review if enabled  | [Records](#10-rebuild-record-dependent-code)      | Handlers read `LogRecord` fields and `%`-style layouts            | A handler gets strings; `record.args`, `pathname`, and `line` are not captured     | Rebuild code that reaches into a record                     | [§10](#10-rebuild-record-dependent-code)  |
 
 _Table 1: Obligations when moving from picologging 0.9.3 to femtologging
-0.2.0-beta1._
+0.2.0-beta1. Each row states the picologging assumption, what femtologging does
+instead, the action it asks of the application, and where the evidence is._
 
 ## 1. Change the import and keep names
 
@@ -167,16 +168,20 @@ It prints:
 checkout [INFO] processed 3 orders
 ```
 
-The change is mechanical, but it can move work earlier. Python evaluates an
-f-string before the call, so `logger.debug(f"{expensive()}")` runs
-`expensive()` even when the record is then suppressed: the logger's level check
-happens inside the call and cannot prevent work the caller already did.
-Picologging's lazy `%` arguments deferred that work until a handler formatted
-an accepted record.
+The change is mechanical, but it can move some work earlier. Python evaluates
+every argument before the call, so an f-string is built even when the record is
+then suppressed: the logger's level check happens inside the call and cannot
+prevent work the caller already did.
 
-Guard expensive construction with `logger.isEnabledFor("DEBUG")`, as
-[Emit records](users-guide.md#emit-records) shows, so the argument is only
-built when the record will be accepted.
+Picologging had the same cost for its arguments —
+`logger.debug("%s", expensive())` runs `expensive()` too — so argument
+construction is not where the two differ. What picologging deferred was the `%`
+_formatting_ of those arguments until a handler formatted an accepted record.
+An f-string therefore formats eagerly where `%` formatted lazily.
+
+Guard construction that is both expensive and often suppressed with
+`logger.isEnabledFor("DEBUG")`, as [Emit records](users-guide.md#emit-records)
+shows, so the argument is only built when the record will be accepted.
 
 ## 3. Stop relying on a `None` return
 
@@ -345,14 +350,17 @@ incremental configuration is not supported
 Both libraries refuse the call, so the migration work is in the keys that _are_
 supported and behave differently:
 
-- **Handler classes.** Use `femtologging.StreamHandler`,
-  `femtologging.FileHandler`, `femtologging.SocketHandler`,
-  `femtologging.RotatingFileHandler`, or
-  `femtologging.TimedRotatingFileHandler`. The accepted aliases are those the
-  configuration front end knows: `femtologging.<Name>`, the matching
-  `femtologging.Femto<Name>`, and the standard library's
-  `logging.<Name>`/`logging.handlers.<Name>` spellings. A `picologging.*` class
-  name is not recognized, and neither is a `femtologging.handlers.*` one.
+- **Handler classes.** The configuration front end accepts an exact set of
+  names and rejects the rest. For each handler it knows the
+  `femtologging.<Name>` spelling and the standard library's
+  `logging.<Name>`/`logging.handlers.<Name>` spelling, plus a
+  `femtologging.Femto<Name>` alias for the network and rotating handlers only:
+  `StreamHandler`, `FileHandler`, `SocketHandler`/`FemtoSocketHandler`,
+  `RotatingFileHandler`/`FemtoRotatingFileHandler`, and
+  `TimedRotatingFileHandler`/`FemtoTimedRotatingFileHandler`. There is no
+  `femtologging.FemtoStreamHandler` or `femtologging.FemtoFileHandler`. A
+  `picologging.*` class name is not recognized, and neither is a
+  `femtologging.handlers.*` one.
 - **Handler `level`.** A `level` key raises
   `ValueError: handler level is not supported`; see
   [Move a handler level onto its logger](#51-move-a-handler-level-onto-its-logger).
@@ -451,9 +459,17 @@ threshold. A logger sends each accepted record to all of its handlers, and its
 level gate runs before any of them, so moving one handler's threshold onto the
 logger also changes what the logger's other handlers receive. For a logger with
 a debug file and an alerts destination, keep the logger at the lower level and
-filter the alerts handler instead, with `FileHandlerBuilder.with_filters()` and
-a `LevelFilterBuilder`, or wrap a standard-library handler that keeps its own
-level in `StdlibHandlerAdapter`. See
+filter the alerts handler instead:
+
+- A `PythonCallbackFilterBuilder` on the handler can reject everything below
+  `ERROR`, which is the general route for an "at or above" threshold.
+  `LevelFilterBuilder` does **not** do this: `with_max_level()` accepts records
+  at or _below_ its level, so it suits a quiet sink rather than an alerts one.
+- A standard-library handler wrapped in `StdlibHandlerAdapter` keeps its own
+  `level`, and the adapter compares each record against it, so the wrapped
+  handler still filters independently.
+
+See
 [Filter every record a handler receives](users-guide.md#filter-every-record-a-handler-receives).
 
 ## 6. Shut down before exit
@@ -475,8 +491,10 @@ logger.add_handler(handler)
 
 emitted = logger.info("invoice 7 sent")
 assert emitted is not None
-flushed = logger.flush_handlers()
-assert flushed, "records may still be queued"
+# An explicit branch rather than an assert: `python -O` removes asserts, and a
+# failed flush must still be reported under it.
+if not logger.flush_handlers():
+    raise RuntimeError("records may still be queued")
 
 logger.remove_handler(handler)
 handler.close()
@@ -650,8 +668,10 @@ assert noisy.level == "INFO"
     .build_and_init()
 )
 assert noisy.level == "WARN"
-assert noisy.info("filtered") is None
-assert noisy.warning("shown") is not None
+filtered = noisy.info("filtered")
+assert filtered is None
+shown = noisy.warning("shown")
+assert shown is not None
 ```
 
 `with_default_level()` gives a level to loggers the configuration creates, not
@@ -674,7 +694,8 @@ handler's capacity. Drops are counted, not reported per record.
 from femtologging import FemtoFileHandler, get_logger
 
 logger = get_logger("bulk")
-# A blocking policy trades latency for not losing records when the queue fills.
+# A blocking policy trades latency for not losing records at this handler's
+# queue. Logger admission and the shard queue can still drop a record first.
 handler = FemtoFileHandler("bulk.log", capacity=16, policy="block")
 logger.add_handler(handler)
 

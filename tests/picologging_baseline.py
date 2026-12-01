@@ -298,12 +298,15 @@ def main(argv: list[str] | None = None) -> int:
     problems += routing_failures()
     for problem in problems:
         print(f"FAIL {problem.describe()}")
+    failed = {problem.example_id for problem in problems}
     checked = [example.id for example in source_examples()]
     for identifier in checked:
-        print(f"OK   {identifier}")
+        if identifier not in failed:
+            print(f"OK   {identifier}")
     picologging_version, python_version = probe_interpreter(arguments.interpreter)
+    passed = len([name for name in checked if name not in failed])
     print(
-        f"checked {len(checked)} source-side example(s) on "
+        f"checked {passed}/{len(checked)} source-side example(s) on "
         f"picologging {picologging_version}, CPython {python_version}"
     )
     return 1 if problems else 0

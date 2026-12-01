@@ -26,7 +26,7 @@ BASELINE_TIMEOUT_SECONDS = 25
 PINNED_PICOLOGGING_VERSION = "0.9.3"
 #: The CPython minor line the source-side examples were checked against. The
 #: probe reports the exact patch version it exercised.
-PINNED_PYTHON_PREFIX = "3.12"
+PINNED_PYTHON_MINOR = "3.12"
 UNKNOWN_VERSION = "unknown"
 
 
@@ -96,9 +96,10 @@ def probe_interpreter(interpreter: str) -> tuple[str, str]:
         ``"unknown"`` when the probe could not run.
     """
     probe = "\n".join((
-        "import platform, picologging",
+        "import platform, sys, picologging",
         'print("picologging", picologging.__version__)',
-        'print("cpython", platform.python_version())',
+        'print("implementation", platform.python_implementation())',
+        'print("version", "{}.{}".format(*sys.version_info[:2]))',
     ))
     with tempfile.TemporaryDirectory(prefix="picologging-probe-") as scratch:
         result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] probes a chosen interpreter
@@ -115,11 +116,15 @@ def probe_interpreter(interpreter: str) -> tuple[str, str]:
     found: dict[str, str] = {}
     for line in result.stdout.splitlines():
         name, _, value = line.partition(" ")
-        if name in {"picologging", "cpython"} and value:
+        if name in {"picologging", "implementation", "version"} and value:
             found[name] = value.strip()
+    if found.get("implementation") != "CPython":
+        # The pin is a CPython pin; another implementation is not it, whatever
+        # version number it reports.
+        return (found.get("picologging", UNKNOWN_VERSION), UNKNOWN_VERSION)
     return (
         found.get("picologging", UNKNOWN_VERSION),
-        found.get("cpython", UNKNOWN_VERSION),
+        found.get("version", UNKNOWN_VERSION),
     )
 
 
@@ -147,11 +152,11 @@ def check_pin(interpreter: str) -> list[BaselineFailure]:
                 f"{PINNED_PICOLOGGING_VERSION}",
             )
         )
-    if not python_version.startswith(PINNED_PYTHON_PREFIX):
+    if python_version != PINNED_PYTHON_MINOR:
         failures.append(
             BaselineFailure(
                 "cpython",
-                f"version {python_version} is not {PINNED_PYTHON_PREFIX}.x",
+                f"version {python_version} is not {PINNED_PYTHON_MINOR}",
             )
         )
     return failures

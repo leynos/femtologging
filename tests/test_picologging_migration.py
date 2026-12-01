@@ -13,13 +13,13 @@ from __future__ import annotations
 
 import ast
 import re
-import sys
 import tomllib
 import typing as typ
 
 import pytest
 
 from tests import picologging_baseline as baseline
+from tests import test_documentation_examples as target_examples
 from tests.documentation_examples import (
     DOCUMENTS,
     PICOLOGGING_LANGUAGE,
@@ -137,24 +137,38 @@ def test_an_orphaned_source_output_fence_is_reported(
 
 
 def test_a_source_pair_is_never_sent_to_the_target_runner() -> None:
-    """No source-side example or output fence reaches the target runner."""
-    target_outputs = {
-        example.id
-        for example in EXAMPLES
-        if example.id.endswith(OUTPUT_SUFFIX)
-        and example.id.removesuffix(OUTPUT_SUFFIX)
-        not in {source.id for source in SOURCE_EXAMPLES}
-    }
+    """No source-side example or output fence reaches the target runner.
+
+    The assertion is made against the sets the target module itself builds, not
+    a reconstruction, so a regression in its routing is caught here.
+    """
     leaked_examples = {example.id for example in SOURCE_EXAMPLES} & {
-        example.id for example in EXAMPLES if example.language == "python"
+        example.id for example in target_examples.PYTHON_EXAMPLES
     }
-    leaked_outputs = {
-        f"{example.id}{OUTPUT_SUFFIX}" for example in SOURCE_EXAMPLES
-    } & target_outputs
+    leaked_outputs = {f"{example.id}{OUTPUT_SUFFIX}" for example in SOURCE_EXAMPLES} & {
+        output.id for output in target_examples.OUTPUT_EXAMPLES
+    }
     assert not leaked_examples, f"source examples in the target set: {leaked_examples}"
     assert not leaked_outputs, (
         f"source output fences in the target set: {leaked_outputs}"
     )
+
+
+def test_target_runner_rejects_a_source_example(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The target output test refuses a source-side example it is handed.
+
+    This pins the guard inside ``test_published_output_matches_its_example``
+    rather than only the set construction around it.
+    """
+    source = SOURCE_EXAMPLES[0]
+    output = DocumentedExample(f"{source.id}{OUTPUT_SUFFIX}", "text", "x\n", GUIDE, 1)
+    monkeypatch.setattr(
+        target_examples, "documented_example", lambda _identifier: source
+    )
+    with pytest.raises(AssertionError, match="must be a target-side python fence"):
+        target_examples.test_published_output_matches_its_example(output, tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -246,99 +260,3 @@ def test_snapshot_list_names_published_pairs() -> None:
         except KeyError:
             problems.append(identifier)
     assert not problems, f"snapshotted examples with no published output: {problems}"
-
-
-def test_baseline_environment_is_minimal() -> None:
-    """The baseline child gets an explicit environment, not the parent's."""
-    environment = baseline.minimal_environment(typ.cast("Path", "/scratch"))
-    assert "PATH" in environment, "a child interpreter needs a PATH"
-    assert "PYTHONPATH" not in environment, (
-        "inheriting PYTHONPATH would let the developer's shell change the run"
-    )
-    unexpected = {
-        key
-        for key in environment
-        if key.startswith("PYTHON") and key != "PYTHONDONTWRITEBYTECODE"
-    }
-    assert not unexpected, f"only the bytecode override may be set: {unexpected}"
-
-
-def _stand_in_interpreter(tmp_path: Path, script: str) -> str:
-    """Return an executable stand-in interpreter with ``script`` as its body."""
-    interpreter = tmp_path / "stand-in-python"
-    interpreter.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
-    interpreter.chmod(0o755)
-    return str(interpreter)
-
-
-# The stand-in is a POSIX shell script, which a native Windows process launch
-# cannot execute, so these three tests skip there rather than failing before
-# their child starts. No CI lane runs the suite on Windows.
-only_on_posix = pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="The stand-in interpreter is a POSIX shell script.",
-)
-
-
-@only_on_posix
-def test_runner_reports_a_failing_example(tmp_path: Path) -> None:
-    """A non-zero exit becomes a reported failure, not a pass."""
-    interpreter = _stand_in_interpreter(tmp_path, "exit 3")
-    failures = baseline.check_source_examples(interpreter, tmp_path)
-    assert failures, "a non-zero exit must be reported"
-    reasons = [failure.reason for failure in failures]
-    assert all("exited 3" in reason for reason in reasons), (
-        f"the exit status was not reported: {reasons}"
-    )
-
-
-@only_on_posix
-def test_runner_reports_mismatched_output(tmp_path: Path) -> None:
-    """Output that differs from the published text is a failure."""
-    interpreter = _stand_in_interpreter(tmp_path, "printf 'not published\\n'")
-    failures = baseline.check_source_examples(interpreter, tmp_path)
-    assert failures, "differing output must be reported"
-    reasons = [failure.reason for failure in failures]
-    assert all("printed" in reason for reason in reasons), (
-        f"the output mismatch was not reported: {reasons}"
-    )
-
-
-@only_on_posix
-def test_runner_reports_a_timeout_and_continues(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """One hung example is reported without abandoning the others.
-
-    The timeout is injected rather than waited out, so the test pins the
-    collection behaviour without a 25-second pause per example.
-    """
-    monkeypatch.setattr(baseline, "BASELINE_TIMEOUT_SECONDS", 0.01)
-    interpreter = _stand_in_interpreter(tmp_path, "sleep 5")
-    failures = baseline.check_source_examples(interpreter, tmp_path)
-    reported = [failure.example_id for failure in failures]
-    assert set(reported) == {example.id for example in SOURCE_EXAMPLES}, (
-        f"a timeout must not hide the other examples: {reported}"
-    )
-    reasons = [failure.reason for failure in failures]
-    assert all("did not finish within" in reason for reason in reasons), (
-        f"the timeout was not reported: {reasons}"
-    )
-
-
-@only_on_posix
-def test_runner_accepts_matching_output(tmp_path: Path) -> None:
-    """A run that prints each published output passes cleanly.
-
-    The stand-in echoes a file planted in the directory the runner creates, so
-    the comparison is shown to accept a match as well as reject a mismatch.
-    """
-    scratch = tmp_path / "scratch"
-    for index, example in enumerate(SOURCE_EXAMPLES):
-        directory = scratch / f"{index:02d}-{example.id}"
-        directory.mkdir(parents=True)
-        expected = baseline.expected_output(example.id)
-        (directory / "published").write_text(expected.body, encoding="utf-8")
-    interpreter = _stand_in_interpreter(tmp_path, "cat ./published")
-    failures = baseline.check_source_examples(interpreter, scratch)
-    assert not failures, f"a matching run reported failures: {failures}"

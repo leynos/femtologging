@@ -72,10 +72,16 @@ migration guide should link to them instead of copying an entire manual.
 Confirmed differences include per-logger default `INFO` levels without
 parent-level inheritance, no lazy percent-style message interpolation,
 rendered-record return values, a separate logger registry, and limited
-configuration support. `basicConfig` reads a subset of keyword arguments;
-unsupported formatting arguments must not be described as necessarily raising
-an exception. Check whether each unsupported input is rejected, ignored, or
-produces a different result before writing its migration advice.
+configuration support. `basicConfig` reads a subset of keyword arguments and
+rejects an unknown one with `TypeError`; the planning caution below was to
+verify that rather than assume it, and implementation confirmed it.
+
+> Planning note, now resolved: check whether each unsupported input is
+> rejected, ignored, or produces a different result before writing its
+> migration advice. Implementation confirmed that `basicConfig(format=...)`
+> raises
+> `TypeError: basicConfig() got an unexpected keyword argument 'format'`, and
+> section 7 of the guide says so.
 
 Records pass through asynchronous dispatch and handler workers. Bounded queues
 can drop records. A logger flush barrier and a handler flush are different
@@ -538,6 +544,28 @@ for incomplete gates; queued or timed-out work is not a pass.
   source pair reaching the target runner; `_source_ids()` now describes what it
   actually returns; the plan's handler-`level` note and its section and example
   counts are corrected.
+- [x] (2026-11-30) Review round 2: the re-assessed implementation returned
+  *incomplete* again with seven specific findings, six of them new and all
+  valid. Corrected: `LevelFilterBuilder.with_max_level()` accepts at-or-below,
+  so it was the wrong remedy for an ERROR-and-above handler and a callback
+  filter is documented instead; the `femtologging.Femto*` alias list is now
+  exact (there is no `FemtoStreamHandler` or `FemtoFileHandler`); the
+  queue-loss comment is scoped to the handler's own queue; the interpolation
+  note now separates argument construction (which picologging also paid) from
+  `%` formatting (which it deferred); the shutdown example uses an explicit
+  branch rather than an `assert`, which `python -O` removes; the baseline
+  reports `OK` only for examples that passed and counts `passed/total`; and the
+  probe checks `platform.python_implementation()` and compares the exact
+  major/minor. Also added: the impact matrix now carries all five columns EP-M1
+  requires, the routing test asserts against the target module's real sets and
+  pins its guard, and the plan's `basicConfig` caution and its EP-M1 wording
+  are corrected.
+- [x] (2026-11-30) Negative controls run and recorded, each restored afterwards:
+  a changed published output fails `test_published_output_matches_its_example`;
+  a misspelled baseline import fails the baseline run (`checked 5/6`); and a
+  withdrawn registration fails with
+  `FAIL picologging-before-format: source-side example is not registered`. With
+  the original text restored, the baseline reports `checked 6/6 ... exit 0`.
 - [ ] Final gate sweep and PR delivery.
 
 ## Surprises & discoveries
@@ -611,14 +639,16 @@ for incomplete gates; queued or timed-out work is not a pass.
   verification harness, not in prose: prose was cut twice already.
 
   The line budgets are not reachable without deleting work this same plan
-  requires. EP-M1 mandates six executed Before/After pairs with published
-  output, a separate source-side baseline runner, and routing checks for
-  unknown identifiers, orphan output fences, and source pairs sent to the
-  target runner. The hosted completeness assessment independently rejected an
-  earlier draft for lacking one of those pairs and asked for *more* coverage,
-  not less. Cutting to 700 documentation lines would drop an obligation row
-  from the REQ-PARITY matrix; cutting to 450 code lines would drop either the
-  baseline runner or the routing tests. Either would re-open the assessment.
+  requires. EP-M1 names three Before/After pairs — a simple message, custom
+  formatting, and configuration — each of which needs a published output fence;
+  it also mandates the separate source-side baseline runner and the routing
+  checks for unknown identifiers, orphan output fences, and source pairs sent
+  to the target runner. The guide publishes six pairs because the impact matrix
+  has ten obligation rows and the hosted assessment rejected an earlier draft
+  that omitted the formatting pair, asking for *more* coverage rather than
+  less. Cutting to 700 documentation lines would drop an obligation row;
+  cutting to 450 code lines would drop either the baseline runner or the
+  routing tests. Either would re-open the assessment.
 
   Requested outcome: accept the measured variance, because the plan's own
   coverage and verification requirements are what produce it. The alternative —
