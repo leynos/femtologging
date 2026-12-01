@@ -42,24 +42,38 @@ def fileConfig(  # ruff: ignore[invalid-function-name] name mirrors stdlib loggi
     disable_existing_loggers: bool = True,
     encoding: str | None = None,
 ) -> None:
+    # ruff: ignore[docstring-extraneous-exception] ValueError, LookupError,
+    # RuntimeError, FileNotFoundError, and OSError are raised by the parser,
+    # decoder, and translation helpers called directly below; documenting them
+    # here keeps the public contract accurate.
     """Configure logging using an INI file.
 
     Parameters mirror :func:`logging.config.fileConfig`, but the parsed data is
     converted into :func:`dictConfig` structures, preserving femtologging's
     builder-first design.
 
+    Raises
+    ------
+    ValueError
+        If a handler ``args`` or ``kwargs`` value exceeds 65,536 characters
+        as written, if their cumulative expansion exceeds 1,048,576
+        characters, if the encoded contents cannot be decoded, or if the
+        translated configuration is otherwise invalid.
+    LookupError
+        If *encoding* names a codec the decoder does not recognise.
+    RuntimeError
+        If the file is empty, its INI syntax is invalid, or the source
+        exceeds 1,048,576 bytes.
+    FileNotFoundError
+        If *fname* does not exist.
+    OSError
+        If the source is not a regular file, or the file cannot be read for
+        another reason. Symlinks to regular files are followed.
+
     Notes
     -----
-    The INI source must be a regular file. Symlinks to regular files are
-    followed, while directories, devices, FIFOs, and sockets raise
-    ``OSError``. Sources larger than 1 MiB (1,048,576 bytes) raise
-    ``RuntimeError`` before decoding or parsing.
-
-    Handler ``args`` and ``kwargs`` values are limited to 65,536 characters
-    as written. Their cumulative expansion across one call is limited to
-    1,048,576 characters; exceeding either limit raises ``ValueError`` before
-    assembly. A rejected call applies no configuration and leaves the live
-    logger state unchanged.
+    A rejected call applies no configuration and leaves the live logger state
+    unchanged.
 
     Examples
     --------
