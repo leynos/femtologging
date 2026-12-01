@@ -5,6 +5,9 @@ from __future__ import annotations
 import collections.abc as cabc
 import gc
 import os
+import shutil
+import subprocess  # ruff: ignore[suspicious-subprocess-import] - fixed child interpreter argv
+import sys
 import warnings
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
@@ -25,9 +28,6 @@ from tests.stdlib_adapter_support import AdapterProbe, build_adapter_probe
 # This BDD step module is loaded as a plugin during collection, so register it
 # before pytest imports it and the assertion-rewrite hook can process it.
 pytest.register_assert_rewrite("tests.steps.logging_context_steps")
-# The benchmark suites register this module as a plugin for the checkout and
-# recorder fixtures, so it needs the same pre-import registration.
-pytest.register_assert_rewrite("tests._femtobench_support")
 
 warnings.filterwarnings(
     "ignore",
@@ -213,3 +213,90 @@ def _clean_logging_manager() -> cabc.Generator[None, None, None]:
         yield
     finally:
         femtologging.reset_manager()
+
+
+# --- Benchmark harness: the femtobench subprocess contract -----------------
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+BENCHMARKS_SOURCE = REPOSITORY_ROOT / "benchmarks"
+
+#: The one line a successful smoke run writes, exactly as the plan accepts it.
+SMOKE_SUCCESS_LINE = "femtobench smoke: stub passed (no measurements)"
+
+RUNNER_ARGV: tuple[str, ...] = ("-m", "benchmarks.femtobench.runner")
+
+#: Seconds the child may run; environment preparation is outside this budget.
+CHILD_TIMEOUT_SECONDS = 10
+
+#: Directories a checkout may hold but the benchmark sources do not own.
+_GENERATED_DIRECTORIES = (".venv", "__pycache__", ".ruff_cache", ".pytest_cache")
+
+_RESULTS_DIRECTORY = "results"
+
+_GITKEEP = ".gitkeep"
+
+#: What the stub recorder observed, one entry per invocation.
+type StubRecorder = list[str]
+
+
+def checkout_with_benchmarks(destination: Path) -> Path:
+    """Copy the benchmark sources into *destination* and return the checkout."""
+    checkout = destination / "checkout"
+    shutil.copytree(
+        BENCHMARKS_SOURCE,
+        checkout / "benchmarks",
+        ignore=shutil.ignore_patterns(
+            *_GENERATED_DIRECTORIES, "*.pyc", _RESULTS_DIRECTORY
+        ),
+    )
+    results = checkout / "benchmarks" / _RESULTS_DIRECTORY
+    results.mkdir()
+    (results / _GITKEEP).write_text("", encoding="utf-8")
+    return checkout
+
+
+def result_artefacts(results: Path) -> tuple[str, ...]:
+    """Return the results directory's contents as sorted relative paths."""
+    return tuple(sorted(str(path.relative_to(results)) for path in results.rglob("*")))
+
+
+# ``-S`` and ``-B`` disable site loading and bytecode writes; the child starts
+# in the checkout so ``-m`` resolves the copy, and gets an explicit environment
+# without ``PYTHONPATH`` so the parent's import path cannot leak in.
+def run_child(checkout: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    """Run the checkout's interpreter with the isolated child configuration."""
+    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
+        [sys.executable, "-B", "-S", *arguments],
+        capture_output=True,
+        check=False,
+        cwd=checkout,
+        encoding="utf-8",
+        env={
+            "LC_ALL": "C.UTF-8",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONIOENCODING": "utf-8",
+        },
+        errors="replace",
+        timeout=CHILD_TIMEOUT_SECONDS,
+    )
+
+
+@pytest.fixture
+def femtobench_checkout(tmp_path: Path) -> Path:
+    """Return an isolated checkout that holds only the benchmark sources."""
+    return checkout_with_benchmarks(tmp_path)
+
+
+@pytest.fixture
+def stub_recorder(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> StubRecorder:
+    """Replace the stub with a recorder; each entry is the output seen then."""
+    observed: StubRecorder = []
+
+    def record_invocation() -> None:
+        """Record one invocation and the standard output visible then."""
+        observed.append(capsys.readouterr().out)
+
+    monkeypatch.setattr("benchmarks.femtobench.cases.stub.run", record_invocation)
+    return observed

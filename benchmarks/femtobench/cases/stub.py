@@ -1,27 +1,17 @@
-"""The dependency-free stub case the smoke command measures.
+"""The dependency-free stub case the smoke command dispatches.
 
-The stub exists so the harness can be exercised end to end before any real
-adapter, sink, or timing code is written. It deliberately imports nothing from
-``femtologging``, no competitor, and no native extension: a smoke run that
-succeeds from a checkout containing only the benchmark sources is evidence that
-packaging and dispatch work, and evidence of nothing about logging performance.
-
-Examples
---------
->>> run()  # writes nothing; the runner owns all output
+The stub lets the harness be exercised end to end before any adapter, sink, or
+timing code exists. It imports nothing from ``femtologging``, no competitor, and
+no native extension, so a smoke run that succeeds from a checkout holding only
+the benchmark sources is evidence about packaging and dispatch, and evidence of
+nothing about logging performance.
 """
 
 from __future__ import annotations
 
 
 def run() -> None:
-    """Perform the stub's one deterministic no-op case and return normally.
-
-    Returns
-    -------
-    None
-        The stub reports by returning: the runner, not the case, decides what a
-        passing run prints, so a case can never claim success on its own.
+    """Perform one deterministic no-op case and return normally.
 
     Examples
     --------

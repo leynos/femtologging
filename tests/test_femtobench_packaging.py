@@ -1,10 +1,9 @@
-"""Contracts for the femtobench project manifest, lockfile, and result tree.
+"""Contracts for the femtobench manifest, lockfile, and results tree.
 
-The benchmark project is deliberately separate from the root project: a private
-application with its own lockfile, whose competitors are an opt-in dependency
-group rather than production dependencies. These tests parse the manifests with
-the standard library and check the lockfile records the same direct pins, so a
-drift fails here instead of at a command that silently resolves something else.
+The benchmark project is separate from the root project: a private application
+with its own lockfile, whose competitors are an opt-in group. A drift in either
+manifest fails here rather than at a command that silently resolves something
+else.
 """
 
 from __future__ import annotations
@@ -15,7 +14,7 @@ import typing as typ
 
 import pytest
 
-from tests._femtobench_support import REPOSITORY_ROOT
+from tests.conftest import REPOSITORY_ROOT
 
 BENCHMARKS = REPOSITORY_ROOT / "benchmarks"
 COMPETITOR_PINS: typ.Final = {"picologging": "0.9.3", "loguru": "0.8.0"}
@@ -55,38 +54,19 @@ def _locked_versions() -> dict[str, str]:
     }
 
 
-def test_manifest_is_a_private_unpackaged_project() -> None:
-    """The benchmark project is local tooling, not a distribution."""
+def test_manifest_declares_the_private_project() -> None:
+    """The project is private, unpackaged, dependency-free, and pins both rivals."""
     document = _manifest()
     project = _table(document, "project")
+    pins = dict(requirement.split("==") for requirement in _competitors())
 
     assert project["name"] == "femtobench", "the project must be named femtobench"
     assert project["version"] == "0.0.0", "a private project must not claim a release"
-    assert _table(document, "tool")["uv"] == {"package": False}, (
-        "the project must set tool.uv.package = false so nothing is installed"
-    )
+    assert _table(document, "tool")["uv"] == {"package": False}, "must not be installed"
     assert "build-system" not in document, "an unpackaged project needs no backend"
-
-
-def test_manifest_has_no_runtime_dependencies() -> None:
-    """Competitors are opt-in; the stub needs nothing installed."""
-    project = _table(_manifest(), "project")
-
-    assert project["dependencies"] == [], (
-        "the benchmark project must declare no runtime dependencies"
-    )
-    assert project["requires-python"] == ">=3.12", (
-        "the benchmark project must match the package's own baseline"
-    )
-
-
-def test_competitors_are_pinned_in_an_opt_in_group() -> None:
-    """Both competitors are exactly pinned in the ``competitors`` group."""
-    pins = dict(requirement.split("==") for requirement in _competitors())
-
-    assert pins == COMPETITOR_PINS, (
-        "the competitors group must pin picologging==0.9.3 and loguru==0.8.0"
-    )
+    assert project["dependencies"] == [], "no runtime dependencies belong here"
+    assert project["requires-python"] == ">=3.12", "must match the package baseline"
+    assert pins == COMPETITOR_PINS, "competitors must pin 0.9.3 and 0.8.0 exactly"
 
 
 @pytest.mark.parametrize("name", sorted(COMPETITOR_PINS))
@@ -100,36 +80,24 @@ def test_lockfile_records_the_manifest_pin(name: str) -> None:
 
 
 def test_standard_library_is_not_a_distribution() -> None:
-    """`logging` is tracked through the interpreter, never a lockfile."""
-    assert "logging" not in _locked_versions(), (
-        "logging is part of the standard library and must not be locked"
-    )
-    assert all(
-        requirement.split("==")[0] != "logging" for requirement in _competitors()
-    ), "logging must not be declared as a competitor"
+    """`logging` is tracked through the interpreter, never a lockfile or group."""
+    assert "logging" not in _locked_versions(), "logging must not be locked"
+    declared = [requirement.split("==")[0] for requirement in _competitors()]
+    assert "logging" not in declared, "logging must not be a competitor"
 
 
-def test_root_project_keeps_an_empty_runtime_dependency_list() -> None:
-    """The benchmark project must not leak a dependency into the product."""
+def test_the_product_never_absorbs_a_competitor() -> None:
+    """Neither root dependency list nor the root lock may name a competitor."""
     root = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text("utf-8"))
-
-    assert _table(root, "project")["dependencies"] == [], (
-        "the root project must keep an empty runtime dependency list"
-    )
-
-
-def test_the_root_lock_does_not_absorb_competitors() -> None:
-    """Competitor pins must not reach the root project's resolution."""
-    document = tomllib.loads((REPOSITORY_ROOT / "uv.lock").read_text("utf-8"))
-    root_names = {
+    lock = tomllib.loads((REPOSITORY_ROOT / "uv.lock").read_text("utf-8"))
+    locked = {
         typ.cast("str", entry["name"])
-        for entry in typ.cast("list[object]", document["package"])
+        for entry in typ.cast("list[object]", lock["package"])
         if isinstance(entry, dict) and "name" in entry
     }
 
-    assert not (set(COMPETITOR_PINS) & root_names), (
-        "the root uv.lock must not resolve the benchmark competitors"
-    )
+    assert _table(root, "project")["dependencies"] == [], "root deps must stay empty"
+    assert not (set(COMPETITOR_PINS) & locked), "root lock must stay competitor-free"
 
 
 def _is_ignored(relative: str) -> bool:
@@ -153,9 +121,7 @@ def test_results_tree_keeps_generated_output_out_of_git() -> None:
     assert not _is_ignored("benchmarks/results/.gitkeep"), (
         "the results placeholder must stay tracked"
     )
-    assert not _is_ignored("benchmarks/uv.lock"), (
-        "benchmarks/uv.lock must not be ignored"
-    )
+    assert not _is_ignored("benchmarks/uv.lock"), "benchmarks/uv.lock must be tracked"
     assert (BENCHMARKS / "results" / ".gitkeep").is_file(), (
-        "the placeholder is what keeps the results directory in a checkout"
+        "the placeholder keeps the results directory in a checkout"
     )

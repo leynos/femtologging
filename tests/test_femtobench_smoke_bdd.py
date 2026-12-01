@@ -1,11 +1,7 @@
 """Behavioural scenarios for the benchmark harness skeleton (6.1.1).
 
-Each scenario runs the real command in an isolated checkout that holds only
-the benchmark sources, so a passing scenario is evidence that the documented
-root command works before any adapter, schema, or timing code exists. The
-shared harness in :mod:`tests._femtobench_support` defines the copy and the
-child interpreter, so these scenarios and the CLI suite cannot disagree about
-what a checkout is.
+Each scenario runs the real command in an isolated checkout, so a passing
+scenario is evidence that the documented command works.
 """
 
 from __future__ import annotations
@@ -16,17 +12,13 @@ from pathlib import Path
 
 from pytest_bdd import given, scenarios, then, when
 
-from tests._femtobench_support import (
+from tests.conftest import (
     RUNNER_ARGV,
     SMOKE_SUCCESS_LINE,
     checkout_with_benchmarks,
     result_artefacts,
     run_child,
 )
-
-# The fixtures that create the isolated checkout live beside this module;
-# pytest only collects them from a conftest.
-pytest_plugins = ("tests._femtobench_support",)
 
 if typ.TYPE_CHECKING:
     import subprocess
@@ -81,9 +73,7 @@ def process_succeeds(smoke_context: SmokeContext) -> None:
     """Confirm the run exits 0 with the exact line and no error text."""
     completed = _completed(smoke_context)
     assert completed.returncode == 0, completed.stderr
-    assert completed.stdout == f"{SMOKE_SUCCESS_LINE}\n", (
-        f"expected exactly {SMOKE_SUCCESS_LINE!r}, got {completed.stdout!r}"
-    )
+    assert completed.stdout == f"{SMOKE_SUCCESS_LINE}\n", "the success line must match"
     assert not completed.stderr, "a passing smoke run must write no diagnostics"
 
 
@@ -99,9 +89,7 @@ def no_result_artefact(smoke_context: SmokeContext) -> None:
 def process_exits_with_usage(smoke_context: SmokeContext) -> None:
     """Confirm a usage error exits 2 and explains itself on stderr."""
     completed = _completed(smoke_context)
-    assert completed.returncode == 2, (
-        f"expected usage status 2, got {completed.returncode}"
-    )
+    assert completed.returncode == 2, f"got status {completed.returncode}, want 2"
     assert completed.stderr, "a usage error must explain itself on standard error"
 
 

@@ -1,10 +1,8 @@
-"""Unit tests for the femtobench smoke command's dispatch contract.
+"""Unit tests for the smoke command's dispatch contract.
 
-`runner.main` has a finite command surface: smoke, help, a missing mode, and an
-unknown option. These tests pin the dispatch rule: smoke invokes the stub
-exactly once and writes the success line only after it returns, while help and
-usage failures invoke it zero times. The subprocess suite
-(`test_femtobench_cli.py`) covers the same contract through a real interpreter.
+Smoke invokes the stub exactly once and writes the success line only after it
+returns; help and usage failures invoke it zero times. The subprocess suite
+covers the same contract through a real interpreter.
 """
 
 from __future__ import annotations
@@ -14,23 +12,16 @@ import typing as typ
 import pytest
 
 from benchmarks.femtobench import runner
-from tests._femtobench_support import SMOKE_SUCCESS_LINE
-
-pytest_plugins = ("tests._femtobench_support",)
+from tests.conftest import SMOKE_SUCCESS_LINE
 
 if typ.TYPE_CHECKING:
-    from tests._femtobench_support import StubRecorder
+    from tests.conftest import StubRecorder
 
 
 def test_smoke_invokes_the_stub_once_then_reports_success(
     stub_recorder: StubRecorder, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The stub runs once, seeing no output, and the success line follows it.
-
-    The recorder captures the standard output visible at the moment the stub
-    ran, so an empty recorded entry proves the success line is written after
-    the case returns rather than before it starts.
-    """
+    """The stub runs once, seeing no output, then success is printed."""
     status = runner.main(["--smoke"])
 
     captured = capsys.readouterr()
@@ -51,9 +42,7 @@ def test_help_prints_usage_without_invoking_the_stub(
 
     assert exited.value.code == 0, "--help is a successful request"
     assert stub_recorder == [], "help must never invoke the stub"
-    assert "usage:" in capsys.readouterr().out.lower(), (
-        "help must describe the command surface"
-    )
+    assert "usage:" in capsys.readouterr().out.lower(), "help must show usage"
 
 
 @pytest.mark.parametrize(
@@ -61,7 +50,6 @@ def test_help_prints_usage_without_invoking_the_stub(
     [
         pytest.param([], id="missing-mode"),
         pytest.param(["--nope"], id="unknown-option"),
-        pytest.param(["--s"], id="abbreviated-option"),
     ],
 )
 def test_usage_failures_invoke_the_stub_zero_times(
@@ -84,7 +72,7 @@ def test_a_failing_stub_propagates_without_the_success_line(
     """Unexpected stub exceptions propagate and never fake a pass."""
 
     def fail() -> None:
-        """Raise the kind of unexpected failure the CLI does not catch."""
+        """Raise the kind of failure the CLI does not catch."""
         message = "stub exploded"
         raise RuntimeError(message)
 

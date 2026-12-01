@@ -1,9 +1,4 @@
 Feature: Benchmark harness skeleton
-  The benchmark harness must be runnable before any comparison is trusted.
-  These scenarios describe the two observable outcomes of the skeleton: a
-  labelled stub that reports no measurements, and a usage error that never
-  claims success.
-
   Scenario: Run the stub smoke case
     Given a checkout with the benchmark skeleton
     When the smoke command runs from the repository root
