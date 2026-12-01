@@ -465,12 +465,22 @@ with open("alerts.log", encoding="utf-8") as log_file:
 
 The default rendering adds the logger name and level, so the file text differs.
 
-This rewrite is only equivalent when every destination of the logger shares the
-threshold. A logger sends each accepted record to all of its handlers, and its
-level gate runs before any of them, so moving one handler's threshold onto the
-logger also changes what the logger's other handlers receive. For a logger with
-a debug file and an alerts destination, keep the logger at the lower level and
-filter the alerts handler instead:
+This rewrite is only equivalent in two conditions, and neither holds in a
+typical application.
+
+First, every destination of the logger must share the threshold. A logger sends
+each accepted record to all of its handlers, and its level gate runs before any
+of them, so moving one handler's threshold onto the logger also changes what
+the logger's other handlers receive.
+
+Second, the logger must have no children that log. A logger's level filters
+only its **own** records: a record accepted by `shop.worker` propagates to
+`shop`'s handlers without `shop`'s level being checked again. Raising `shop` to
+`ERROR` therefore silences `shop`'s own `INFO` records but not `shop.worker`'s,
+which still reach the shared alerts handler.
+
+Where either condition fails — a logger with several destinations, or one with
+children — keep the logger at the lower level and filter the handler instead:
 
 - A `PythonCallbackFilterBuilder` on the handler can reject everything below
   `ERROR`, which is the general route for an "at or above" threshold.
@@ -604,8 +614,14 @@ INFO api: served
 
 Only the `%` style is implemented, with `s`, `d`, and `f` fields. Picologging
 accepts `%` and `{` styles and raises `NotImplementedError` for `$`, so a `%`
-layout migrates unchanged and a `{` layout has to be rewritten. Femtologging
-does not translate either of the other styles for you.
+layout is the one that can migrate, and a `{` layout has to be rewritten.
+
+A `%` layout migrates unchanged only when every directive is a plain `%(name)s`,
+`%(name)d`, or `%(name)f`. A flag or width such as `%(levelname)-8s` is not
+parsed: femtologging writes the directive text literally and applies no
+padding, so the migrated line shows `%(levelname)-8s` where the level name
+should appear. Drop the flag, or pad the field in a callable formatter, and
+check the rendered output rather than assuming it survived.
 
 The `basicConfig()` form of the same change:
 
