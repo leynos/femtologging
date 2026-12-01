@@ -22,9 +22,9 @@ the trust boundary: validating the resulting object cannot undo import code.
 Femtologging currently maps 15 supported names to native builders through
 `_HANDLER_CLASS_MAP` in `femtologging/config.py`. `_resolve_handler_class`
 rejects every other name with `ValueError: unsupported handler class '<name>'`.
-The aliases include stdlib names but do not import those stdlib classes. The
-issue cites a picologging migration guide; that file is absent from this
-checkout, so the current resolver is the evidence for this boundary.
+The aliases include stdlib names but do not import those stdlib classes.
+[Migration guide section 5][migration] documents the supported configuration
+subset; the current resolver is the implementation evidence for this boundary.
 
 Filter factories establish the precedent for treating configuration-selected
 code as trusted-code-equivalent. However, the current `dictConfig` keyword
@@ -175,6 +175,16 @@ The ADR, RFC, and roadmap acceptance requirements of issue #732 remain open
 until their respective reviews and merges complete. A draft ADR pull request
 must not be treated as acceptance or as completion of the issue.
 
+## Integration with main (2026-12-01)
+
+Rebasing onto `161cf139` incorporates the picologging migration guide and the
+safe shared-dispatch publication changes from issue #698. The RFC must reuse
+the existing dispatcher and its post-fork rebind path, preserve the crate-wide
+`unsafe_code` prohibition, and follow the panic-style lint policy. Custom
+handler integration must not introduce a separate pool or weaken those
+publication guarantees. ADR 0007 records the publication lifetime and fork
+constraints; the handler permission and protocol decision above is unchanged.
+
 ## References
 
 - [Issue #732: handler trust boundaries][issue].
@@ -191,3 +201,5 @@ must not be treated as acceptance or as completion of the issue.
 [cpython]: https://docs.python.org/3/library/logging.config.html
 [bounds]: adr-0007-bounded-logger-cardinality-and-shared-dispatch.md
 [release]: adr-0011-release-collection-locks-before-dropping-user-resources.md
+
+[migration]: ../picologging-migration-guide.md#5-translate-configuration
