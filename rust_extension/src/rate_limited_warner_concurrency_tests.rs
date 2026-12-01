@@ -98,63 +98,69 @@ fn concurrent_callers_emit_at_most_one_warning_per_interval() {
     }
 }
 
-/// Run recorder and taker threads against one warner, then check the ledger.
-///
-/// Recorders add a fixed number of drops each; takers repeatedly take a count
-/// and resolve the previous one. Each taker leaves its final take in flight, so
-/// the joined ledger includes a held count as well as reported and pending
-/// counts. Below saturation the observed total must equal what was produced; at
-/// or beyond it, the observed total must be a lower bound that never exceeds
-/// production or falls to zero.
-fn assert_conservation_at_quiescence(dropped_seed: u64, retry_seed: u64) {
-    const RECORDERS: usize = 4;
-    const RECORDS_PER_RECORDER: usize = 250;
-    const TAKERS: usize = 4;
-    const TAKES_PER_TAKER: usize = 250;
+/// Number of recorder threads in the conservation tests.
+const RECORDERS: usize = 4;
 
-    let clock = Arc::new(FakeClock::default());
-    let warner = Arc::new(RateLimitedWarner::with_clock(
-        Duration::from_secs(1),
-        clock as Arc<dyn Clock>,
-    ));
-    warner.dropped.store(dropped_seed, Ordering::Relaxed);
-    warner.retry_drops.store(retry_seed, Ordering::Relaxed);
-    let start = Arc::new(Barrier::new(RECORDERS + TAKERS));
+/// Drops each recorder thread records.
+const RECORDS_PER_RECORDER: usize = 250;
 
-    let (recorded, ledgers) = thread::scope(|scope| {
+/// Number of taker threads in the conservation tests.
+const TAKERS: usize = 4;
+
+/// Takes each taker thread performs.
+const TAKES_PER_TAKER: usize = 250;
+
+/// Record a fixed number of drops after the shared start barrier.
+fn record_after_barrier(
+    warner: Arc<RateLimitedWarner>,
+    start: Arc<Barrier>,
+    records: usize,
+) -> usize {
+    start.wait();
+    for _ in 0..records {
+        warner.record_drop();
+    }
+    records
+}
+
+/// Take counts after the shared start barrier, leaving the final take in flight.
+fn take_after_barrier(
+    index: usize,
+    warner: Arc<RateLimitedWarner>,
+    start: Arc<Barrier>,
+    takes: usize,
+) -> TakerLedger {
+    start.wait();
+    let mut ledger = TakerLedger {
+        reported: 0,
+        in_flight: None,
+    };
+    for round in 0..takes {
+        ledger.step(round + index, &warner);
+    }
+    ledger
+}
+
+/// Run the recorder and taker threads and join their ledgers.
+fn run_threads(
+    warner: &Arc<RateLimitedWarner>,
+    barrier: &Arc<Barrier>,
+) -> (usize, Vec<TakerLedger>) {
+    thread::scope(|scope| {
         let recorder_handles: Vec<_> = (0..RECORDERS)
             .map(|_| {
-                let warner = Arc::clone(&warner);
-                let start = Arc::clone(&start);
-                scope.spawn(move || {
-                    start.wait();
-                    for _ in 0..RECORDS_PER_RECORDER {
-                        warner.record_drop();
-                    }
-                    RECORDS_PER_RECORDER
-                })
+                let warner = Arc::clone(warner);
+                let start = Arc::clone(barrier);
+                scope.spawn(move || record_after_barrier(warner, start, RECORDS_PER_RECORDER))
             })
             .collect();
         let taker_handles: Vec<_> = (0..TAKERS)
             .map(|index| {
-                let warner = Arc::clone(&warner);
-                let start = Arc::clone(&start);
-                scope.spawn(move || {
-                    start.wait();
-                    let mut ledger = TakerLedger {
-                        reported: 0,
-                        in_flight: None,
-                    };
-                    for round in 0..TAKES_PER_TAKER {
-                        ledger.step(round + index, &warner);
-                    }
-                    // The final take stays in flight and is part of the
-                    // quiescent ledger the caller checks.
-                    ledger
-                })
+                let warner = Arc::clone(warner);
+                let start = Arc::clone(barrier);
+                scope.spawn(move || take_after_barrier(index, warner, start, TAKES_PER_TAKER))
             })
             .collect();
-
         let recorded: usize = recorder_handles
             .into_iter()
             .map(|handle| handle.join().expect("recorder should not panic"))
@@ -164,9 +170,11 @@ fn assert_conservation_at_quiescence(dropped_seed: u64, retry_seed: u64) {
             .map(|handle| handle.join().expect("taker should not panic"))
             .collect();
         (recorded, ledgers)
-    });
+    })
+}
 
-    let produced = u128::from(dropped_seed) + u128::from(retry_seed) + recorded as u128;
+/// Check the quiescent ledger against what the threads produced.
+fn assert_ledger(produced: u128, ledgers: &[TakerLedger], warner: &RateLimitedWarner) {
     let reported: u128 = ledgers.iter().map(|ledger| ledger.reported).sum();
     let in_flight: u128 = ledgers
         .iter()
@@ -189,7 +197,7 @@ fn assert_conservation_at_quiescence(dropped_seed: u64, retry_seed: u64) {
     if produced < u128::from(SATURATED_DROP_COUNT) {
         assert_eq!(
             observed, produced,
-            "below saturation every drop must be pending or reported exactly once",
+            "below saturation every drop must be pending, in flight, or reported exactly once",
         );
     } else {
         assert!(
@@ -203,6 +211,29 @@ fn assert_conservation_at_quiescence(dropped_seed: u64, retry_seed: u64) {
         );
     }
     assert_ne!(observed, 0, "the ledger must never wrap to zero");
+}
+
+/// Run recorder and taker threads against one warner, then check the ledger.
+///
+/// Recorders add a fixed number of drops each; takers repeatedly take a count
+/// and resolve the previous one. Each taker leaves its final take in flight, so
+/// the joined ledger includes a held count as well as reported and pending
+/// counts. Below saturation the observed total must equal what was produced; at
+/// or beyond it, the observed total must be a lower bound that never exceeds
+/// production or falls to zero.
+fn assert_conservation_at_quiescence(dropped_seed: u64, retry_seed: u64) {
+    let clock = Arc::new(FakeClock::default());
+    let warner = Arc::new(RateLimitedWarner::with_clock(
+        Duration::from_secs(1),
+        clock as Arc<dyn Clock>,
+    ));
+    warner.dropped.store(dropped_seed, Ordering::Relaxed);
+    warner.retry_drops.store(retry_seed, Ordering::Relaxed);
+    let barrier = Arc::new(Barrier::new(RECORDERS + TAKERS));
+
+    let (recorded, ledgers) = run_threads(&warner, &barrier);
+    let produced = u128::from(dropped_seed) + u128::from(retry_seed) + recorded as u128;
+    assert_ledger(produced, &ledgers, &warner);
 }
 
 /// Concurrent recording and taking conserve every drop from a zero seed.
