@@ -55,7 +55,11 @@ TEST_THREADS ?= 1
 # version and pylint itself are pinned: a bare `pypy` or a floating pylint
 # would change lint behaviour without any repository change.
 PYLINT_PYTHON ?= pypy@3.12
-PYLINT_TARGETS ?= femtologging tests scripts
+# The benchmark sources are owned Python, so Pylint reads them too. The parent
+# `benchmarks/` directory is deliberately absent: preparing competitors creates
+# `benchmarks/.venv`, and a recursive scan of the parent would lint third-party
+# code the repository does not own.
+PYLINT_TARGETS ?= femtologging tests scripts benchmarks/__init__.py benchmarks/femtobench
 PYLINT_VERSION ?= 4.0.7
 PYLINT = $(UV_ENV) uv tool run --managed-python --python $(PYLINT_PYTHON) \
   --from 'pylint==$(PYLINT_VERSION)' pylint
@@ -78,7 +82,10 @@ AMBRLEAKS = $(UV_ENV) uv tool run --python $(DF12_PYTHON) \
 # Pinned like every other tier: an unpinned interrogate could change the
 # coverage verdict with no repository change.
 INTERROGATE_VERSION ?= 1.7.0
-INTERROGATE_TARGETS ?= femtologging tests scripts examples rust_extension conftest.py
+# As with PYLINT_TARGETS, the benchmark entries are source-only: a prepared
+# competitor environment under `benchmarks/.venv` must never be measured.
+INTERROGATE_TARGETS ?= femtologging tests scripts examples rust_extension \
+  conftest.py benchmarks/__init__.py benchmarks/femtobench
 # `basicConfig` is exempted because its three @typ.overload stubs cannot carry
 # docstrings (Ruff D418 forbids them) and interrogate 1.7.0 only detects the
 # literal `typing.overload`/`overload` spellings, so --ignore-overloaded-functions

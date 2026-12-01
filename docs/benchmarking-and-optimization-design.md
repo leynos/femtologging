@@ -196,13 +196,13 @@ Criterion's harness rather than the default `libtest` harness. The existing
 `config.rs` bench already establishes the Criterion dependency and the pattern
 of driving Python entry points through PyO3 under the `python` feature.[^6]
 
-### 5.1.1. Proposed skeleton delivery boundary
+### 5.1.1. Skeleton delivery boundary
 
-The [6.1.1 execution plan][skeleton-plan] proposes an independent, private uv
+The [6.1.1 execution plan][skeleton-plan] delivered an independent, private uv
 application project at `benchmarks/pyproject.toml`, with `benchmarks/uv.lock`
 and an explicitly selected `competitors` dependency group. The root production
-package and its lock remain separate. This proposal awaits approval; the
-benchmark package is not yet implemented.
+package and its lock remain separate. The harness is a skeleton: it dispatches
+one stub case and measures nothing.
 
 The root command `uv run python -m benchmarks.femtobench.runner --smoke`
 selects the existing root project and runs a standard-library-only stub. An

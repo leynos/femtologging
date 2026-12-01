@@ -25,6 +25,9 @@ from tests.stdlib_adapter_support import AdapterProbe, build_adapter_probe
 # This BDD step module is loaded as a plugin during collection, so register it
 # before pytest imports it and the assertion-rewrite hook can process it.
 pytest.register_assert_rewrite("tests.steps.logging_context_steps")
+# The benchmark suites register this module as a plugin for the checkout and
+# recorder fixtures, so it needs the same pre-import registration.
+pytest.register_assert_rewrite("tests._femtobench_support")
 
 warnings.filterwarnings(
     "ignore",

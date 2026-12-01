@@ -1,0 +1,7 @@
+# serializer version: 1
+# name: test_smoke_succeeds_without_the_product_and_writes_no_result
+  '''
+  femtobench smoke: stub passed (no measurements)
+  
+  '''
+# ---

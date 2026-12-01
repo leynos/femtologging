@@ -23,12 +23,18 @@ libraries. Use the links below to explore each topic.
 - [repository-layout.md](./repository-layout.md)
   - Maps the important paths to their responsibilities and says where new
     filters, sections, shape checks, and trust-boundary rules belong.
+- [benchmarks/README.md](../benchmarks/README.md)
+  - Documents the `femtobench` benchmark harness: the smoke command, its
+    separate locked environment and competitor groups, and the results tree.
 - [dependency-analysis.md](./dependency-analysis.md)
   - Summarizes third-party crates chosen for the Rust implementation.
 - [documentation-style-guide.md](./documentation-style-guide.md)
   - Provides conventions for documentation and Python docstrings.
 - [roadmap.md](./roadmap.md)
   - Lists milestones for porting picologging to a Rust/PyO3 implementation.
+- [benchmarking-and-optimization-design.md](./benchmarking-and-optimization-design.md)
+  - Designs the comparison suite: leaderboards, adapters, measurement
+    protocols, result schema, and the `benchmarks/femtobench` layout.
 
 ## Migration guides
 

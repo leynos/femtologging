@@ -446,7 +446,7 @@ of that hypothesis. See
 This step answers whether a single harness can drive every library through one
 fair protocol and emit a stable result schema. It unlocks every later step.
 
-- [ ] 6.1.1. Establish the `benchmarks/femtobench` package skeleton with
+- [x] 6.1.1. Establish the `benchmarks/femtobench` package skeleton with
   `pyproject.toml`, a pinned competitor lockfile for external packages such as
   `picologging` and `loguru`, and a `results/` artefact tree. Track standard
   library `logging` through the case matrix and Python runtime metadata rather

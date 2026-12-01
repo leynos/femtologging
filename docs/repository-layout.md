@@ -8,10 +8,35 @@ the ADRs; this page answers "where do I change this?".
 
 - `femtologging/` — the Python package and the public configuration surface.
 - `rust_extension/` — the Rust extension crate that implements logging.
+- `benchmarks/` — the `femtobench` benchmark harness, a separate private uv
+  project with its own lockfile; see [its README](../benchmarks/README.md).
 - `tests/` — behavioural, contract, and property tests for both languages.
 - `scripts/` — repository tooling invoked by the Makefile and CI.
 - `docs/` — user, developer, design, and migration documentation.
 - `ansible/` — host provisioning for the development environment.
+
+## Benchmark harness
+
+`benchmarks/` is repository tooling, not part of the `femtologging` wheel. It
+is a private uv application project (`tool.uv.package = false`) with its own
+`benchmarks/uv.lock`, and it is deliberately not a uv workspace member so
+competitor pins never reach the product's resolution.
+
+- `benchmarks/femtobench/runner.py` — the command-line entry point; it parses
+  the requested mode and dispatches to a case.
+- `benchmarks/femtobench/cases/` — one module per measured scenario. Only the
+  dependency-free `stub.py` exists at this milestone.
+- `benchmarks/pyproject.toml` and `benchmarks/uv.lock` — the private manifest
+  and its generated lock, including the opt-in `competitors` dependency group.
+- `benchmarks/results/` — generated result artefacts, ignored by Git except for
+  its `.gitkeep` placeholder.
+- `tests/test_femtobench_*.py` and `tests/features/femtobench_smoke.feature` —
+  the smoke, packaging, and isolation contracts.
+
+Where to add things in the harness: a new measured scenario belongs in
+`benchmarks/femtobench/cases/`, and the runner's dispatch is extended there in
+the same change. Result schema, adapters, timing, and comparison are later
+roadmap steps and have no placeholder files here.
 
 ## Python configuration modules
 

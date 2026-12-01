@@ -3613,6 +3613,63 @@ and tracked in [roadmap.md](./roadmap.md). Keep those links intact when
 editing developer workflow notes so contributors can move from toolchain setup
 to the benchmarking phase design without losing context.
 
+### The benchmark project and its environment
+
+The harness lives in `benchmarks/`, beside the Rust benches, and is a separate
+private uv application project with its own `benchmarks/uv.lock`
+([benchmarks/README.md](../benchmarks/README.md)). It is not a uv workspace
+member: competitor pins resolve against the benchmark lock, never the root
+project's, so preparing a competitor cannot change the product's dependency
+graph. ADR 0005 governs the Python lint tiers the benchmark sources join; ADR
+0006 governs the environment seam any later Rust work would need.
+
+Two environments answer two different questions, and they must not be confused:
+
+- `uv run python -m benchmarks.femtobench.runner --smoke` from the root selects
+  the **root** project and `uv.lock`. The stub needs nothing installed, so this
+  is the fresh-checkout acceptance command and it never reads the competitor
+  lock.
+- `uv run --project benchmarks --locked python -m benchmarks.femtobench.runner --smoke`
+  selects the **benchmark** project and `benchmarks/uv.lock`. It checks that
+  the second environment and its lock agree.
+
+Competitors are an opt-in dependency group, not production dependencies:
+
+```shell
+uv lock --project benchmarks                 # regenerate after a manifest change
+uv lock --project benchmarks --check         # fail on drift, without writing
+uv sync --project benchmarks --locked --group competitors --python 3.12
+```
+
+The competitor sync is validated on CPython 3.12; it is not claimed across
+every interpreter. Validate installation, not just resolution, by importing the
+competitors and printing their distribution versions with the group selected:
+
+```shell
+uv run --project benchmarks --locked --group competitors --python 3.12 python \
+  -c 'import picologging, loguru; from importlib.metadata import version; \
+print(version("picologging"), version("loguru"))'
+```
+
+The expected standard output is `0.9.3 0.8.0`. When a competitor lacks a
+compatible wheel, the failure is reported against that pin; the dependency-free
+smoke command above still works, so competitor availability never blocks the
+root acceptance path.
+
+Generated results are written under `benchmarks/results/`, which Git ignores
+except for its `.gitkeep` placeholder. Clean that directory when results are no
+longer needed; nothing there is source. The smoke command writes no result.
+
+The benchmark sources integrate with the existing lint tiers rather than a
+separate one. `PYLINT_TARGETS` and `INTERROGATE_TARGETS` name
+`benchmarks/__init__.py` and `benchmarks/femtobench` explicitly, and
+`[tool.df12_skylos]` adds `benchmarks/femtobench` to its roots. The parent
+`benchmarks/` directory is never scanned recursively: a prepared competitor
+environment at `benchmarks/.venv` is third-party code and must not become lint
+input. `tests/test_femtobench_*.py` and
+`tests/features/femtobench_smoke.feature` hold the smoke contract, the
+packaging and lock invariants, and the isolation evidence.
+
 ## Runner placement
 
 `ci.yml`'s `build-test` runs on `ubicloud-standard-4`. `runs-on` selects it
