@@ -1,9 +1,16 @@
-# Roadmap: Port picologging to Rust/PyO3
+# Femtologging roadmap
 
 This roadmap consolidates the previous implementation and configuration
 roadmaps into one execution plan. Tasks are grouped by strategic phase,
 workstream, and measurable execution units, with citations to design sources
 where applicable.
+
+New phases follow Goals, Ideas, Steps, and Tasks (GIST): a phase carries a
+testable idea, steps answer delivery questions, and tasks define review-sized
+changes with observable acceptance evidence. The roadmap promises no dates or
+durations. The [primary design][primary-design] records the architecture;
+[RFCs and ADRs][proposal-index] distinguish proposed contracts from accepted
+decisions and implemented behaviour.
 
 ## 1. Foundation and core runtime
 
@@ -644,6 +651,262 @@ measure-hypothesize-change-rerun loop. Requires 6.4 and 6.6.
   [benchmarking design §2.1](./benchmarking-and-optimization-design.md#21-goals)
   and
   [ADR 0004](./adrs/adr-0004-batching-optimizations-in-consumer-threads.md).
+
+## 7. Structured logging
+
+Phase idea: applications can reuse operation fields and task context, then
+select typed JSON or readable key/value output through femtologging's existing
+configuration model. The idea fails if field values depend on binding time,
+worker scheduling, or formatter choice, or if adoption requires a second
+configuration system. Explicit stdlib ingress extends the same output contract
+to dependency logs without taking ownership of their registry.
+
+[RFCs 0002-0006][structured-proposals] and [ADR 0014][stdlib-policy] define the
+proposed scope. Every task below remains unimplemented in this roadmap entry;
+document approval, implementation, verification, and release are separate
+states. Existing phases retain their identifiers and completion status.
+Recursive values, arbitrary serializers, flat JSON, colours, vendor schemas,
+and configurable precedence remain deferred under the RFCs' non-goals.
+
+### 7.1. Preserve scalar values from capture to delivery
+
+This step answers whether the existing record pipeline can retain scalar types
+without unbounded object retention or unintended wire changes. Its result
+unlocks binding, context enrichment, and native structured rendering. See
+[RFC 0002: proposed design][typed-design].
+
+- [ ] 7.1.1. Introduce the owned scalar representation and migrate the native
+  field map, record views, formatter lookups, and existing consumers together.
+  Preserve HTTP and MessagePack string projections through the single map;
+  introduce no old/new source API switch. Success: all feature builds use the
+  same representation, scalar projections match existing wire fixtures, and
+  retained scalar text counts towards the field budget. Include `FIELD-V2` and
+  `FIELD-V4` evidence. See [RFC 0002: capture and ownership][typed-capture] and
+  [output projections][typed-projections].
+- [ ] 7.1.2. Preserve Python scalar values in `extra`, `log_context()`, callback
+  enrichment, and Python record exports. Requires 7.1.1. Success: exact scalar
+  types, integer endpoints, finite floats, null, reserved keys, and UTF-8
+  budgets satisfy `FIELD-V1` and `FIELD-V3`; generated collisions charge only
+  final winning values. Invalid explicit fields still raise before the level
+  gate, while invalid enrichment follows its contained-error contract. Update
+  stubs and affected source consumers atomically. See
+  [RFC 0002: scalar representation][typed-scalars] and
+  [admission and bounds][typed-admission].
+- [ ] 7.1.3. Extend Rust scoped fields and the `log` and `tracing` bridges to
+  the scalar model. Requires 7.1.1. Success: native scalar capture remains
+  independent of Python, bridge admission preserves whole scalar values, and
+  unsupported or oversized bridge values follow the documented loss policy.
+  Exercise both bridge feature gates and the source-specific legacy text
+  projections with `FIELD-V1`, `FIELD-V3`, and `FIELD-V4`. See
+  [RFC 0002: capture and ownership][typed-capture] and
+  [output projections][typed-projections].
+
+### 7.2. Reuse operation and request context through ordinary log calls
+
+This step answers whether explicit logger identity and ambient execution
+context compose predictably under concurrency and reconfiguration. It informs
+the combined output matrix without requiring message interpolation or callsite
+work to land first. See [RFC 0003: proposed design][binding-design] and
+[RFC 0004 §3][context-design].
+
+- [ ] 7.2.1. Add immutable `BoundLogger` views, `bind()`, `unbind()`, and
+  forwarding of the underlying logging methods and `isEnabledFor()`. Requires
+  7.1.2. Success: both binding-position examples emit `foo="123"`, per-call
+  fields win, unbinding reveals ambient defaults, and derived views preserve
+  siblings. `BIND-V1` through `BIND-V3` also verify live reconfiguration,
+  constant registry size, and producer snapshots after scope exit. Forward the
+  message signature currently implemented; integrate 3.5.1 when available
+  without adding a separate interpolation path. See
+  [RFC 0003: fixed field precedence][binding-precedence] and
+  [shared logger state][binding-state].
+- [ ] 7.2.2. Add `extra` to native and wrapped `exception()` calls and their
+  bound equivalents. Requires 7.2.1. Success: `BIND-V4` covers omitted and
+  explicit falsy `exc_info`, below-threshold invalid fields, and matching
+  unbound/bound return contracts. Reconcile the sentinel wrapper with 3.5.1 if
+  that work has landed. See
+  [RFC 0003: logging methods and errors][binding-calls].
+- [ ] 7.2.3. Add `ContextVarFilter` using the existing callback-filter builder.
+  Requires 7.1.2. Success: `CV-V1` through `CV-V5` demonstrate explicit
+  variable identity, defaults and unset variables, null preservation, producer
+  capture, deterministic bounded omission, and logger/handler attachment
+  semantics. Concurrent tasks observe their own selected values; the helper
+  fills absent fields only. See [RFC 0004 §§3.1-3.4][context-design] and
+  [verification obligations][context-verification].
+
+### 7.3. Select JSON or key/value output through existing configuration
+
+This step answers whether applications can switch output formats without
+changing field semantics or introducing Python callbacks on native rendering
+paths. Direct attachment unlocks usable output first; shared configuration then
+makes the same capabilities available through established entry points. See
+[RFC 0005 §3][json-interface] and [RFC 0006 §3][kv-interface].
+
+- [ ] 7.3.1. Implement native `JsonFormatter` and direct text-handler
+  attachment, including Python recognition of its native formatter type.
+  Requires 7.1.1 and 7.1.2. Success: `JSON-02` through `JSON-05` produce the
+  versioned envelope, exact admitted scalar values, structured exception
+  payloads, one physical line, and bounded valid diagnostic envelopes. Include
+  escaping, output-limit, and unknown-payload controls from `JSON-V1` through
+  `JSON-V3`, plus the direct-attachment native-path probe from `JSON-V4`; later
+  configuration tasks complete its other routes. See
+  [RFC 0005 §§3.2-3.4][json-envelope] and
+  [verification obligations][json-verification].
+- [ ] 7.3.2. Implement native `KeyValueFormatter` and direct text-handler
+  attachment, including typed `key_order` construction. Requires 7.1.1 and
+  7.1.2. Success: scalar and string spellings remain distinguishable, keys have
+  deterministic order, controls cannot inject header lines, and native
+  traceback rendering respects the output cap. Include `KV-V1` through `KV-V3`
+  evidence and the direct-attachment portion of `KV-V4`; later configuration
+  tasks complete its other routes. See [RFC 0006 §§3.2-3.4][kv-rendering] and
+  [verification obligations][kv-verification].
+- [ ] 7.3.3. Register both native formatters by name through `ConfigBuilder`
+  and the built-in `dictConfig()` class allowlist. Requires 7.3.1 and 7.3.2.
+  Success: direct and named configurations emit equivalent records; unknown
+  classes, options, and layout conflicts fail before replacing live state.
+  `allow_factories=False` accepts built-ins without imports or callbacks.
+  Complete the named/dictionary portions of `JSON-V4` and `KV-V4` under
+  configuration gaps `JSON-G2` and `KV-G2`. See [RFC 0005 §3.1][json-interface]
+  and [RFC 0006 §3.1][kv-interface].
+- [ ] 7.3.4. Add explicit formatter objects to `basicConfig()` and
+  `BasicConfig`. Requires 7.3.1 and 7.3.2. Success: both renderers work through
+  one-call setup; explicit layout or `handlers` conflicts preserve live
+  configuration; default text output remains unchanged. Reconcile with 3.5.4
+  when its layout arguments land, and keep `format="json"` a layout string
+  rather than a selector. See [RFC 0005 §3.1][json-interface] and
+  [RFC 0006 §3.1][kv-interface].
+- [ ] 7.3.5. Carry the built-in formatter definitions through `fileConfig()`
+  after its formatter-section support exists. Requires 3.5.7 and 7.3.3.
+  Success: supported INI and dictionary definitions select the same native
+  formatters; unsupported keys fail without partial configuration. Existing
+  HTTP and MessagePack payloads retain their own serializers, with configured
+  network-handler rejection consistent with 3.5.9. See
+  [RFC 0005 §3.1][json-interface] and
+  [compatibility and migration][json-compatibility].
+
+### 7.4. Route third-party stdlib records explicitly
+
+This step answers whether dependency logs can share the structured outputs
+while preserving source identity, both systems' gates, and host ownership. Its
+policy and capture contract must settle before ingress implementation; the
+native structured-logging slices can proceed independently. See
+[ADR 0014: proposed direction][stdlib-direction].
+
+- [ ] 7.4.1. Resolve ADR 0014's proposed policy and write the ingress RFC it
+  requires. Success: the accepted documents define the public constructor,
+  native import schema, capture bounds, cached exception-text representation,
+  and evidence for `STDLIB-01` through `STDLIB-08`. Record the custom-severity
+  limitation and deterministic ingress field-admission policy explicitly. The
+  ADR alone does not authorize inventing those missing interfaces during
+  implementation. See
+  [ADR 0014: outstanding decisions and handoff][stdlib-handoff].
+- [ ] 7.4.2. Add the native source-preserving import boundary and private
+  queue-surviving routing provenance, including outbound adapter translation.
+  Requires 7.4.1 and 7.1.2. Success: the import portions of `STDLIB-V2` and
+  `STDLIB-V4` demonstrate a fixed dispatch target, original metadata, owned
+  exception capture, constant registry size, and a marker that survives a real
+  queue without entering rendered fields. This proves provenance transport
+  only; 7.4.3 completes the public ingress and `STDLIB-V6` cycle and
+  adapter-lifecycle obligations. See [ADR 0014: source capture][stdlib-capture]
+  and [failure, provenance, and lifecycle][stdlib-lifecycle], plus the accepted
+  ingress RFC from 7.4.1.
+- [ ] 7.4.3. Implement the opt-in stdlib handler on the accepted import
+  boundary. Requires 7.4.2. Success: `STDLIB-V1`, `STDLIB-V3`, `STDLIB-V5`, and
+  `STDLIB-V6` verify exact numeric severity mapping, distinct source and
+  destination gates, bounded omission/drop diagnostics, cycle rejection,
+  unchanged source records, and independent adapter closure. Installation
+  changes neither registry's configuration implicitly. See
+  [ADR 0014: ownership and dispatch][stdlib-dispatch],
+  [severity policy][stdlib-levels], and
+  [verification obligations][stdlib-verification].
+
+### 7.5. Establish the combined operational contract
+
+This step answers whether the independently delivered features remain
+consistent when applications combine context, configuration, asynchronous
+delivery, and ingress. Its results determine adoption guidance and quantify
+cost without claiming an unmeasured speedup. See the RFC verification
+obligations and [benchmarking design §12][benchmark-verification].
+
+- [ ] 7.5.1. Add the end-to-end structured-logging interaction matrix.
+  Requires 7.1.3, 7.2.2, 7.2.3, 7.3.3, 7.3.4, 7.3.5, and 7.4.3. Success: parsed
+  JSON and key/value output agree for equivalent handler snapshots across
+  direct, named, dictionary, and INI configuration; exercise nested/concurrent
+  contexts, delayed workers, exceptions, propagation, handler snapshots,
+  reconfiguration, and stdlib ingress. Include native-only and supported
+  ordinary/free-threaded Python builds, plus explicit unsupported-feature
+  reporting. Complete `JSON-V4`, `JSON-V5`, and `KV-V4` across the finished
+  routes. This task covers interactions beyond any single implementation PR;
+  routine unit and property checks remain in their owning tasks. See
+  [RFC 0003: verification][binding-verification],
+  [RFC 0004 §5][context-verification], [RFC 0005 §5][json-verification],
+  [RFC 0006 §5][kv-verification], and
+  [ADR 0014 verification][stdlib-verification].
+- [ ] 7.5.2. Extend the structured-field and formatter benchmarks with bound
+  views, selected context variables, JSON, key/value output, and ingress.
+  Requires 6.3.1, 6.4.2, 7.5.1. Success: reports separate caller latency,
+  allocation, drained throughput, and drops; compare equivalent fields and
+  sinks, record build/environment metadata, and report unsupported capabilities
+  rather than silently skipping them. Use existing benchmark protocols and
+  regression policy; adopt no new numerical claim without evidence. See
+  [RFC 0002: verification][typed-verification] and
+  [benchmarking design §§8-11][benchmark-protocols].
+- [ ] 7.5.3. Publish the implemented API, migration guide, and adoption
+  examples after the combined contract passes. Requires 7.5.1 and 7.5.2.
+  Success: executable examples cover reusable bound fields, request scopes,
+  `ContextVarFilter`, both formatters, and explicit stdlib installation;
+  release notes identify typed callback changes, new admission errors, and
+  unchanged wire schemas. Promote RFC/ADR status only through the actual review
+  process and record implementation evidence separately. See
+  [RFC 0002: compatibility and migration][typed-migration],
+  [RFC 0003: compatibility and migration][binding-migration], and
+  [ADR 0014: consequences and compatibility][stdlib-compatibility].
+
+Planning basis: this phase follows the
+[roadmap conventions at the inspected documentation-skills revision][roadmap-conventions]
+and the RFC requirement and gap identifiers above. A receiving execution plan
+must name accepted design revisions, its task dependencies, and the commands
+that discharge the relevant verification obligations. The `execplans` skill and
+its template were unavailable during this documentation review; execution
+planning must inspect the current repository instructions before use. This
+phase supplies no completed execution plan or runtime verification evidence.
+
+[primary-design]: ./rust-multithreaded-logging-framework-for-python-design.md
+[proposal-index]: ./contents.md#structured-logging-proposals
+[structured-proposals]: ./contents.md#structured-logging-proposals
+[typed-design]: ./rfcs/rfc-0002-typed-structured-fields.md#proposed-design
+[typed-capture]: ./rfcs/rfc-0002-typed-structured-fields.md#capture-and-ownership
+[typed-scalars]: ./rfcs/rfc-0002-typed-structured-fields.md#scalar-representation
+[typed-admission]: ./rfcs/rfc-0002-typed-structured-fields.md#admission-and-bounds
+[typed-projections]: ./rfcs/rfc-0002-typed-structured-fields.md#output-projections
+[typed-verification]: ./rfcs/rfc-0002-typed-structured-fields.md#verification-obligations
+[typed-migration]: ./rfcs/rfc-0002-typed-structured-fields.md#compatibility-and-migration
+[binding-design]: ./rfcs/rfc-0003-bound-loggers.md#proposed-design
+[binding-precedence]: ./rfcs/rfc-0003-bound-loggers.md#fixed-field-precedence
+[binding-state]: ./rfcs/rfc-0003-bound-loggers.md#shared-logger-state-and-record-ownership
+[binding-calls]: ./rfcs/rfc-0003-bound-loggers.md#logging-methods-and-errors
+[binding-verification]: ./rfcs/rfc-0003-bound-loggers.md#verification-obligations
+[binding-migration]: ./rfcs/rfc-0003-bound-loggers.md#compatibility-and-migration
+[context-design]: ./rfcs/rfc-0004-contextvar-filter.md#3-proposed-design
+[context-verification]: ./rfcs/rfc-0004-contextvar-filter.md#5-verification-obligations
+[json-interface]: ./rfcs/rfc-0005-json-formatter.md#31-public-interface-and-configuration
+[json-envelope]: ./rfcs/rfc-0005-json-formatter.md#32-envelope-and-scalar-values
+[json-verification]: ./rfcs/rfc-0005-json-formatter.md#5-gaps-and-verification-obligations
+[json-compatibility]: ./rfcs/rfc-0005-json-formatter.md#4-compatibility-and-migration
+[kv-interface]: ./rfcs/rfc-0006-key-value-formatter.md#31-interface-and-registration
+[kv-rendering]: ./rfcs/rfc-0006-key-value-formatter.md#32-header-and-field-ordering
+[kv-verification]: ./rfcs/rfc-0006-key-value-formatter.md#5-gaps-and-verification-obligations
+[stdlib-policy]: ./adrs/adr-0014-third-party-stdlib-logging.md
+[stdlib-direction]: ./adrs/adr-0014-third-party-stdlib-logging.md#proposed-direction
+[stdlib-handoff]: ./adrs/adr-0014-third-party-stdlib-logging.md#outstanding-decisions-and-handoff
+[stdlib-dispatch]: ./adrs/adr-0014-third-party-stdlib-logging.md#ownership-and-dispatch
+[stdlib-levels]: ./adrs/adr-0014-third-party-stdlib-logging.md#severity-policy
+[stdlib-capture]: ./adrs/adr-0014-third-party-stdlib-logging.md#source-capture-and-field-admission
+[stdlib-lifecycle]: ./adrs/adr-0014-third-party-stdlib-logging.md#failure-provenance-and-lifecycle
+[stdlib-verification]: ./adrs/adr-0014-third-party-stdlib-logging.md#verification-obligations
+[stdlib-compatibility]: ./adrs/adr-0014-third-party-stdlib-logging.md#consequences-and-compatibility
+[benchmark-verification]: ./benchmarking-and-optimization-design.md#12-verification
+[benchmark-protocols]: ./benchmarking-and-optimization-design.md#8-measurement-protocols
+[roadmap-conventions]: https://github.com/leynos/df12-documentation-skills/blob/31eca2ba632481ab08b014e085392a750dfd5db1/skills/roadmap-doc/references/conventions.md
 
 [layout-baseline]: ./message-interpolation-and-layout-design.md#existing-layout-baseline-before-new-features
 

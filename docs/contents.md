@@ -49,8 +49,29 @@ libraries. Use the links below to explore each topic.
   - Specifies proposed message arguments, ownership, failure containment,
     independent record layouts, and implementation acceptance criteria.
 
+## Structured logging proposals
+
+- [RFC 0002: Typed structured fields][rfc0002]
+  - Proposes one owned scalar field map, bounded admission, and explicit
+    projections for existing transport formats.
+- [RFC 0003: Bound loggers][rfc0003]
+  - Proposes immutable logger views and fixed precedence between ambient,
+    bound, and per-call fields.
+- [RFC 0004: ContextVarFilter][rfc0004]
+  - Proposes producer-side enrichment from selected application context
+    variables, supplying absent fields only.
+- [RFC 0005: JsonFormatter][rfc0005]
+  - Proposes native JSON output with typed fields, a versioned envelope, and
+    explicit framing and failure behaviour.
+- [RFC 0006: KeyValueFormatter][rfc0006]
+  - Proposes readable native key/value output with deterministic ordering and
+    unambiguous scalar representation.
+
 ## Architecture decision records
 
+- [ADR 0014: Third-party stdlib logging][adr0014]
+  - Proposes explicit ingress, source identity preservation, level handling,
+    loop prevention, and host ownership for third-party stdlib records.
 - [adrs/adr-0012-message-interpolation-and-layout-styles.md][adr0012]
   - Proposes caller-side interpolation after level admission and independent
     brace record layouts, with explicit compatibility boundaries.
@@ -138,3 +159,9 @@ libraries. Use the links below to explore each topic.
 
 [message-design]: ./message-interpolation-and-layout-design.md
 [adr0012]: ./adrs/adr-0012-message-interpolation-and-layout-styles.md
+[rfc0002]: ./rfcs/rfc-0002-typed-structured-fields.md
+[rfc0003]: ./rfcs/rfc-0003-bound-loggers.md
+[rfc0004]: ./rfcs/rfc-0004-contextvar-filter.md
+[rfc0005]: ./rfcs/rfc-0005-json-formatter.md
+[rfc0006]: ./rfcs/rfc-0006-key-value-formatter.md
+[adr0014]: ./adrs/adr-0014-third-party-stdlib-logging.md

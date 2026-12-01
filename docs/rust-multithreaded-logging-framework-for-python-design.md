@@ -2446,24 +2446,30 @@ unchanged when queued to consumer threads.
 
 ### 8.4. Enhancing Structured Logging Features
 
-While the initial macros will support basic key-value pair logging, there's
-scope for more advanced structured logging features:
+The structured-logging proposals retain the existing logger, filter, handler,
+and formatter configuration model. They define a scalar-first delivery scope:
 
-- **Deeper Key-Value Integration:** More sophisticated ways to capture and
-  represent structured data, perhaps with type information preserved more
-  explicitly if not pre-formatted to strings.
+- [RFC 0002](./rfcs/rfc-0002-typed-structured-fields.md) proposes one owned
+  native scalar map, shared admission limits, and explicit text projections for
+  the existing HTTP and MessagePack wire formats.
+- [RFC 0003](./rfcs/rfc-0003-bound-loggers.md) proposes immutable bound views.
+  Per-call `extra` overrides bound fields, which override ambient
+  `log_context()` fields, regardless of when the view was created.
+- [RFC 0004](./rfcs/rfc-0004-contextvar-filter.md) proposes `ContextVarFilter`
+  to supply missing fields from selected application-owned context variables
+  before asynchronous dispatch.
+- [RFC 0005](./rfcs/rfc-0005-json-formatter.md) and
+  [RFC 0006](./rfcs/rfc-0006-key-value-formatter.md) propose native JSON and
+  key/value rendering through existing formatter attachment mechanisms.
+- [ADR 0014](./adrs/adr-0014-third-party-stdlib-logging.md) proposes the
+  policy for explicit third-party stdlib ingress. The existing
+  `StdlibHandlerAdapter` remains the opposite, outbound direction.
 
-- **Direct** `serde::Serialize`**:** For values that are
-  `Send + serde::Serialize`, allow them to be captured directly and serialized
-  by the `FemtoFormatter` or a specialized network handler. This would enable
-  richer, typed structured logs.
-
-- **Schema Compatibility:** Design formatters or provide adapters to produce log
-  output compatible with common structured logging schemas and platforms, such
-  as the OpenTelemetry Log Data Model, ELK (Elasticsearch, Logstash, Kibana)
-  stack ingestion formats, or JSON structures suitable for Datadog, Splunk,
-  etc. The `tracing-opentelemetry` crate provides a good example of integrating
-  with such ecosystems.
+These documents remain proposed contracts, not descriptions of implemented APIs.
+[Roadmap phase 7](./roadmap.md#7-structured-logging) tracks their delivery and
+verification. Recursive values, arbitrary `serde::Serialize` capture,
+vendor-specific schemas, and automatic instrumentation remain deferred; they
+need separate ownership, resource, and interoperability contracts.
 
 ### 8.5. Packaging and release process
 
