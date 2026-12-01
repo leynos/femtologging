@@ -39,6 +39,8 @@ from tests.message_interpolation_support import MESSAGE_LIMIT_BYTES
 from tests.reentrant_finalizer_support import (
     MESSAGE_REENTRY_MARKER,
     MESSAGE_REENTRY_SCENARIO,
+    MESSAGE_SENTINEL_MARKER,
+    MESSAGE_SENTINEL_SCENARIO,
     run_reentrant_finalizer_script,
 )
 
@@ -204,3 +206,68 @@ def test_reentrant_conversion_is_dropped_and_counted() -> None:
     the re-entrant call returns, so a deadlock fails the test.
     """
     run_reentrant_finalizer_script(MESSAGE_REENTRY_SCENARIO, MESSAGE_REENTRY_MARKER)
+
+
+def test_33_arguments_are_dropped_inside_an_active_conversion() -> None:
+    """A nested 33-argument call is dropped before filters, not dispatched.
+
+    The argument-count failure must respect the caller-thread guards: a call
+    made while a conversion is active is counted and dropped, so the sentinel
+    it would otherwise emit cannot reach a logging filter.
+    """
+    from femtologging import (
+        ConfigBuilder,
+        LoggerConfigBuilder,
+        PythonCallbackFilterBuilder,
+        get_logger,
+        reset_manager,
+    )
+
+    reset_manager()
+    inner_filter_calls: list[str] = []
+
+    def inner_filter(record: object) -> bool:
+        """Record that the inner logger's filter ran, and accept."""
+        inner_filter_calls.append(type(record).__name__)
+        return True
+
+    (
+        ConfigBuilder()
+        .with_filter("inner", PythonCallbackFilterBuilder(inner_filter))
+        .with_logger(
+            "guard.inner",
+            LoggerConfigBuilder().with_level("INFO").with_filters(["inner"]),
+        )
+        .with_root_logger(LoggerConfigBuilder().with_level("INFO"))
+        .build_and_init()
+    )
+    inner = get_logger("guard.inner")
+
+    class NestedThirtyThree:
+        """A message that makes a nested 33-argument call while converting."""
+
+        def __str__(self) -> str:
+            """Make the nested call and render its result."""
+            return f"outer {inner.info('%s', *range(33))}"
+
+    outer = FemtoLogger("guard.outer")
+    outer.set_level("INFO")
+    errors_before = inner.get_message_format_errors()
+    rendered = outer.info(NestedThirtyThree())
+    assert rendered is not None, "the outer conversion must complete"
+    assert inner.get_message_format_errors() == errors_before + 1, (
+        "the nested call must be counted once"
+    )
+    assert not inner_filter_calls, (
+        "the nested sentinel must not reach the inner logger's filter"
+    )
+    reset_manager()
+
+
+def test_sentinel_filter_cannot_reenter_conversion() -> None:
+    """A filter that logs while the sentinel is dispatching is dropped, not recursed.
+
+    Runs in a child interpreter: without the sentinel-dispatch guard the nested
+    conversion would recurse until the stack gave out.
+    """
+    run_reentrant_finalizer_script(MESSAGE_SENTINEL_SCENARIO, MESSAGE_SENTINEL_MARKER)

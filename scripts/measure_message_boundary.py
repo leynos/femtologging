@@ -157,10 +157,44 @@ CASES: typ.Final[dict[str, CaseSpec]] = {
 }
 
 
+def probe_argument_support() -> bool:
+    """Return whether this runtime accepts message arguments.
+
+    A pre-0.2.0-beta2 runtime raises ``TypeError`` for a percent argument call.
+    Probing outside the timed region lets the script record those cases as
+    unsupported on the old revision instead of failing or silently emulating
+    them.
+
+    Returns
+    -------
+    bool
+        ``True`` when the runtime accepted a percent argument call.
+    """
+    logger = build_logger(ENABLED_LEVEL)
+    try:
+        logger.info("probe %s", "value")
+    except TypeError:
+        return False
+    return True
+
+
+#: Cases that need message-argument support; skipped where it is absent.
+ARGUMENT_CASES = frozenset({
+    "enabled-percent",
+    "enabled-brace",
+    "disabled-percent",
+    "disabled-brace",
+})
+
+
 def main() -> None:
-    """Register every case with pyperf and run the suite."""
+    """Register every supported case with pyperf and run the suite."""
+    supports_arguments = probe_argument_support()
     runner = pyperf.Runner()
     for case, (function, level, expected) in CASES.items():
+        if case in ARGUMENT_CASES and not supports_arguments:
+            print(f"{case}: unsupported on this runtime (message arguments raise)")
+            continue
         logger = build_logger(level)
         _expect(function(logger), expected, case)
         _require_clean(logger, case)

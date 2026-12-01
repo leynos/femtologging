@@ -38,6 +38,8 @@ from tests.message_interpolation_support import (
 )
 
 if typ.TYPE_CHECKING:
+    from pathlib import Path
+
     from syrupy.assertion import SnapshotAssertion
 
     from femtologging import FemtoLogger
@@ -158,3 +160,59 @@ def test_argument_is_released_and_mutation_cannot_change_output(
     del argument
     # The record path must not retain the argument once the call returns.
     assert reference() is None, "the record path retained the argument"
+
+
+def test_queued_record_is_owned_and_unaffected_by_later_mutation(
+    tmp_path: Path,
+) -> None:
+    """A record observed after dispatch holds the text, not the argument.
+
+    Unlike the no-handler smoke test, this drives a real file handler and reads
+    the drained output after mutating the argument, proving the queued record
+    was materialized rather than retaining the Python object.
+    """
+    from femtologging import (
+        ConfigBuilder,
+        FileHandlerBuilder,
+        LoggerConfigBuilder,
+        get_logger,
+    )
+    from tests.message_interpolation_support import MESSAGE_LIMIT_BYTES
+
+    _ = MESSAGE_LIMIT_BYTES
+    path = tmp_path / "owned.log"
+    (
+        ConfigBuilder()
+        .with_handler("file", FileHandlerBuilder(str(path)).with_flush_after_records(1))
+        .with_logger(
+            "owned.contract",
+            LoggerConfigBuilder().with_level("INFO").with_handlers(["file"]),
+        )
+        .with_root_logger(LoggerConfigBuilder().with_level("WARN"))
+        .build_and_init()
+    )
+
+    class Mutable:
+        """A mutable argument whose text changes after the call."""
+
+        def __init__(self) -> None:
+            """Start with the original text."""
+            self.value = "original"
+
+        def __str__(self) -> str:
+            """Return the current text, or an empty string when unset."""
+            return self.value or ""
+
+    argument = Mutable()
+    reference = weakref.ref(argument)
+    logger = get_logger("owned.contract")
+    logger.info("value %s", argument)
+    assert logger.flush_handlers(), "the queued record was not flushed"
+    argument.value = "mutated"
+    del argument
+    assert reference() is None, "the queued record retained the argument"
+    contents = path.read_text()
+    assert "value original" in contents, (
+        f"later mutation changed the queued text: {contents!r}"
+    )
+    assert "value mutated" not in contents, "the queued text followed the mutation"

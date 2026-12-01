@@ -122,7 +122,12 @@ impl FemtoLogger {
     ) -> PyResult<Option<String>> {
         self.message_format_errors
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let sentinel_guard = SentinelGuard::try_enter();
+        // A guard is already active only if a nested call reached this path,
+        // which the entry points refuse. Degrade to a drop rather than
+        // dispatching a sentinel outside its guard, so a filter cannot recurse.
+        let Some(sentinel_guard) = SentinelGuard::try_enter() else {
+            return Ok(None);
+        };
         let sentinel = OwnedMessage {
             level,
             text: failure_sentinel().to_owned(),
