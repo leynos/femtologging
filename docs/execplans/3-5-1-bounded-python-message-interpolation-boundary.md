@@ -1,6 +1,8 @@
 # Implement the bounded Python message interpolation boundary (3.5.1)
 
-Status: APPROVED — implementation authorized on 2026-11-30.
+Status: BLOCKED — implementation and evidence complete, but the plan's own size
+tolerance is exceeded and requires explicit approval (see Tolerances and
+Decision log D5).
 
 Branch: `3-5-1-bounded-python-message-interpolation-boundary`.
 
@@ -599,6 +601,29 @@ test gates.
 
 ## Tolerances (exception triggers)
 
+**Measured breach (2026-12-01).** Against the current target
+`c2e5f6b8e4811cfe875a964a18b711d71571face`, excluding ExecPlans, the candidate
+changes 49 code files with 5,557 lines of code churn, against the allowed 40
+files and 3,500 lines. Configuration (4 files, 860 lines of 900) and
+documentation (6 files, 211 lines of 500) are within budget.
+
+The overrun is concentrated in test evidence, not production code. Production
+sources account for roughly 1,900 of those lines, close to the survey's ~2,800
+expectation when the original projection is read as total churn; the additional
+~3,600 lines are tests, fixtures, feature files, snapshots, and the benchmark
+script. Two causes are in scope by design: the plan's own V1–V5 evidence
+matrix, and the hosted completeness assessment, which required further
+witnesses (mapping-truthiness order, a non-string boundary, a surrogate exactly
+at the output boundary, generated reserve/release sequences, a nested
+33-argument call, a subprocess sentinel filter, and queued-handler ownership).
+No unrelated refactor, dependency, or public API was added.
+
+Options: (a) accept the overrun, recording that every extra line is in-scope
+evidence; (b) direct a scope reduction, which would remove verification the
+plan and the assessment both require; (c) split part of the evidence into a
+follow-up PR, which the readiness gate for this PR would not accept. Option (a)
+is recommended. No tolerance is waived on the agent's own authority.
+
 Compare implementation changes to baseline
 `f77b4c2bc3ef947f0c7fccaac5211ca521582bb7`, excluding every ExecPlan from all
 counts. Use `git diff --numstat BASE -- . ':!docs/execplans/**'` and
@@ -754,6 +779,11 @@ contract, property generator, or gate to stay inside a tolerance.
   This preserves metadata/capture semantics without adding worker machinery.
 - D3 (2026-11-30): Keep comprehensive lifecycle verification in 3.5.2 while
   requiring guard, ownership, and real-output smoke evidence in 3.5.1.
+- D5 (2026-12-01): Record the size-tolerance breach and stop for explicit
+  approval rather than waiving it. The extra churn is in-scope test evidence
+  demanded by the plan and the hosted assessment; production code stayed near
+  the survey. Option (a) — accept the overrun — is recommended; the decision
+  belongs to the maintainer.
 - D4 (2026-11-30): New bounded paths treat Unicode encoding failures as ordinary
   formatting failures; legacy literal extraction keeps its existing behaviour.
   The proposed message design records deterministic scalar-order precedence: an
