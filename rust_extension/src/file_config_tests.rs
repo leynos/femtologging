@@ -74,6 +74,30 @@ fn error_text(py: Python<'_>, err: &PyErr) -> String {
     err.value(py).to_string()
 }
 
+/// Whether `err` is a `FileNotFoundError`.
+fn is_not_found(py: Python<'_>, err: &PyErr) -> bool {
+    err.is_instance_of::<PyFileNotFoundError>(py)
+}
+
+/// Whether `err` is an `OSError`, pyo3's `PyIOError`.
+fn is_os_error(py: Python<'_>, err: &PyErr) -> bool {
+    err.is_instance_of::<PyIOError>(py)
+}
+
+/// Whether `err` is a `RuntimeError`.
+fn is_runtime_error(py: Python<'_>, err: &PyErr) -> bool {
+    err.is_instance_of::<PyRuntimeError>(py)
+}
+
+/// Parse `path`, assert `expected_type`, and return the exception text.
+fn parse_ini_error_text(path: &str, expected_type: fn(Python<'_>, &PyErr) -> bool) -> String {
+    Python::attach(|py| {
+        let err = parse_ini_file(py, path, None).expect_err("an invalid source must fail");
+        assert!(expected_type(py, &err), "unexpected exception type");
+        error_text(py, &err)
+    })
+}
+
 #[rstest]
 fn parses_sections_in_order() {
     let contents = r#"[DEFAULT]
@@ -156,11 +180,10 @@ fn parse_ini_file_reads_from_disk() {
 fn parse_ini_file_rejects_empty_file() {
     let file = NamedTempFile::new().expect("create temp ini file");
     let path = file.path().display().to_string();
-    Python::attach(|py| {
-        let err = parse_ini_file(py, &path, None).expect_err("empty files must fail");
-        assert!(err.is_instance_of::<PyRuntimeError>(py));
-        assert_eq!(error_text(py, &err), format!("{path} is an empty file"));
-    });
+    assert_eq!(
+        parse_ini_error_text(&path, is_runtime_error),
+        format!("{path} is an empty file")
+    );
 }
 
 #[rstest]
@@ -180,24 +203,19 @@ fn parse_ini_file_rejects_a_source_past_the_size_limit() {
     let size = usize::try_from(MAX_INI_BYTES).expect("INI limit fits in usize") + 1;
     let file = write_temp_file(&ini_contents_of_size(size));
     let path = file.path().display().to_string();
-    Python::attach(|py| {
-        let err = parse_ini_file(py, &path, None).expect_err("oversized sources must fail");
-        assert!(err.is_instance_of::<PyRuntimeError>(py));
-        let text = error_text(py, &err);
-        let expected = format!("exceeds the INI size limit of {MAX_INI_BYTES} bytes");
-        assert!(text.contains(&expected), "unexpected error text: {text}");
-    });
+    let text = parse_ini_error_text(&path, is_runtime_error);
+    let expected = format!("exceeds the INI size limit of {MAX_INI_BYTES} bytes");
+    assert!(text.contains(&expected), "unexpected error text: {text}");
 }
 
 #[rstest]
 fn parse_ini_file_reports_a_missing_file() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let path = dir.path().join("missing.ini").display().to_string();
-    Python::attach(|py| {
-        let err = parse_ini_file(py, &path, None).expect_err("missing files must fail");
-        assert!(err.is_instance_of::<PyFileNotFoundError>(py));
-        assert_eq!(error_text(py, &err), format!("{path} doesn't exist"));
-    });
+    assert_eq!(
+        parse_ini_error_text(&path, is_not_found),
+        format!("{path} doesn't exist")
+    );
 }
 
 #[cfg(unix)]
@@ -205,28 +223,20 @@ fn parse_ini_file_reports_a_missing_file() {
 fn parse_ini_file_rejects_a_directory() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let path = dir.path().display().to_string();
-    Python::attach(|py| {
-        let err = parse_ini_file(py, &path, None).expect_err("directories must fail");
-        assert!(err.is_instance_of::<PyIOError>(py));
-        assert_eq!(
-            error_text(py, &err),
-            format!("{path} is not a regular file")
-        );
-    });
+    assert_eq!(
+        parse_ini_error_text(&path, is_os_error),
+        format!("{path} is not a regular file")
+    );
 }
 
 #[cfg(unix)]
 #[rstest]
 fn parse_ini_file_rejects_a_device_source() {
     let path = "/dev/zero";
-    Python::attach(|py| {
-        let err = parse_ini_file(py, path, None).expect_err("devices must fail");
-        assert!(err.is_instance_of::<PyIOError>(py));
-        assert_eq!(
-            error_text(py, &err),
-            format!("{path} is not a regular file")
-        );
-    });
+    assert_eq!(
+        parse_ini_error_text(path, is_os_error),
+        format!("{path} is not a regular file")
+    );
 }
 
 #[rstest]
