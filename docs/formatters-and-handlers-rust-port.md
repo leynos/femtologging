@@ -336,7 +336,7 @@ non-blocking even if rotation work is artificially stalled.
 ## Testing
 
 Rust unit tests use the `rstest` crate, as shown in
-[`rust-testing-with-rstest- fixtures.md`][rstest-fixtures]. Handlers should
+[`rust-testing-with-rstest-fixtures.md`][rstest-fixtures]. Handlers should
 expose minimal hooks (e.g. returning formatted strings in test mode) so tests
 can verify output without relying on external I/O. Integration tests will
 instantiate loggers and handlers together to ensure proper channel operation
@@ -352,3 +352,5 @@ and thread termination.
 
 [cmhp-log]:
 ./concurrency-models-in-high-performance-logging.md#1-the-picologging-concurrency-model-a-hybrid-approach
+
+[rstest-fixtures]: ./rust-testing-with-rstest-fixtures.md
