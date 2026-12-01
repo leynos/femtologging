@@ -115,8 +115,16 @@ level = INFO
 "#;
     let parsed = parse_sections("config.ini", contents).expect("parse_sections succeeds");
     let names: Vec<_> = parsed.iter().map(|(name, _)| name).collect();
-    assert_eq!(names, &["DEFAULT", "loggers", "logger_root"]);
-    assert_eq!(parsed[0].1[0], ("key".to_string(), "value".to_string()));
+    assert_eq!(
+        names,
+        &["DEFAULT", "loggers", "logger_root"],
+        "the section names must keep document order"
+    );
+    assert_eq!(
+        parsed[0].1[0],
+        ("key".to_owned(), "value".to_owned()),
+        "the first DEFAULT entry must be parsed"
+    );
 }
 
 #[rstest]
@@ -124,7 +132,10 @@ fn decode_rejects_unknown_encoding() {
     Python::attach(|py| {
         let err = decode_contents(py, b"data", Some("does-not-exist"))
             .expect_err("expected lookup failure");
-        assert!(err.is_instance_of::<PyLookupError>(py));
+        assert!(
+            err.is_instance_of::<PyLookupError>(py),
+            "an unknown encoding must raise LookupError"
+        );
     });
 }
 
