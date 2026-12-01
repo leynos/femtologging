@@ -14,7 +14,7 @@
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyAnyMethods, PyString, PyTuple};
+use pyo3::types::{PyAnyMethods, PyString, PyStringMethods, PyTuple};
 
 /// Which message interpolation syntax the caller selected.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -123,10 +123,12 @@ pub(crate) fn slice<'py>(
 
 /// Return the number of code points in a `str`.
 ///
-/// The count is the interpreter's own code-point length, not any subclass
-/// `__len__`, because `PyStringMethods::len` reads the string's storage.
+/// `PyStringMethods::code_point_len` is `PyUnicode_GET_LENGTH`: it reads the
+/// string's own storage. `PyAnyMethods::len` would call Python's `len()`, which
+/// a `str` subclass may override with a lying or raising `__len__` — enough to
+/// make admission skip an oversized template or extraction emit nothing.
 pub(crate) fn code_point_len(value: &Bound<'_, PyString>) -> PyResult<usize> {
-    value.len()
+    value.code_point_len()
 }
 
 /// Return the code point at `index` in a `str`.

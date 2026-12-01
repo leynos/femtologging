@@ -37,7 +37,16 @@ from hypothesis import strategies as st
 from femtologging import FemtoLogger
 from tests.message_interpolation_support import MESSAGE_LIMIT_BYTES
 
+#: The truncation marker the boundary appends.
+MARKER = "..."
+
+#: The marker's UTF-8 byte length.
+MARKER_BYTES = len(MARKER.encode("utf-8"))
+
 _PREFIX = "properties.contract [INFO] "
+
+
+TEXT_ALPHABET = st.sampled_from(["a", "z", " ", "é", "ß", "€", "→", "😀", "\U0001f9d1"])
 
 
 def record_message(rendered: str | None) -> str | None:
@@ -54,14 +63,6 @@ def record_message(rendered: str | None) -> str | None:
         f"expected the default layout prefix {_PREFIX!r}; got {rendered!r}"
     )
     return rendered[len(_PREFIX) :]
-
-
-MARKER = "..."
-MARKER_BYTES = len(MARKER.encode("utf-8"))
-
-# Scalars spanning each UTF-8 width, so generated text reaches every branch of
-# the prefix walk.
-TEXT_ALPHABET = st.sampled_from(["a", "z", " ", "é", "ß", "€", "→", "😀", "\U0001f9d1"])
 
 
 def _expected_oracle(text: str, limit: int) -> str:
@@ -200,61 +201,6 @@ def test_non_string_output_truncates_without_template_admission(
     )
 
 
-@settings(max_examples=40, deadline=None)
-@given(
-    prefix=st.text(alphabet=TEXT_ALPHABET, max_size=80),
-    before=st.booleans(),
-)
-def test_lone_surrogate_precedence(
-    logger: FemtoLogger, prefix: str, *, before: bool
-) -> None:
-    """An unencodable scalar before overflow fails; one after is ignored.
-
-    A lone surrogate cannot be encoded. Its position relative to the first
-    over-budget scalar decides whether the call fails or truncates, and the
-    result is the same regardless of how the reader chunks its input.
-    """
-    large_prefix = "a" * (MESSAGE_LIMIT_BYTES + 10)
-    if before:
-        # The surrogate appears before the over-budget prefix, so it is encoded
-        # first and fails the conversion.
-        payload = "\ud800" + large_prefix
-        errors_before = logger.get_message_format_errors()
-        result = _call_percent_and_ignore_encoding(logger, payload)
-        assert result == "<message formatting failed>", (
-            'result == "<message formatting failed>" should hold'
-        )
-        assert logger.get_message_format_errors() == errors_before + 1, (
-            "logger.get_message_format_errors() == errors_be... should hold"
-        )
-    else:
-        # The surrogate sits in the ignored tail after overflow, so truncation
-        # stands and no formatting error is counted.
-        payload = large_prefix + "\ud800" + prefix
-        errors_before = logger.get_message_format_errors()
-        result = _call_percent_and_ignore_encoding(logger, payload)
-        assert result is not None, "result is not None should hold"
-        assert result.endswith(MARKER), "result.endswith(MARKER) should hold"
-        assert logger.get_message_format_errors() == errors_before, (
-            "logger.get_message_format_errors() == errors_be... should hold"
-        )
-
-
-def _call_percent_and_ignore_encoding(logger: FemtoLogger, payload: str) -> str | None:
-    """Call the percent path with a possibly unencodable payload.
-
-    Production contains a lone surrogate rather than raising, so any
-    ``UnicodeEncodeError`` escaping the boundary is a regression. Letting it
-    propagate fails the test, and the traceback names the offending call.
-
-    Returns
-    -------
-    str | None
-        The record message, or ``None`` when the call was rejected.
-    """
-    return record_message(logger.info("%s", payload))
-
-
 def test_mapping_truthiness_is_checked_twice_in_order(logger: FemtoLogger) -> None:
     """The mapping is recognised and tested before conversion, then tested again.
 
@@ -315,42 +261,4 @@ def test_non_string_output_boundary_is_reached(logger: FemtoLogger) -> None:
     assert clipped.endswith("..."), "the overflow must be truncated"
     assert len(clipped.encode("utf-8")) == MESSAGE_LIMIT_BYTES, (
         'len(clipped.encode("utf-8")) == MESSAGE_LIMIT_B... should hold'
-    )
-
-
-def test_lone_surrogate_exactly_at_the_output_boundary(logger: FemtoLogger) -> None:
-    """A surrogate at the first over-budget position decides failure versus clip.
-
-    With 65,536 ASCII scalars already retained, the next scalar is the first
-    over-budget position. A valid scalar there establishes truncation and the
-    tail is ignored; a lone surrogate there is an unencodable scalar encountered
-    before any overflow, so the call fails instead.
-    """
-    exact = "a" * MESSAGE_LIMIT_BYTES
-
-    # A surrogate exactly at the boundary: no valid scalar has overflowed, so
-    # the unencodable scalar is an ordinary formatting failure.
-    errors_before = logger.get_message_format_errors()
-    assert record_message(logger.info("%s", exact + "\ud800")) == (
-        "<message formatting failed>"
-    ), "a surrogate at the boundary must fail the conversion"
-    assert logger.get_message_format_errors() == errors_before + 1, (
-        "logger.get_message_format_errors() == errors_be... should hold"
-    )
-
-    # A valid scalar at the boundary establishes truncation; the surrogate that
-    # follows it is in the ignored tail and cannot turn truncation into failure.
-    errors_before = logger.get_message_format_errors()
-    truncations_before = logger.get_message_truncations()
-    message = record_message(logger.info("%s", exact + "b\ud800"))
-    assert message is not None, "the call must succeed with a clipped message"
-    assert message.endswith("..."), "the overflow must be clipped"
-    assert len(message.encode("utf-8")) == MESSAGE_LIMIT_BYTES, (
-        'len(message.encode("utf-8")) == MESSAGE_LIMIT_B... should hold'
-    )
-    assert logger.get_message_format_errors() == errors_before, (
-        "the ignored tail surrogate must not count as a formatting error"
-    )
-    assert logger.get_message_truncations() == truncations_before + 1, (
-        "logger.get_message_truncations() == truncations... should hold"
     )

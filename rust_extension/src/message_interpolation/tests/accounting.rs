@@ -204,3 +204,51 @@ fn full_limit_truncates_one_byte_over() {
     );
     assert_eq!(output.text(), expected);
 }
+
+/// Every accounting transition class is witnessed by production code.
+///
+/// The classes are the states the plan's model distinguishes: an accepted
+/// reservation, a rejected reservation that leaves state unchanged, a trim that
+/// releases bytes before charging the suffix, and a refused over-release. Each
+/// is reported here so a reader can see all four are exercised rather than
+/// inferred from a passing proptest run.
+#[test]
+fn every_transition_class_is_witnessed() {
+    use crate::message_interpolation::accounting::TemplateBudget;
+
+    let mut accepted = TemplateBudget::with_limit(8);
+    accepted.admit(8).expect("accepted: exact reservation");
+    assert_eq!((accepted.charged(), "accepted"), (8, "accepted"));
+
+    let mut rejected = TemplateBudget::with_limit(8);
+    rejected.admit(5).expect("fits");
+    assert!(rejected.admit(4).is_err(), "rejected: over capacity");
+    assert_eq!(
+        (rejected.charged(), "rejected-unchanged"),
+        (5, "rejected-unchanged")
+    );
+
+    let mut trimmed = OutputAccumulator::with_limit(8);
+    trimmed.push_chunk("abcdefghi").expect("overflow");
+    assert!(trimmed.is_truncated(), "trim: overflow established");
+    assert_eq!(
+        trimmed.text(),
+        "abcde...",
+        "trim: prefix plus charged suffix"
+    );
+    assert_eq!(
+        (trimmed.charged(), "trim-and-suffix"),
+        (8, "trim-and-suffix")
+    );
+
+    let mut over = TemplateBudget::with_limit(8);
+    over.admit(3).expect("fits");
+    assert_eq!(
+        over.release(4).expect_err("over-release refused"),
+        AccountingError::OverRelease
+    );
+    assert_eq!(
+        (over.charged(), "over-release-refused"),
+        (3, "over-release-refused")
+    );
+}

@@ -11,9 +11,12 @@ mod accounting;
 #[path = "guards.rs"]
 mod guards;
 
-#[cfg(feature = "python")]
 #[path = "properties.rs"]
 mod properties;
+
+#[cfg(feature = "python")]
+#[path = "chunking.rs"]
+mod chunking;
 
 #[cfg(feature = "python")]
 #[path = "behaviour.rs"]
