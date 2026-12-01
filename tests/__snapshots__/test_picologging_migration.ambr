@@ -1,0 +1,25 @@
+# serializer version: 1
+# name: test_target_example_diagnostics_match_snapshot[picologging-after-config-boundary]
+  '''
+  incremental configuration is not supported
+  
+  '''
+# ---
+# name: test_target_example_diagnostics_match_snapshot[picologging-after-drops]
+  '''
+  no records dropped
+  
+  '''
+# ---
+# name: test_target_example_diagnostics_match_snapshot[picologging-after-message]
+  '''
+  checkout [INFO] processed 3 orders
+  
+  '''
+# ---
+# name: test_target_example_diagnostics_match_snapshot[picologging-after-shutdown]
+  '''
+  'billing [INFO] invoice 7 sent\n'
+  
+  '''
+# ---

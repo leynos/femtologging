@@ -235,8 +235,8 @@ they must become Rust source: `rust_extension/build.rs` writes each marked Rust
 fence to `rust_extension/tests/generated/`, where an integration test
 `include!`s it.
 
-The Python loader reads `README.md`, `docs/users-guide.md`, and
-`docs/v0-2-0-migration-guide.md`:
+The Python loader reads `README.md`, `docs/users-guide.md`,
+`docs/v0-2-0-migration-guide.md`, and `docs/picologging-migration-guide.md`:
 
 - `documented_example(identifier)` returns one example, with its language,
   exact body, document, and line. `load_documented_examples()` returns all of
@@ -295,7 +295,58 @@ example:
 
 `tests/features/documentation_examples.feature` states the newcomer's path as a
 behavioural scenario: `readme-quick-start` and `guide-first-message` run and
-print exactly what their `-output` fences show.
+print exactly what their `-output` fences show. A second scenario covers the
+migration guide's target-side workflows.
+
+#### Source-side migration examples
+
+The picologging migration guide publishes two kinds of example. A target-side
+fence uses the ordinary `python` language and runs against femtologging in the
+checks above. A source-side fence shows what an application wrote *before*
+migrating: it uses the `python-picologging` language and must run against
+picologging itself, which the project deliberately does not depend on, so a
+normal `pytest` run neither installs it nor reaches the network.
+
+`tests/picologging_baseline.py` is that separate check. It loads each
+`python-picologging` fence through the same loader, runs the exact published
+body with a chosen interpreter and a minimal, explicitly built environment, and
+compares its output with the paired `text` fence. Run it from the repository
+root against a separately provisioned interpreter:
+
+```bash
+uv venv --python 3.12 .cache/picologging-baseline
+uv pip install --python .cache/picologging-baseline/bin/python picologging==0.9.3
+.venv/bin/python -m tests.picologging_baseline \
+  --python .cache/picologging-baseline/bin/python
+```
+
+The last command is a support entry point rather than a `make` target; it is a
+required release check, and an unavailable baseline is an unresolved acceptance
+item, not a skipped pass. It reports every source-side identifier it checked
+and fails when one exits non-zero, prints something other than its published
+output, is not registered in `BASELINE_EXAMPLE_IDS`, or is registered but no
+longer published. Registering the identifiers is what stops an unknown
+source-side fence from acquiring an implicit exemption: the loader accepts any
+well-formed identifier, and only a registered one has a baseline run behind it.
+
+`tests/test_picologging_migration.py` holds the routing itself to account
+without needing picologging: the guide is registered with the loader, every
+fence is marked, every source-side identifier is registered and names a fence
+in the guide, no source fence imports femtologging, and no target `-output`
+fence is orphaned. It also exercises the baseline runner's orchestration with
+local subprocess stand-ins, because the baseline *semantics* need the pinned
+interpreter, not a mock of it.
+
+When a Before/After pair changes, rerun both sides: the target fence through
+`make test` and the source fence through the baseline command. A guide that
+changes only one side silently breaks the other's evidence.
+
+Publishing a source-side example means adding two fences and one identifier:
+
+- the `python-picologging` fence, printing exactly what the paired output shows;
+- its `<id>-output` fence, whose body is the example's whole standard output
+  plus standard error;
+- its identifier in `BASELINE_EXAMPLE_IDS` in `tests/picologging_baseline.py`.
 
 ## Typos spelling checker
 
