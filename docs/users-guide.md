@@ -1847,7 +1847,7 @@ assert root.flush_handlers()
   call, including the implicit `()` argument list and any handler ID listed
   more than once. It counts literal text and every replacement occurrence, so a
   large `[DEFAULT]` value referenced many times cannot exhaust memory.
-  Exceeding the limit raises `ValueError` before the expanded text is
+  Exceeding the limit raises `ValueError` before that field's expanded text is
   assembled, and the rejected call applies no configuration.
 - `[formatters]` sections, filters, and handler `level` or `formatter` keys
   are not supported and raise `ValueError`.

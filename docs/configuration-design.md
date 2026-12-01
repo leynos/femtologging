@@ -990,10 +990,10 @@ configuration files, as per `logging.config.fileConfig`.
       points spans every handler `args` value (including the implicit `"()"`
       default) and every present `kwargs` value in one `fileConfig` call. The
       expander checks the budget before copying each literal segment and each
-      replacement, and it assembles the result only after the whole
-      translation fits. An over-budget expansion raises `ValueError` naming
-      the handler and field without echoing configuration values, and the
-      call applies no configuration.
+      replacement, and it assembles a field only after that field fits the
+      budget remaining. An over-budget field raises `ValueError` naming the
+      handler and field without echoing configuration values, and the call
+      applies no configuration.
 
   - **Delegation to** `dictConfig`**:** Finally, the fully formed
     `dictConfig`-compatible dictionary is passed to

@@ -9,9 +9,9 @@ while bounding the work to one pass over the input.
 
 Expansion is also bounded by a cumulative output budget. A small configuration
 can reference a large default many times, so the expander reserves each
-literal segment and each replacement before copying it and joins the result
-only after the whole translation fits. An oversized result therefore raises
-``ValueError`` without ever materializing the expanded text.
+literal segment and each replacement before copying it and joins a field only
+after that field fits the budget still remaining. An over-budget field
+therefore raises ``ValueError`` before its expanded text is materialized.
 """
 
 from __future__ import annotations
@@ -201,7 +201,7 @@ def _expand_placeholders(
     and never rescanned, so a default that itself contains a placeholder
     yields it verbatim, and ``%%`` has no special meaning. Every appended
     segment is reserved through *reserve* before it is copied, and the parts
-    are joined only once the whole result fits.
+    are joined only once the whole field fits the remaining budget.
 
     Parameters
     ----------

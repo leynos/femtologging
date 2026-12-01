@@ -2912,7 +2912,7 @@ spans searched, which checks the bounded-work claim without a timing assertion.
 `_expand_placeholders` resolves names in a single pass and never rescans
 replacement text. It charges each literal segment and each replacement against
 a per-field reserver bound to the translation's shared `_ExpansionBudget`, and
-joins the parts only after the whole result fits.
+joins the parts only after that field's result fits the remaining budget.
 
 `file_config._check_parameter_size` runs before each expansion and rejects a raw
 `args` or `kwargs` value over 65,536 Unicode code points. One
