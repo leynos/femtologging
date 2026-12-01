@@ -23,7 +23,7 @@ type ParsedSections = Vec<(String, SectionEntries)>;
 /// The limit is inclusive and counts bytes before decoding. It is enforced
 /// while reading, not taken from metadata, because a special source can
 /// report any size or keep supplying bytes indefinitely.
-const MAX_INI_BYTES: u64 = 1024 * 1024;
+const MAX_INI_BYTES: usize = 1024 * 1024;
 
 /// Outcome of reading an INI source under a byte budget.
 #[derive(Debug, PartialEq, Eq)]
@@ -36,15 +36,14 @@ enum BoundedRead {
 
 /// Read at most `limit` bytes from `source`, or report that it has more.
 ///
-/// `Take` caps both the bytes consumed and its reservation hint, so neither
-/// the read nor the returned buffer can exceed `limit + 1` bytes, whatever the
-/// source reports or keeps producing.
-fn read_bounded<R: Read>(source: R, limit: u64) -> io::Result<BoundedRead> {
-    let mut bytes = Vec::new();
-    source
-        .take(limit.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > limit {
+/// The buffer is reserved once at `limit + 1` bytes, so its capacity cannot
+/// grow past the budget the way `Vec` doubling would allow. `Take` then caps
+/// the bytes consumed, whatever the source reports or keeps producing.
+fn read_bounded<R: Read>(source: R, limit: usize) -> io::Result<BoundedRead> {
+    let budget = limit.saturating_add(1);
+    let mut bytes = Vec::with_capacity(budget);
+    source.take(budget as u64).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
         Ok(BoundedRead::TooLarge)
     } else {
         Ok(BoundedRead::Complete(bytes))

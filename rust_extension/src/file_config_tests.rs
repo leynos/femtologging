@@ -136,6 +136,21 @@ fn read_bounded_rejects_input_past_the_limit() {
     assert_eq!(outcome, BoundedRead::TooLarge);
 }
 
+/// The buffer is reserved at the budget, so vector doubling cannot exceed it.
+#[rstest]
+fn read_bounded_caps_buffer_capacity_at_the_budget() {
+    let outcome = read_bounded(Cursor::new(vec![b'a'; 16]), 16).expect("bounded read succeeds");
+    let BoundedRead::Complete(bytes) = outcome else {
+        panic!("expected a complete read at the limit");
+    };
+    assert_eq!(bytes.len(), 16);
+    assert!(
+        bytes.capacity() <= 17,
+        "buffer capacity {} exceeded the 17-byte budget",
+        bytes.capacity()
+    );
+}
+
 #[rstest]
 fn read_bounded_returns_empty_input_unchanged() {
     let outcome = read_bounded(Cursor::new(Vec::new()), 5).expect("bounded read succeeds");
@@ -188,8 +203,7 @@ fn parse_ini_file_rejects_empty_file() {
 
 #[rstest]
 fn parse_ini_file_accepts_a_source_at_the_size_limit() {
-    let size = usize::try_from(MAX_INI_BYTES).expect("INI limit fits in usize");
-    let file = write_temp_file(&ini_contents_of_size(size));
+    let file = write_temp_file(&ini_contents_of_size(MAX_INI_BYTES));
     let path = file.path().display().to_string();
     Python::attach(|py| {
         let sections = parse_ini_file(py, &path, None)
@@ -200,8 +214,7 @@ fn parse_ini_file_accepts_a_source_at_the_size_limit() {
 
 #[rstest]
 fn parse_ini_file_rejects_a_source_past_the_size_limit() {
-    let size = usize::try_from(MAX_INI_BYTES).expect("INI limit fits in usize") + 1;
-    let file = write_temp_file(&ini_contents_of_size(size));
+    let file = write_temp_file(&ini_contents_of_size(MAX_INI_BYTES + 1));
     let path = file.path().display().to_string();
     let text = parse_ini_error_text(&path, is_runtime_error);
     let expected = format!("exceeds the INI size limit of {MAX_INI_BYTES} bytes");
