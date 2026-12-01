@@ -84,7 +84,7 @@ impl FemtoLogger {
     pub(crate) fn py_log_with_boundary(
         &self,
         py: Python<'_>,
-        call: MessageCall<'_, '_>,
+        call: &MessageCall<'_, '_>,
         context: PreparedContext,
     ) -> PyResult<Option<String>> {
         let outcome = materialize(py, call.message, call.args, call.style)?;
@@ -105,7 +105,7 @@ impl FemtoLogger {
             level: call.level,
             text: materialized.text,
         };
-        self.build_and_dispatch(py, owned, context)
+        self.build_and_dispatch(py, &owned, context)
     }
 
     /// Emit the fixed sentinel for a contained conversion failure.
@@ -132,7 +132,7 @@ impl FemtoLogger {
             level,
             text: failure_sentinel().to_owned(),
         };
-        let result = self.build_and_dispatch(py, sentinel, context);
+        let result = self.build_and_dispatch(py, &sentinel, context);
         drop(sentinel_guard);
         result
     }
@@ -141,7 +141,7 @@ impl FemtoLogger {
     fn build_and_dispatch(
         &self,
         py: Python<'_>,
-        owned: OwnedMessage,
+        owned: &OwnedMessage,
         context: PreparedContext,
     ) -> PyResult<Option<String>> {
         let record =

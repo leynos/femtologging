@@ -735,6 +735,15 @@ contract, property generator, or gate to stay inside a tolerance.
   drained-file BDD assertion. A seeded append-without-reserve defect was
   rejected by the budget tests and then restored. The benchmark script now
   probes argument support and records unsupported cases instead of failing.
+- [x] (2026-12-01) Rebased again onto `main` at `161cf139`, which adopted
+  `unsafe_code = "forbid"` and the panic-style Clippy baseline (no
+  unwrap/expect, indexing or string slicing, integer division, endian
+  conversions, direct printing, `unreachable!`, `use_self`, or
+  `str_to_string`). The message boundary needed no behavioural change: the two
+  direct string slices became checked `str::get` prefixes, and three by-value
+  parameters became borrows or `&str` so the new `needless_pass_by_value` rule
+  holds. The rebase's one conflict was additive in the documentation-example
+  feature file and both scenario outlines were kept.
 - [x] (2026-12-01) Second assessment repair round. CodeRabbit's re-assessment
   of `48502644` confirmed the five earlier repairs and raised two further
   defects, both verified and fixed: the converted template is kept for the `%`
