@@ -98,6 +98,10 @@ fn parse_ini_error_text(path: &str, expected_type: fn(Python<'_>, &PyErr) -> boo
     })
 }
 
+// Generated range properties that complement the named boundary cases.
+#[path = "file_config_property_tests.rs"]
+mod property;
+
 #[rstest]
 fn parses_sections_in_order() {
     let contents = r#"[DEFAULT]
