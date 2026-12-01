@@ -651,7 +651,7 @@ def parse_ini_file(
     ``path`` must name a regular file; symlinks to regular files are followed,
     while directories, devices, FIFOs, and sockets raise ``OSError``. Sources
     larger than 1 MiB (1,048,576 bytes) raise ``RuntimeError`` before decoding
-    or parsing.
+    or parsing. A failed read leaves the live logger configuration unchanged.
     """
     ...
 
