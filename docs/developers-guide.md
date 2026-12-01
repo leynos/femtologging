@@ -2919,8 +2919,11 @@ joins the parts only after that field's result fits the remaining budget.
 `_ExpansionBudget` of 1,048,576 Unicode code points then spans every handler
 `args` and `kwargs` value in the translation, including the implicit `"()"`
 default, so a short value that references a large default cannot exhaust
-memory. See [the configuration design](configuration-design.md#23-fileconfig)
-and
+memory. An over-budget expansion raises `ValueError` before `dictConfig`
+applies the translation, so a rejected call leaves the live logger state
+unchanged. The [bounded INI source reads](#bounded-ini-source-reads) subsection
+covers the input limit. See
+[the configuration design](configuration-design.md#23-fileconfig) and
 [tests/test_file_config_placeholders.py](../tests/test_file_config_placeholders.py).
 
 ### Bounded INI source reads
