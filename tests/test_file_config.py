@@ -34,11 +34,14 @@ def reset_logger_state() -> cabc.Iterator[None]:
 
 def _write_file_handler_ini(config_path: Path, log_path: Path) -> None:
     """Write an INI config routing root logging to a FileHandler."""
+    # Forward slashes keep the path free of escapes such as ``\U`` that
+    # ``ast.literal_eval`` would reject on Windows, and Windows accepts them.
+    args_path = log_path.as_posix()
     config_path.write_text(
         "[loggers]\nkeys = root\n\n"
         "[handlers]\nkeys = file\n\n"
         "[handler_file]\nclass = femtologging.FileHandler\n"
-        f"args = ('{log_path}',)\n\n"
+        f"args = ('{args_path}',)\n\n"
         "[logger_root]\nlevel = INFO\nhandlers = file\n",
         encoding="utf-8",
     )
