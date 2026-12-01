@@ -7,6 +7,7 @@ import time
 import typing as typ
 from os import fsencode
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -147,7 +148,6 @@ def test_file_config_rejects_oversized_handler_parameters(tmp_path: Path) -> Non
 
 def test_file_config_rejects_oversized_expansion_without_touching_logger_state(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A large default referenced many times fails before assembly or dictConfig."""
     good = tmp_path / "good.ini"
@@ -184,10 +184,11 @@ def test_file_config_rejects_oversized_expansion_without_touching_logger_state(
         msg = "dictConfig must not run for an oversized expansion"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(placeholders, "_assemble_parts", _fail_assembly)
-    monkeypatch.setattr(config_module, "dictConfig", _fail_dict_config)
-
-    with pytest.raises(ValueError, match="cumulative limit") as raised:
+    with (
+        mock.patch.object(placeholders, "_assemble_parts", _fail_assembly),
+        mock.patch.object(config_module, "dictConfig", _fail_dict_config),
+        pytest.raises(ValueError, match="cumulative limit") as raised,
+    ):
         fileConfig(ini)
 
     message = str(raised.value)

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import typing as typ
+from unittest import mock
 
 import pytest
 
@@ -36,11 +37,8 @@ class _Translation:
     ini_defaults: dict[str, str] | None = None
     user_defaults: cabc.Mapping[str, object] | None = None
 
-    def translate(self, monkeypatch: pytest.MonkeyPatch) -> dict[str, typ.Any]:
+    def translate(self) -> dict[str, typ.Any]:
         """Translate the handlers with the patched cumulative limit."""
-        monkeypatch.setattr(
-            "femtologging.file_config._MAX_EXPANDED_HANDLER_ARGS_CHARS", self.limit
-        )
         ordered = (
             list(self.handler_ids)
             if self.handler_ids is not None
@@ -58,34 +56,35 @@ class _Translation:
             ),
             ("logger_root", [("handlers", ", ".join(ordered))]),
         ])
-        return _ini_to_dict_config(sections, self.user_defaults, disable_existing=True)
+        with mock.patch(
+            "femtologging.file_config._MAX_EXPANDED_HANDLER_ARGS_CHARS", self.limit
+        ):
+            return _ini_to_dict_config(
+                sections, self.user_defaults, disable_existing=True
+            )
 
 
-def test_expansion_accepts_exactly_the_cumulative_limit(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_expansion_accepts_exactly_the_cumulative_limit() -> None:
     """A translation of exactly the budget is assembled and returned."""
     config = _Translation(
         {"h": {"class": _STREAM_HANDLER, "args": "[%(x)s%(x)s]"}},
         limit=8,
         ini_defaults={"x": "abc"},
-    ).translate(monkeypatch)
+    ).translate()
 
     assert config["handlers"]["h"]["args"] == "[abcabc]", (
         "one literal plus two replacements plus one literal must fit exactly"
     )
 
 
-def test_expansion_rejects_one_code_point_over_the_cumulative_limit(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_expansion_rejects_one_code_point_over_the_cumulative_limit() -> None:
     """One code point beyond the budget raises before assembly."""
     with pytest.raises(ValueError, match="cumulative limit is 8") as raised:
         _Translation(
             {"h": {"class": _STREAM_HANDLER, "args": "[%(x)s%(x)s]y"}},
             limit=8,
             ini_defaults={"x": "abc"},
-        ).translate(monkeypatch)
+        ).translate()
 
     message = str(raised.value)
     assert "handler 'h' args" in message, "the diagnostic must name handler and field"
@@ -93,15 +92,13 @@ def test_expansion_rejects_one_code_point_over_the_cumulative_limit(
     assert "abcabc" not in message, "the diagnostic must not echo expanded values"
 
 
-def test_args_and_kwargs_share_the_cumulative_budget(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_args_and_kwargs_share_the_cumulative_budget() -> None:
     """A later kwargs value sees the budget already spent by args."""
     with pytest.raises(ValueError, match="cumulative limit is 8") as raised:
         _Translation(
             {"h": {"class": _STREAM_HANDLER, "args": "abcde", "kwargs": "fghi"}},
             limit=8,
-        ).translate(monkeypatch)
+        ).translate()
 
     message = str(raised.value)
     assert "handler 'h' kwargs" in message, (
@@ -110,9 +107,7 @@ def test_args_and_kwargs_share_the_cumulative_budget(
     assert "9 characters" in message, "both fields must count against one budget"
 
 
-def test_two_handlers_share_the_cumulative_budget(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_two_handlers_share_the_cumulative_budget() -> None:
     """A later handler sees the budget already spent by an earlier one."""
     with pytest.raises(ValueError, match="cumulative limit is 8") as raised:
         _Translation(
@@ -121,7 +116,7 @@ def test_two_handlers_share_the_cumulative_budget(
                 "second": {"class": _STREAM_HANDLER, "args": "fghi"},
             },
             limit=8,
-        ).translate(monkeypatch)
+        ).translate()
 
     message = str(raised.value)
     assert "handler 'second' args" in message, (
@@ -130,14 +125,12 @@ def test_two_handlers_share_the_cumulative_budget(
     assert "9 characters" in message, "every handler must share one budget"
 
 
-def test_literal_only_fields_count_against_the_budget(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_literal_only_fields_count_against_the_budget() -> None:
     """A field without placeholders still reserves its literal text."""
     accepted = _Translation(
         {"h": {"class": _STREAM_HANDLER, "args": "abcdefgh"}},
         limit=8,
-    ).translate(monkeypatch)
+    ).translate()
     assert accepted["handlers"]["h"]["args"] == "abcdefgh", (
         "a literal-only field at the budget must survive"
     )
@@ -146,33 +139,29 @@ def test_literal_only_fields_count_against_the_budget(
         _Translation(
             {"h": {"class": _STREAM_HANDLER, "args": "abcdefghi"}},
             limit=8,
-        ).translate(monkeypatch)
+        ).translate()
 
 
-def test_repeated_handler_id_is_counted_each_time(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_repeated_handler_id_is_counted_each_time() -> None:
     """Listing one handler ID twice expands it twice against the budget."""
     with pytest.raises(ValueError, match="cumulative limit is 8") as raised:
         _Translation(
             {"h": {"class": _STREAM_HANDLER, "args": "abcdefgh"}},
             limit=8,
             handler_ids=["h", "h"],
-        ).translate(monkeypatch)
+        ).translate()
 
     assert "16 characters" in str(raised.value), (
         "each occurrence of a repeated handler ID must reserve its own output"
     )
 
 
-def test_non_ascii_expansion_counts_code_points(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_non_ascii_expansion_counts_code_points() -> None:
     """The budget counts code points, so eight accented letters fit in eight."""
     accepted = _Translation(
         {"h": {"class": _STREAM_HANDLER, "args": "é" * 8}},
         limit=8,
-    ).translate(monkeypatch)
+    ).translate()
     assert accepted["handlers"]["h"]["args"] == "é" * 8, (
         "eight code points must fit even though they encode to sixteen bytes"
     )
@@ -181,19 +170,17 @@ def test_non_ascii_expansion_counts_code_points(
         _Translation(
             {"h": {"class": _STREAM_HANDLER, "args": "é" * 9}},
             limit=8,
-        ).translate(monkeypatch)
+        ).translate()
 
 
-def test_large_default_referenced_many_times_is_rejected_before_assembly(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_large_default_referenced_many_times_fails_before_assembly() -> None:
     """A 64 KiB default fills the budget exactly, and one more reference fails."""
     default = "MARKER" + "x" * (65_536 - len("MARKER"))
     accepted = _Translation(
         {"h": {"class": _STREAM_HANDLER, "args": "%(d)s" * 16}},
         limit=_MAX_EXPANDED_HANDLER_ARGS_CHARS,
         ini_defaults={"d": default},
-    ).translate(monkeypatch)
+    ).translate()
     assert len(accepted["handlers"]["h"]["args"]) == _MAX_EXPANDED_HANDLER_ARGS_CHARS, (
         "sixteen references to a 64 KiB default must fill the budget exactly"
     )
@@ -203,14 +190,15 @@ def test_large_default_referenced_many_times_is_rejected_before_assembly(
         msg = "assembly must not run for an oversized expansion"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(placeholders, "_assemble_parts", _fail_assembly)
-
-    with pytest.raises(ValueError, match="cumulative limit") as raised:
+    with (
+        mock.patch.object(placeholders, "_assemble_parts", _fail_assembly),
+        pytest.raises(ValueError, match="cumulative limit") as raised,
+    ):
         _Translation(
             {"h": {"class": _STREAM_HANDLER, "args": "%(d)s" * 17}},
             limit=_MAX_EXPANDED_HANDLER_ARGS_CHARS,
             ini_defaults={"d": default},
-        ).translate(monkeypatch)
+        ).translate()
 
     message = str(raised.value)
     assert str(17 * 65_536) in message, "the diagnostic must state the attempted total"
