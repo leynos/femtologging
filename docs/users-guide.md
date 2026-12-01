@@ -621,9 +621,13 @@ not seconds: the worker flushes the file after that many writes.
 - `"timeout:N"` waits up to `N` milliseconds, then discards the record.
 
 Who waits depends on how the record arrives. Through a logger, it is the shared
-dispatch worker that waits, which delays every logger on its shard. A direct
-`handler.handle()` call waits on the calling thread, and when it discards a
-record it raises `RuntimeError`.
+dispatch worker that waits, which delays every logger on its shard; logger
+dispatch never raises these handler failures to the caller. A direct
+`handler.handle()` call waits on the calling thread and raises
+`RuntimeError("Handler error: …")` when it discards a record because the queue
+is full, the send timed out, or the handler is closed. An invalid level raises
+`ValueError` before the record reaches the queue. Every file-family wrapper,
+including both rotating handlers, reports handler failures the same way.
 
 `FileHandlerBuilder` offers the same settings fluently, through
 `with_capacity()`, `with_flush_after_records()`, `with_filters()`,
@@ -770,8 +774,9 @@ else:
   `with_when()`, `with_interval()`, `with_backup_count()`, `with_utc()`, and
   `with_at_time()`.
 - A full queue, `flush()`, `close()`, and `wait_diagnostics()` behave as they
-  do for `FemtoFileHandler`, except that `handle()` raises `ValueError` where
-  the other file handlers raise `RuntimeError`. See
+  do for `FemtoFileHandler`. A direct `handle()` call raises the same
+  `RuntimeError("Handler error: …")` as the other file handlers, and an invalid
+  level raises `ValueError` before the enqueue. See
   [Concurrency and the GIL for file handlers](#concurrency-and-the-gil-for-file-handlers).
 
 ### Send records over a socket

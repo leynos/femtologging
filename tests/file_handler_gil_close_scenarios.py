@@ -168,13 +168,12 @@ guard(body)
 """
 
 #: ``handle()`` reaches a closed handler and reports it, rather than being
-#: rejected by the borrow rules. The timed-rotating binding reports handler
-#: errors as ``ValueError``, matching its overflow-timeout mapping, so both
-#: exception types name the closed handler.
+#: rejected by the borrow rules. Every file-family binding reports handler
+#: errors as ``RuntimeError``, so the closed handler is named by one class.
 CLOSE_HANDLE_PROBE = """
         try:
             handler.handle("core", "INFO", "during-close")
-        except (RuntimeError, ValueError) as err:
+        except RuntimeError as err:
             assert "closed" in str(err), f"unexpected rejection: {{err!r}}"
         else:
             raise AssertionError(

@@ -43,7 +43,7 @@ if typ.TYPE_CHECKING:
 _BUILDERS = [
     pytest.param(_file_builder, RuntimeError, id="file"),
     pytest.param(_rotating_builder, RuntimeError, id="rotating"),
-    pytest.param(_timed_rotating_builder, ValueError, id="timed_rotating"),
+    pytest.param(_timed_rotating_builder, RuntimeError, id="timed_rotating"),
 ]
 
 

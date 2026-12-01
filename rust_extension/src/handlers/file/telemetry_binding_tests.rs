@@ -105,19 +105,6 @@ pub(super) fn call_handle_error(handler: &Py<PyAny>, message: &str) -> pyo3::PyE
     )
 }
 
-/// Assert a refused call surfaces the handler's public error.
-///
-/// The rotating wrapper maps a handler failure to `RuntimeError` and the
-/// timed-rotating wrapper maps it to `ValueError`, so callers pin the message
-/// both produce instead of a class they do not share.
-pub(super) fn assert_handler_error(error: &pyo3::PyErr, context: &str) {
-    Python::attach(|py| {
-        let message = error.value(py).to_string();
-        let is_handler_error = message.starts_with("Handler error: ");
-        assert!(is_handler_error, "{context}: {message}");
-    });
-}
-
 /// Call a handler's `flush()` and return its acknowledgement.
 pub(super) fn call_flush(handler: &Py<PyAny>) -> bool {
     Python::attach(|py| {

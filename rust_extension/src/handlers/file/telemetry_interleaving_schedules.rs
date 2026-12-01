@@ -17,9 +17,9 @@ use pyo3::{Py, PyAny, Python};
 
 use super::scripted_writer::{Stage, expect_stage};
 use super::telemetry_binding_tests::{
-    assert_handler_error, call_close, call_flush, call_handle, call_handle_error, fill_queue,
-    public_count,
+    call_close, call_flush, call_handle, call_handle_error, fill_queue, public_count,
 };
+use super::telemetry_error_assertions::assert_handler_error;
 use super::telemetry_interleaving_tests::{Case, Schedule};
 
 /// The public gauge a Python call raises while it waits.

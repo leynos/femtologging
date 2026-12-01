@@ -143,3 +143,21 @@ def test_timed_handler_options_reject_timezone_aware_time() -> None:
     """Timezone-aware at_time values should be rejected."""
     with pytest.raises(ValueError, match="timezone-naive"):
         TimedHandlerOptions(at_time=dt.time(9, 0, 0, tzinfo=dt.UTC))
+
+
+def test_timed_rotating_handler_exception_classes(
+    open_timed_handler: TimedHandlerFactory,
+) -> None:
+    """A handler failure is a RuntimeError; an invalid level stays a ValueError."""
+    handler = open_timed_handler(None)
+
+    with pytest.raises(ValueError, match="invalid log level"):
+        handler.handle("timed", "BOGUS", "never enqueued")
+
+    handler.close()
+
+    with pytest.raises(RuntimeError, match="Handler error: handler is closed"):
+        handler.handle("timed", "INFO", "after close")
+
+    with pytest.raises(ValueError, match="invalid log level"):
+        handler.handle("timed", "BOGUS", "after close")

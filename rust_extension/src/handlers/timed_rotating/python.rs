@@ -6,7 +6,7 @@
 use chrono::NaiveTime;
 use pyo3::{
     Bound,
-    exceptions::{PyIOError, PyValueError},
+    exceptions::{PyIOError, PyRuntimeError, PyValueError},
     prelude::*,
 };
 use std::any::Any;
@@ -272,7 +272,7 @@ impl PyTimedRotatingFileHandler {
     }
 
     /// Parses the level and dispatches a record through the worker queue,
-    /// mapping delivery failures to a Python value error.
+    /// mapping delivery failures to a Python runtime error.
     ///
     /// The wait for queue capacity runs with the interpreter lock released, so
     /// a `"block"` or `"timeout:N"` policy parks only the calling thread. PyO3
@@ -296,7 +296,7 @@ impl PyTimedRotatingFileHandler {
         );
         result
             .map_err(EnqueueFailure::into_handler_error)
-            .map_err(|err| PyValueError::new_err(format!("Handler error: {err}")))
+            .map_err(|err| PyRuntimeError::new_err(format!("Handler error: {err}")))
     }
 
     /// Requests a worker flush and returns whether it acknowledged in time.
