@@ -566,6 +566,31 @@ for incomplete gates; queued or timed-out work is not a pass.
   withdrawn registration fails with
   `FAIL picologging-before-format: source-side example is not registered`. With
   the original text restored, the baseline reports `checked 6/6 ... exit 0`.
+- [x] (2026-12-01) Review round 3: four more valid findings. The checklist and
+  the common-errors entry now carry the mixed-threshold qualification; the
+  handler-class list is the exact `_HANDLER_CLASS_MAP` contents, naming the
+  plausible spellings it refuses (`logging.SocketHandler`,
+  `logging.handlers.FileHandler`, `femtologging.handlers.*`); the formatter
+  note no longer says `$` is accepted and raises in the same breath; and the
+  superseded `basicConfig` discovery is labelled as such.
+- [x] (2026-12-01) `make test` evidence, recorded honestly rather than claimed:
+  - `make build`, `make makeutil`, `make lint-rust-clippy` (8 lanes),
+    `make loom-runner-test`, `cargo fetch`/`fmt --check`: pass.
+  - `cargo test --no-default-features`: the trybuild case that once failed on a
+    Cargo fingerprint `ENOENT` now reports `ok` on a warm tree, with no
+    `error[E...]` diagnostic in any run.
+  - `pytest -v --doctest-modules`: 2,548 passed, 17 skipped, 1 failed. The one
+    failure is `test_file_handler_gil_release.py::test_operations_during_close_
+    observe_a_closed_handler`, a timing test on the local free-threaded CPython
+    3.15t venv; it passed on 2 of 3 re-runs with a different parametrization
+    failing each time. This branch changes no handler code, and CI's 3.15 lane
+    is allowed-failure while 3.12-3.14 are the supported lanes.
+  - The remaining Rust feature lanes (`python`, `log-compat`,
+    `tracing-compat`) were not re-run locally after the last docs-only commits;
+    the hosted `Lint` and `build-test` jobs cover them for this head.
+- [x] (2026-12-01) `make lint` is fully evidenced on the candidate:
+  `lint-python` passes and `make lint-rust` exits 0 with no diagnostics across
+  its 15 Clippy lanes plus the environment-policy and private-doc checks.
 - [ ] Final gate sweep and PR delivery.
 
 ## Surprises & discoveries
@@ -634,14 +659,14 @@ for incomplete gates; queued or timed-out work is not a pass.
   the stated allowance rather than silently. Measured against
   `IMPLEMENTATION_BASE` (`9c67c023`), with ExecPlans excluded:
 
-  | Category      | Budget    | Actual    | File budget | Files |
-  | ------------- | --------- | --------- | ----------- | ----- |
-  | Documentation | 700 lines | 931 lines | 6           | 6     |
-  | Code          | 450 lines | 953 lines | 7           | 7     |
+  | Category      | Budget    | Actual      | File budget | Files |
+  | ------------- | --------- | ----------- | ----------- | ----- |
+  | Documentation | 700 lines | 958 lines   | 6           | 6     |
+  | Code          | 450 lines | 1,012 lines | 7           | 7     |
 
-  Both file-count budgets are met; both line budgets are exceeded, by 231 and
-  503 lines. The overrun is concentrated in executed example fences and the
-  verification harness, not in prose: prose was cut twice already.
+  Both file-count budgets are met; both line budgets are exceeded, by 258 and
+  562 lines. The overrun is concentrated in executed example fences and the
+  verification harness, not in prose: prose was cut three times already.
 
   The line budgets are not reachable without deleting work this same plan
   requires. EP-M1 names three Before/After pairs — a simple message, custom
@@ -649,11 +674,11 @@ for incomplete gates; queued or timed-out work is not a pass.
   it also mandates the separate source-side baseline runner and the routing
   checks for unknown identifiers, orphan output fences, and source pairs sent
   to the target runner. The guide publishes six pairs because the impact matrix
-  has ten obligation rows and the hosted assessment rejected an earlier draft
-  that omitted the formatting pair, asking for *more* coverage rather than
-  less. Cutting to 700 documentation lines would drop an obligation row;
-  cutting to 450 code lines would drop either the baseline runner or the
-  routing tests. Either would re-open the assessment.
+  has ten obligation rows and the hosted assessment twice rejected earlier
+  drafts that carried less, asking for *more* coverage rather than less.
+  Cutting to 700 documentation lines would drop an obligation row; cutting to
+  450 code lines would drop either the baseline runner or the routing tests.
+  Either would re-open the assessment.
 
   Requested outcome: accept the measured variance, because the plan's own
   coverage and verification requirements are what produce it. The alternative —
