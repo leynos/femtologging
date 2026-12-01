@@ -10,18 +10,54 @@ use pyo3::exceptions::{
     PyFileNotFoundError, PyIOError, PyLookupError, PyRuntimeError, PyUnicodeDecodeError,
 };
 use pyo3::prelude::*;
-use std::fs;
-use std::io::ErrorKind;
+use std::fs::File;
+use std::io::{self, ErrorKind, Read};
 
 /// Entries retained from one INI section, preserving the parser's key order.
 type SectionEntries = Vec<(String, String)>;
 /// Parsed INI sections paired with their entries, including the synthetic `DEFAULT` name.
 type ParsedSections = Vec<(String, SectionEntries)>;
 
+/// Largest INI source accepted, in raw bytes.
+///
+/// The limit is inclusive and counts bytes before decoding. It is enforced
+/// while reading, not taken from metadata, because a special source can
+/// report any size or keep supplying bytes indefinitely.
+const MAX_INI_BYTES: u64 = 1024 * 1024;
+
+/// Outcome of reading an INI source under a byte budget.
+#[derive(Debug, PartialEq, Eq)]
+enum BoundedRead {
+    /// The source ended without exceeding the byte budget.
+    Complete(Vec<u8>),
+    /// The source produced more bytes than the budget allows.
+    TooLarge,
+}
+
+/// Read at most `limit` bytes from `source`, or report that it has more.
+///
+/// `Take` caps both the bytes consumed and its reservation hint, so neither
+/// the read nor the returned buffer can exceed `limit + 1` bytes, whatever the
+/// source reports or keeps producing.
+fn read_bounded<R: Read>(source: R, limit: u64) -> io::Result<BoundedRead> {
+    let mut bytes = Vec::new();
+    source
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        Ok(BoundedRead::TooLarge)
+    } else {
+        Ok(BoundedRead::Complete(bytes))
+    }
+}
+
 /// Read, decode, and parse a Python `fileConfig` INI file without changing logger state.
 ///
-/// Missing files, unknown encodings, decoding failures, empty files, and invalid
-/// INI syntax are reported as Python exceptions before the caller can apply the
+/// The source must be a regular file; symlinks to regular files are followed,
+/// while other file types raise `OSError`. Sources larger than
+/// [`MAX_INI_BYTES`] raise `RuntimeError` before decoding or parsing. Missing
+/// files, unknown encodings, decoding failures, empty files, and invalid INI
+/// syntax are reported as Python exceptions before the caller can apply the
 /// returned sections.
 #[pyfunction]
 pub(crate) fn parse_ini_file(
@@ -37,16 +73,30 @@ pub(crate) fn parse_ini_file(
     parse_sections(path, &text)
 }
 
-/// Read the raw bytes of `path`, mapping filesystem failures to Python I/O errors.
+/// Read the raw bytes of `path`, enforcing the regular-file and size rules.
+///
+/// The source is opened once and its type is checked through that handle, so a
+/// path replaced between a separate check and the read cannot substitute a
+/// device or FIFO. Symlinks to regular files are followed by [`File::open`].
 fn read_file_bytes(path: &str) -> PyResult<Vec<u8>> {
-    match fs::read(path) {
-        Ok(bytes) => Ok(bytes),
-        Err(err) => match err.kind() {
-            ErrorKind::NotFound => Err(PyFileNotFoundError::new_err(format!(
-                "{path} doesn't exist"
-            ))),
-            _ => Err(PyIOError::new_err(format!("failed to read {path}: {err}"))),
-        },
+    let file = File::open(path).map_err(|err| read_error(path, err))?;
+    let metadata = file.metadata().map_err(|err| read_error(path, err))?;
+    if !metadata.file_type().is_file() {
+        return Err(PyIOError::new_err(format!("{path} is not a regular file")));
+    }
+    match read_bounded(file, MAX_INI_BYTES).map_err(|err| read_error(path, err))? {
+        BoundedRead::Complete(bytes) => Ok(bytes),
+        BoundedRead::TooLarge => Err(PyRuntimeError::new_err(format!(
+            "{path} exceeds the INI size limit of {MAX_INI_BYTES} bytes"
+        ))),
+    }
+}
+
+/// Map one filesystem failure to the Python exception contract.
+fn read_error(path: &str, err: io::Error) -> PyErr {
+    match err.kind() {
+        ErrorKind::NotFound => PyFileNotFoundError::new_err(format!("{path} doesn't exist")),
+        _ => PyIOError::new_err(format!("failed to read {path}: {err}")),
     }
 }
 
@@ -170,140 +220,5 @@ fn parse_sections(path: &str, text: &str) -> PyResult<ParsedSections> {
 }
 
 #[cfg(test)]
-mod tests {
-    //! Tests for fileConfig parsing and decoding.
-
-    use super::{decode_contents, decode_utf8, parse_ini_file, parse_sections};
-
-    use pyo3::exceptions::{PyLookupError, PyRuntimeError, PyUnicodeDecodeError};
-    use pyo3::prelude::*;
-    use pyo3::types::PyAnyMethods;
-    use rstest::rstest;
-    use std::ffi::CString;
-    use std::sync::Mutex;
-    use tempfile::NamedTempFile;
-
-    static LOCALE_MUTATION_GUARD: Mutex<()> = Mutex::new(());
-
-    #[rstest]
-    fn parses_sections_in_order() {
-        let contents = r#"[DEFAULT]
-key = value
-
-[loggers]
-keys = root
-
-[logger_root]
-level = INFO
-"#;
-        let parsed = parse_sections("config.ini", contents).expect("parse_sections succeeds");
-        let names: Vec<_> = parsed.iter().map(|(name, _)| name).collect();
-        assert_eq!(names, &["DEFAULT", "loggers", "logger_root"]);
-        assert_eq!(parsed[0].1[0], ("key".to_string(), "value".to_string()));
-    }
-
-    #[rstest]
-    fn decode_rejects_unknown_encoding() {
-        Python::attach(|py| {
-            let err = decode_contents(py, b"data", Some("does-not-exist"))
-                .expect_err("expected lookup failure");
-            assert!(err.is_instance_of::<PyLookupError>(py));
-        });
-    }
-
-    #[rstest]
-    fn parse_ini_file_reads_from_disk() {
-        let mut file = NamedTempFile::new().expect("create temp ini file");
-        use std::io::Write;
-        writeln!(
-            file,
-            "[loggers]\nkeys = root\n\n[logger_root]\nlevel = INFO\nhandlers = console"
-        )
-        .expect("write ini contents");
-        let path = file.path().display().to_string();
-        Python::attach(|py| {
-            let sections = parse_ini_file(py, &path, None).expect("should parse");
-            assert_eq!(sections.len(), 2);
-        });
-    }
-
-    #[rstest]
-    fn parse_ini_file_rejects_empty_file() {
-        let file = NamedTempFile::new().expect("create temp ini file");
-        let path = file.path().display().to_string();
-        Python::attach(|py| {
-            let err = parse_ini_file(py, &path, None).expect_err("empty files must fail");
-            assert!(err.is_instance_of::<PyRuntimeError>(py));
-        });
-    }
-
-    #[rstest]
-    fn parse_ini_file_respects_locale_default() {
-        let _guard = LOCALE_MUTATION_GUARD
-            .lock()
-            .expect("acquire locale mutation guard");
-        use std::io::Write;
-        let mut file = NamedTempFile::new().expect("create temp ini file");
-        file.write_all(
-            b"[loggers]\nkeys = root\n\n[logger_root]\nlevel = INF\xC9\nhandlers = console",
-        )
-        .expect("write cp1252 ini contents");
-        let path = file.path().display().to_string();
-        Python::attach(|py| {
-            let locale = py.import("locale").expect("import locale module");
-            let original = locale
-                .getattr("getpreferredencoding")
-                .expect("get locale.getpreferredencoding")
-                .unbind();
-            let expr =
-                CString::new("lambda _=False: 'cp1252'").expect("create CString for locale shim");
-            let shim = py
-                .eval(expr.as_c_str(), None, None)
-                .expect("evaluate locale shim");
-            locale
-                .setattr("getpreferredencoding", shim)
-                .expect("patch locale encoding");
-
-            let result = parse_ini_file(py, &path, None);
-
-            locale
-                .setattr("getpreferredencoding", original)
-                .expect("restore locale encoding");
-
-            let sections = result.expect("cp1252 default should parse");
-            assert_eq!(sections.len(), 2);
-        });
-    }
-
-    #[rstest]
-    fn decode_contents_handles_latin1() {
-        Python::attach(|py| {
-            let bytes = b"caf\xE9";
-            let decoded = decode_contents(py, bytes, Some("latin1")).expect("latin1 decode");
-            assert_eq!(decoded, "caf\u{e9}");
-        });
-    }
-
-    #[rstest]
-    fn decode_utf8_reports_error_span() {
-        Python::attach(|py| {
-            let bytes = b"Hello\xFF\xFE";
-            let err = decode_utf8(py, bytes).expect_err("invalid utf-8 must fail");
-            let value = err
-                .value(py)
-                .cast::<PyUnicodeDecodeError>()
-                .expect("unicode decode error");
-            let start: isize = value
-                .getattr("start")
-                .expect("unicode decode error start")
-                .extract()
-                .expect("extract start");
-            let end: isize = value
-                .getattr("end")
-                .expect("unicode decode error end")
-                .extract()
-                .expect("extract end");
-            assert_eq!((start, end), (5, 6));
-        });
-    }
-}
+#[path = "file_config_tests.rs"]
+mod tests;
