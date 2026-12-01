@@ -51,6 +51,10 @@ libraries. Use the links below to explore each topic.
 
 ## Architecture decision records
 
+- [adrs/adr-0013-decline-incremental-dictconfig.md][adr0013]
+  - Assesses CPython and picologging baselines and recommends existing runtime
+    APIs instead of incremental dictionary configuration.
+
 - [adrs/adr-0012-message-interpolation-and-layout-styles.md][adr0012]
   - Proposes caller-side interpolation after level admission and independent
     brace record layouts, with explicit compatibility boundaries.
@@ -138,3 +142,5 @@ libraries. Use the links below to explore each topic.
 
 [message-design]: ./message-interpolation-and-layout-design.md
 [adr0012]: ./adrs/adr-0012-message-interpolation-and-layout-styles.md
+
+[adr0013]: ./adrs/adr-0013-decline-incremental-dictconfig.md
