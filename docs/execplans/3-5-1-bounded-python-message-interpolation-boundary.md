@@ -667,8 +667,23 @@ contract, property generator, or gate to stay inside a tolerance.
   Syrupy snapshots of the public rendered sentinel, truncation tail, and
   counters; a weak-reference and mutation-after-return ownership smoke test;
   users-guide, architecture, message-design, ADR-status, and developer-guide
-  updates; and the roadmap checkbox. The full gate rerun and the final cost
-  measurement remain.
+  updates; and the roadmap checkbox.
+- [x] (2026-12-01) Final acceptance evidence on candidate `a57ab9cd`: every
+  deterministic gate passed. Logs are under `/tmp/femtologging-351-g4-*`: `fmt`
+  (11s), `check-fmt` (3s), `lint` (4812s), `typecheck` (249s),
+  `check-build-tools`, `build` (43s), `makeutil`, `lint-rust-clippy` (698s),
+  `loom-runner-test` (3s), `cargo fetch`, `cargo fmt --check`, and the four
+  cargo test lanes: `none` (6615s), `python` (5007s), `log-compat` (3859s),
+  `tracing-compat` (3582s). pytest reported 2593 passed, 17 skipped, and 74
+  snapshots passed. `markdownlint` and `nixie` passed. The known free-threaded
+  GIL-release flake did not occur.
+- [x] (2026-12-01) Candidate cost measurement recorded at
+  `/tmp/351-after-final.json` (log `/tmp/femtologging-351-pyperf-final.out`).
+  The pre-change baseline could not be captured and pyperf flagged the sample
+  as unstable under host load, so the numbers are an indicative candidate
+  baseline only, not a regression verdict. `disabled-percent` (4.28 µs) and
+  `disabled-brace` (5.13 µs) track `disabled-literal` (4.19 µs), which is the
+  evidence that a rejected call performs no message work.
 
 ## Surprises & discoveries
 
@@ -713,6 +728,21 @@ contract, property generator, or gate to stay inside a tolerance.
   overflow is ignored, independently of chunk size.
 
 ## Outcomes & retrospective
+
+Delivered. Roadmap task 3.5.1 is implemented, documented, and gated on
+`a57ab9cd`: every deterministic gate passed, pytest reported 2593 passed and 17
+skipped, and the roadmap checkbox is checked. The user guide, architecture,
+message design, ADR status, and developer guide describe the shipped behaviour;
+brace record layouts, configuration wiring, and network-handler restrictions
+remain proposals for 3.5.3–3.5.9.
+
+Deviations recorded rather than silently absorbed: the pre-change pyperf
+baseline was not captured because implementation began before measurement, so
+only a candidate baseline exists; `make test` exceeded the harness cap under a
+saturated compile pool and was run as its twelve exact constituent commands
+instead; `mapsplice` could not parse the roadmap and the checkbox was edited
+directly; and one free-threaded GIL-release test flaked once in three reruns in
+an untouched file, then passed on the final gate run.
 
 EP-M1 and EP-M2 delivered the bounded caller-side materializer. The
 `message_interpolation` module splits into `accounting` (native checked
