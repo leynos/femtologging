@@ -215,14 +215,18 @@ def test_queued_record_is_owned_and_unaffected_by_later_mutation(
 
     argument = Mutable()
     reference = weakref.ref(argument)
-    logger.info("value %s", argument)
-    assert entered.wait(10.0), "the worker never entered the blocking handler"
-    # The record is still inside `emit` on the worker: mutate, then release.
-    argument.value = "mutated"
-    del argument
-    release.set()
+    try:
+        logger.info("value %s", argument)
+        assert entered.wait(10.0), "the worker never entered the blocking handler"
+        # The record is still inside `emit` on the worker: mutate and release
+        # the argument, then check ownership *before* letting the handler finish.
+        argument.value = "mutated"
+        del argument
+        assert reference() is None, "the queued record retained the argument"
+    finally:
+        # Always release the worker, so a failed assertion above cannot strand it.
+        release.set()
     assert logger.flush_handlers(), "the queued record was not flushed"
     assert handler.messages == ["value original"], (
         f"the queued record followed the mutation: {handler.messages!r}"
     )
-    assert reference() is None, "the queued record retained the argument"

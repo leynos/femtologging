@@ -602,10 +602,14 @@ test gates.
 ## Tolerances (exception triggers)
 
 **Measured breach (2026-12-01).** Against the current target
-`c2e5f6b8e4811cfe875a964a18b711d71571face`, excluding ExecPlans, the candidate
-changes 49 code files with 5,557 lines of code churn, against the allowed 40
-files and 3,500 lines. Configuration (4 files, 860 lines of 900) and
-documentation (6 files, 211 lines of 500) are within budget.
+`161cf13973ed256d4a87a069906c383bc48f5ac5`, excluding ExecPlans, the candidate
+changes 51 code files with 6,010 lines of code churn, against the allowed 40
+files and 3,500 lines. Configuration (851 lines of 900) and documentation (209
+lines of 500) are within budget. The earlier measurement against `c2e5f6b8` was
+49 files and 5,557 lines; the growth is this round's repair and witnesses. A
+comparison taken against the plan's original `f77b4c2b` baseline instead of the
+live target inflates every figure with the target's own commits and must not be
+attributed to this PR.
 
 The overrun is concentrated in test evidence, not production code. Production
 sources account for roughly 1,900 of those lines, close to the survey's ~2,800
@@ -744,6 +748,20 @@ contract, property generator, or gate to stay inside a tolerance.
   parameters became borrows or `&str` so the new `needless_pass_by_value` rule
   holds. The rebase's one conflict was additive in the documentation-example
   feature file and both scenario outlines were kept.
+- [x] (2026-12-01) Third assessment repair round. A `str` subclass's
+  `__len__` could reach the boundary through `PyAnyMethods::len`; code-point
+  length now uses `PyStringMethods::code_point_len`, which reads the storage.
+  Regressions use a subclass that lies about its length (an oversized template
+  conversion must still fail admission and count once) and one whose length
+  raises (the text must still be read). The native lane now runs the accounting
+  properties; the Python chunk-size witness moved to its own gated module. A
+  transition-classification test names accepted, rejected, trim-and-suffix, and
+  over-release witnesses. A scalar-order oracle compares production with
+  surrogates at six boundary-relative positions. The ownership weak-reference
+  check now runs while the handler is blocked, with release in `finally`. Three
+  seeded defects — a removed level gate, normalization moved after conversion,
+  and an early guard reset — were each confirmed to fail their discriminating
+  suites and then restored.
 - [x] (2026-12-01) Second assessment repair round. CodeRabbit's re-assessment
   of `48502644` confirmed the five earlier repairs and raised two further
   defects, both verified and fixed: the converted template is kept for the `%`
@@ -823,11 +841,18 @@ message design, ADR status, and developer guide describe the shipped behaviour;
 brace record layouts, configuration wiring, and network-handler restrictions
 remain proposals for 3.5.3–3.5.9.
 
-Post-acceptance review found two further issues, both fixed: CodeScene reported
+Post-acceptance review found further issues, all fixed: CodeScene reported
 argument-count and duplication findings on the new code, cleared by refactoring
-rather than suppression outside the binding signatures; and the module-level
+rather than suppression outside the binding signatures; the module-level
 caller-location capture was off by one frame, now corrected and covered by a
-regression test.
+regression test; and three hosted-assessment rounds produced eight correctness
+defects (normalization order, the non-string no-argument path, unbounded
+template admission, subclass callbacks during extraction, the argument-count
+guard path, subclass `__mod__` dispatch, swallowed fatal errors, and a
+subclass-dispatched length read), each repaired with a discriminating
+regression. The roadmap checkbox was reopened when the plan became blocked, so
+the checked statement earlier in this section records an earlier state, not the
+current one.
 
 Deviations recorded rather than silently absorbed: the pre-change pyperf
 baseline was not captured because implementation began before measurement, so

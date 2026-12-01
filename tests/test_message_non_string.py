@@ -136,3 +136,65 @@ def test_string_subclass_percent_override_matches_the_stdlib(
     assert record_message(logger.info(Message(), "ignored")) == oracle, (
         'record_message(logger.info(Message(), "ignored"... should hold'
     )
+
+
+def test_lying_subclass_len_cannot_skip_template_admission(logger: FemtoLogger) -> None:
+    """A subclass that reports length zero cannot smuggle an oversized template.
+
+    Code-point length must read the string's storage, not call an overridden
+    ``__len__``; otherwise admission would skip the contents and the bounded
+    read would emit nothing.
+    """
+
+    # Must be a genuine ``str`` so ``str(message)`` returns it unchanged; a
+    # ``UserString`` would not exercise the storage-based length read.
+    class LyingLength(str):  # ruff: ignore[subclass-builtin] must be a str subclass
+        """Report zero length while holding real text."""
+
+        def __len__(self) -> int:
+            """Report zero regardless of the real length."""
+            return 0
+
+    class Message:
+        """Convert to a subclass that lies about its length."""
+
+        def __str__(self) -> str:
+            """Render an oversized template with one conversion."""
+            # A conversion keeps the operator valid, so the only difference from
+            # a correct implementation is whether admission and extraction see
+            # the real code-point length.
+            return LyingLength("x" * (MESSAGE_LIMIT_BYTES + 1) + " %s")
+
+    errors_before = logger.get_message_format_errors()
+    rendered = record_message(logger.info(Message(), "unused"))
+    assert rendered == "<message formatting failed>", (
+        f"an oversized template must fail admission, got {rendered!r}"
+    )
+    assert logger.get_message_format_errors() == errors_before + 1, (
+        "logger.get_message_format_errors() == errors_be... should hold"
+    )
+
+
+def test_raising_subclass_len_is_contained(logger: FemtoLogger) -> None:
+    """A subclass whose ``__len__`` raises does not break bounded extraction."""
+
+    # Must be a genuine ``str`` so it reaches the boundary's length read.
+    class RaisingLength(str):  # ruff: ignore[subclass-builtin] must be a str subclass
+        """Raise when asked for a length."""
+
+        def __len__(self) -> int:
+            """Fail if the boundary asks this object for its length."""
+            message = "length must not be requested"
+            raise RuntimeError(message)
+
+    class Message:
+        """Convert to a subclass whose length raises."""
+
+        def __str__(self) -> str:
+            """Render plain text as a length-raising subclass."""
+            return RaisingLength("plain text")
+
+    rendered = record_message(logger.info(Message()))
+    assert rendered == "plain text", (
+        f"the record's text should be read from storage, got {rendered!r}"
+    )
