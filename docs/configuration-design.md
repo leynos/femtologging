@@ -931,6 +931,24 @@ configuration files, as per `logging.config.fileConfig`.
     and returns an ordered list of `(section, entries)` pairs, so Python can
     preserve insertion order when translating the configuration.
 
+  - **Bounded, Type-Checked Source Reads:** The helper opens the source once,
+    read-only, and inspects the opened handle's file type rather than the
+    path, so a replacement between a separate check and the read cannot swap
+    in a different kind of file. Only regular files are read; symlinks that
+    resolve to regular files are followed, while directories, devices such
+    as `/dev/zero`, FIFOs, and sockets are rejected with `OSError` before any
+    bytes are consumed. The read is capped at an inclusive 1 MiB
+    (1,048,576-byte) budget with `take(limit + 1)`, and excess input raises
+    `RuntimeError` before decoding or parsing. The budget is enforced during
+    the read rather than taken from metadata: a special source can report an
+    arbitrary size, and a continuously readable source never reaches EOF.
+    The buffer is reserved once at the budget plus one byte, so vector growth
+    cannot double it past that bound, and the helper never reads or retains
+    more than one byte past the budget, whatever the source claims. Opening a
+    FIFO with no writer can still block in `open(2)`; that liveness concern is
+    outside this change, which targets memory exhaustion (CWE-400), and a
+    nonblocking open would require a new platform-specific dependency.
+
   - **Python-side Conversion to** `dictConfig` **Schema:** The Rust-parsed data
     is returned to Python. The Python `fileConfig` function converts this
     INI-style data into a dictionary structure that strictly adheres to the

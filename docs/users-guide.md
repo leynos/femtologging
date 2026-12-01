@@ -1831,6 +1831,11 @@ assert root.flush_handlers()
 
 - The signature is
   `fileConfig(fname, defaults=None, *, disable_existing_loggers=True, encoding=None)`.
+- The source must be a regular file. Symlinks to regular files are followed;
+  directories, devices such as `/dev/zero`, FIFOs, and sockets raise `OSError`.
+- Sources larger than 1 MiB (1,048,576 bytes) raise `RuntimeError` before any
+  decoding or parsing. The limit counts raw bytes from the source.
+- A failed read leaves the live logger configuration unchanged.
 - Handler classes need their full name, such as `logging.FileHandler`; the
   standard library's short `FileHandler` form is not resolved.
 - Handler `args` and `kwargs` values are limited to 65,536 characters each as

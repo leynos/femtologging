@@ -645,7 +645,15 @@ error: _NamedLogFn
 def _validate_log_context(context: dict[str, str]) -> None: ...
 def parse_ini_file(
     path: str, encoding: str | None = ...
-) -> list[tuple[str, list[tuple[str, str]]]]: ...
+) -> list[tuple[str, list[tuple[str, str]]]]:
+    """Read, decode, and parse a ``fileConfig`` INI source.
+
+    ``path`` must name a regular file; symlinks to regular files are followed,
+    while directories, devices, FIFOs, and sockets raise ``OSError``. Sources
+    larger than 1 MiB (1,048,576 bytes) raise ``RuntimeError`` before decoding
+    or parsing. A failed read leaves the live logger configuration unchanged.
+    """
+    ...
 
 # @codescene(disable:"Excess Number of Function Arguments") Keep named API (2026-10-26)
 def filter_frames(

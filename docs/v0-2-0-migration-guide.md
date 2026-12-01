@@ -47,6 +47,7 @@ raises `RuntimeError` while the first `close()` is waiting. The
 | Required if called | [Rust API](#6-handle-the-fallible-rust-apis)                                            | Handle the new `Result` values, `flush_until()`, and `SchemaVersionError` variants                  |
 | Required if called | [Handler parameter limit](#23-handler-parameter-values-are-size-limited)                | Shorten raw handler `args` or `kwargs` values that exceed 65,536 characters                         |
 | Required if called | [Timed-rotating handler errors](#25-catch-runtimeerror-from-the-timed-rotating-handler) | Catch `RuntimeError` from the timed-rotating `handle()` after 0.2.0b1; the beta raises `ValueError` |
+| Review if called   | [FileConfig INI sources](#26-check-ini-sources-passed-to-fileconfig)                    | Point `fileConfig()` at a regular file no larger than 1 MiB                                         |
 | Review if enabled  | [`disable_existing_loggers`](#7-name-the-loggers-that-must-keep-emitting)               | Name every logger that must keep emitting                                                           |
 | Review if enabled  | [Thread-local state](#8-move-handler-state-off-threadinglocal)                          | Move handler state from `threading.local` to `contextvars`                                          |
 | Review if enabled  | [Standard library handler levels](#9-check-wrapped-handler-levels)                      | Check the `level` of handlers wrapped in `StdlibHandlerAdapter`                                     |
@@ -961,6 +962,20 @@ assert failures == ["Handler error: handler is closed"] * 2
 An invalid level still raises `ValueError("invalid log level: …")` before the
 record reaches the queue, and loggers dispatching records on the caller's
 behalf still swallow handler failures rather than raising them.
+
+## 26. Check INI sources passed to `fileConfig()`
+
+`fileConfig()` now accepts only a regular file and at most 1 MiB (1,048,576
+bytes) of raw source; it reads one further byte only to detect excess input. A
+symlink to a regular file still works, but a directory, device, FIFO, or socket
+raises `OSError`, and a source larger than the limit raises `RuntimeError`
+before decoding or parsing. In 0.1 the whole source was read whatever its type
+or size, so a special source that kept supplying bytes could exhaust memory. A
+rejected read leaves the live logger configuration unchanged.
+
+Point `fileConfig()` at a regular file no larger than 1 MiB. If a configuration
+must be generated, write it to a temporary regular file rather than passing a
+device or FIFO.
 
 ## What does not need to change
 

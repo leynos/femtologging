@@ -2918,6 +2918,25 @@ raw input, not the expanded result. See
 [the configuration design](configuration-design.md#23-fileconfig) and
 [tests/test_file_config_placeholders.py](../tests/test_file_config_placeholders.py).
 
+### Bounded INI source reads
+
+`rust_extension/src/file_config.rs` owns the native side of `fileConfig()`.
+`read_file_bytes` opens the source once, checks `file_type().is_file()` on that
+opened handle, and passes the handle to `read_bounded`. Checking the handle
+rather than the path avoids a check/open race, while following the open keeps
+symlinks to regular files working. `read_bounded` reads through `Take` at
+`limit + 1` bytes: the one extra byte distinguishes a source exactly at the
+inclusive 1 MiB budget from an oversized one. The buffer is reserved once at
+that same size, so vector growth cannot double capacity past it, and `TooLarge`
+maps to `RuntimeError`. Other filesystem failures map to `FileNotFoundError` or
+`OSError` as before. Physical allocation may still exceed the request through
+allocator rounding.
+
+The named boundary cases live in `file_config_tests.rs`, with generated range
+properties in `file_config_property_tests.rs`. See
+[the configuration design](configuration-design.md#23-fileconfig) and
+[the users' guide](users-guide.md#use-fileconfig).
+
 ## Shared Rust test helpers and fixtures
 
 ### The compile-time pins for crate-private `const fn`s
