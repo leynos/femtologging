@@ -64,6 +64,13 @@ class _Translation:
             )
 
 
+def _budget_error(translation: _Translation, limit: int = 8) -> str:
+    """Return the diagnostic for a translation that exceeds *limit*."""
+    with pytest.raises(ValueError, match=f"cumulative limit is {limit}") as raised:
+        translation.translate()
+    return str(raised.value)
+
+
 def test_expansion_accepts_exactly_the_cumulative_limit() -> None:
     """A translation of exactly the budget is assembled and returned."""
     config = _Translation(
@@ -79,14 +86,14 @@ def test_expansion_accepts_exactly_the_cumulative_limit() -> None:
 
 def test_expansion_rejects_one_code_point_over_the_cumulative_limit() -> None:
     """One code point beyond the budget raises before assembly."""
-    with pytest.raises(ValueError, match="cumulative limit is 8") as raised:
+    message = _budget_error(
         _Translation(
             {"h": {"class": _STREAM_HANDLER, "args": "[%(x)s%(x)s]y"}},
             limit=8,
             ini_defaults={"x": "abc"},
-        ).translate()
+        )
+    )
 
-    message = str(raised.value)
     assert "handler 'h' args" in message, "the diagnostic must name handler and field"
     assert "9 characters" in message, "the diagnostic must state the attempted total"
     assert "abcabc" not in message, "the diagnostic must not echo expanded values"
@@ -94,13 +101,13 @@ def test_expansion_rejects_one_code_point_over_the_cumulative_limit() -> None:
 
 def test_args_and_kwargs_share_the_cumulative_budget() -> None:
     """A later kwargs value sees the budget already spent by args."""
-    with pytest.raises(ValueError, match="cumulative limit is 8") as raised:
+    message = _budget_error(
         _Translation(
             {"h": {"class": _STREAM_HANDLER, "args": "abcde", "kwargs": "fghi"}},
             limit=8,
-        ).translate()
+        )
+    )
 
-    message = str(raised.value)
     assert "handler 'h' kwargs" in message, (
         "the error must name the field that crossed the budget"
     )
@@ -109,16 +116,16 @@ def test_args_and_kwargs_share_the_cumulative_budget() -> None:
 
 def test_two_handlers_share_the_cumulative_budget() -> None:
     """A later handler sees the budget already spent by an earlier one."""
-    with pytest.raises(ValueError, match="cumulative limit is 8") as raised:
+    message = _budget_error(
         _Translation(
             {
                 "first": {"class": _STREAM_HANDLER, "args": "abcde"},
                 "second": {"class": _STREAM_HANDLER, "args": "fghi"},
             },
             limit=8,
-        ).translate()
+        )
+    )
 
-    message = str(raised.value)
     assert "handler 'second' args" in message, (
         "the error must name the handler that crossed the budget"
     )
@@ -135,23 +142,23 @@ def test_literal_only_fields_count_against_the_budget() -> None:
         "a literal-only field at the budget must survive"
     )
 
-    with pytest.raises(ValueError, match="cumulative limit is 8"):
-        _Translation(
-            {"h": {"class": _STREAM_HANDLER, "args": "abcdefghi"}},
-            limit=8,
-        ).translate()
+    message = _budget_error(
+        _Translation({"h": {"class": _STREAM_HANDLER, "args": "abcdefghi"}}, limit=8)
+    )
+    assert "handler 'h' args" in message, "the rejected field must be named"
 
 
 def test_repeated_handler_id_is_counted_each_time() -> None:
     """Listing one handler ID twice expands it twice against the budget."""
-    with pytest.raises(ValueError, match="cumulative limit is 8") as raised:
+    message = _budget_error(
         _Translation(
             {"h": {"class": _STREAM_HANDLER, "args": "abcdefgh"}},
             limit=8,
             handler_ids=["h", "h"],
-        ).translate()
+        )
+    )
 
-    assert "16 characters" in str(raised.value), (
+    assert "16 characters" in message, (
         "each occurrence of a repeated handler ID must reserve its own output"
     )
 
@@ -166,11 +173,10 @@ def test_non_ascii_expansion_counts_code_points() -> None:
         "eight code points must fit even though they encode to sixteen bytes"
     )
 
-    with pytest.raises(ValueError, match="cumulative limit is 8"):
-        _Translation(
-            {"h": {"class": _STREAM_HANDLER, "args": "é" * 9}},
-            limit=8,
-        ).translate()
+    message = _budget_error(
+        _Translation({"h": {"class": _STREAM_HANDLER, "args": "é" * 9}}, limit=8)
+    )
+    assert "9 characters" in message, "nine code points must exceed the budget"
 
 
 def test_large_default_referenced_many_times_fails_before_assembly() -> None:
