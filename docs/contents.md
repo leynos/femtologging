@@ -79,6 +79,10 @@ libraries. Use the links below to explore each topic.
 
 ## Architecture decision records
 
+- [adrs/adr-0013-foreign-handler-compatibility.md](./adrs/adr-0013-foreign-handler-compatibility.md)
+  - Proposes an explicit picologging handler adapter, with caller-capture and
+    asynchronous execution requirements gated on ADR and RFC acceptance.
+
 - [adrs/adr-0012-message-interpolation-and-layout-styles.md][adr0012]
   - Records caller-side interpolation after level admission and independent
     brace record layouts, with explicit compatibility boundaries.
