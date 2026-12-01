@@ -40,7 +40,7 @@ impl FemtoHandlerTrait for FemtoStreamHandler {
     }
 
     fn flush(&self) -> bool {
-        FemtoStreamHandler::flush(self)
+        Self::flush(self)
     }
 
     fn flush_until(&self, context: &crate::handler::FlushContext) -> bool {

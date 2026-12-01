@@ -126,7 +126,7 @@ fn expired_connect_budget_counts_the_current_record_as_a_shutdown_drop() {
     signal.begin_shutdown(Instant::now());
     let mut worker = Worker::new(SocketHandlerConfig::default(), signal);
 
-    worker.handle_record_command(FemtoLogRecord::new(
+    worker.handle_record_command(&FemtoLogRecord::new(
         "test",
         FemtoLevel::Info,
         "budget expired before connect",
@@ -192,7 +192,7 @@ fn a_flush_reports_the_workers_suppressed_drop_before_acknowledging() {
     let _ = take_logged_messages();
 
     let (ack_tx, ack_rx) = bounded(0);
-    let flush = thread::spawn(move || worker.handle_flush_command(ack_tx, None));
+    let flush = thread::spawn(move || worker.handle_flush_command(&ack_tx, None));
 
     let reported = wait_for_message(
         "FemtoSocketHandler dropped 1 records since the last report",

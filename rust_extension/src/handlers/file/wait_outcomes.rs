@@ -183,12 +183,15 @@ pub(crate) const fn classify_enqueue(result: &Result<(), EnqueueFailure>) -> Wai
 // stand in for the pin because the helper is crate-private, and a UI fixture
 // compiles as an external crate.
 const _: () = {
-    assert!(matches!(
-        classify_enqueue(&Ok(())),
-        WaitOutcome::HandleAccepted
-    ));
-    assert!(matches!(
-        classify_enqueue(&Err(EnqueueFailure::QueueFull)),
-        WaitOutcome::HandleQueueFull
-    ));
+    assert!(
+        matches!(classify_enqueue(&Ok(())), WaitOutcome::HandleAccepted),
+        "a successful enqueue must be classified as accepted"
+    );
+    assert!(
+        matches!(
+            classify_enqueue(&Err(EnqueueFailure::QueueFull)),
+            WaitOutcome::HandleQueueFull
+        ),
+        "a full queue must be classified as a queue-full outcome"
+    );
 };

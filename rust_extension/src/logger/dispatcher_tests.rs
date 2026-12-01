@@ -1,11 +1,16 @@
-//! Tests for dispatch-pool sizing and fallible initialization.
+//! Tests for dispatch-pool sizing, process selection and fallible
+//! initialization.
 //!
 //! Logger behaviour is asserted through the logger lifecycle and shutdown
-//! tests. This module covers the machine-derived shard bound and injects a
+//! tests. This module covers the machine-derived shard bound, injects a
 //! worker-start failure to verify error mapping, reservation release and retry
-//! without exhausting the process's real thread resources.
+//! without exhausting the process's real thread resources, and exercises the
+//! pool's process-sensitivity with a generated owner/caller pair.
+
+use proptest::prelude::*;
 
 use super::super::pid_reservation::PidReservation;
+use super::pool_owned_by;
 use super::shard::Shard;
 use super::{Dispatcher, DispatcherError, shards_for};
 
@@ -179,6 +184,52 @@ fn an_injected_pool_start_failure_releases_its_reservation_for_retry() {
         0,
         "releasing a retry reservation must leave the word free"
     );
+}
+
+/// A stand-in for a published pool.
+///
+/// Selection reads only the recorded owner, so a generated owner id can be
+/// varied without starting a pool's worker threads.
+struct RecordedPool {
+    /// Process ID the pool claims to belong to.
+    process_id: u32,
+}
+
+proptest! {
+    #[test]
+    fn a_pool_is_selected_exactly_by_the_process_it_records(
+        recorded in any::<u32>(),
+        other in any::<u32>(),
+    ) {
+        // A generated pair may collide. Stepping off a collision keeps the
+        // non-owner branch exercised on every case rather than by chance.
+        let non_owner = if other == recorded {
+            other.wrapping_add(1)
+        } else {
+            other
+        };
+        let pool = RecordedPool { process_id: recorded };
+        let owner_selected = pool_owned_by(Some(&pool), recorded, |pool| pool.process_id);
+        let owner_got_the_pool =
+            owner_selected.is_some_and(|selected| std::ptr::eq(selected, &pool));
+        prop_assert!(
+            owner_got_the_pool,
+            "the owning process must receive the published pool itself"
+        );
+        prop_assert!(
+            pool_owned_by(Some(&pool), non_owner, |pool| pool.process_id).is_none(),
+            "a non-owning process must not receive the pool"
+        );
+    }
+
+    #[test]
+    fn an_unpublished_pool_is_never_selected(caller in any::<u32>()) {
+        let selected = pool_owned_by::<RecordedPool>(None, caller, |pool| pool.process_id);
+        prop_assert!(
+            selected.is_none(),
+            "with no published pool, no caller can own one"
+        );
+    }
 }
 
 // `DispatcherError::new` and `invalid_pool` are `const`, which is what lets a

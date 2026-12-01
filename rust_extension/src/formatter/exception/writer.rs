@@ -83,7 +83,7 @@ pub(super) trait ExceptionWrite {
         let mut remaining = count;
         while remaining > 0 {
             let take = remaining.min(REPEAT_CHUNK_BYTES);
-            self.write_text(&chunk[..take])?;
+            self.write_text(chunk.get(..take).unwrap_or_default())?;
             remaining -= take;
         }
         Ok(())

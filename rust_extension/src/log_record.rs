@@ -44,7 +44,7 @@ impl RecordMetadata {
         (
             SystemTime::now(),
             current.id(),
-            current.name().map(ToString::to_string),
+            current.name().map(str::to_owned),
         )
     }
 }

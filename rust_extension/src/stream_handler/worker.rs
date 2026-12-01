@@ -29,12 +29,12 @@ fn flush_with_warning<W: Write>(writer: &mut W) {
 }
 
 /// Formats one queued record, writes a newline, and flushes the worker-owned writer.
-fn handle_record_command<W, F>(writer: &mut W, formatter: &F, record: FemtoLogRecord)
+fn handle_record_command<W, F>(writer: &mut W, formatter: &F, record: &FemtoLogRecord)
 where
     W: Write,
     F: FemtoFormatter,
 {
-    let msg = formatter.format(&record);
+    let msg = formatter.format(record);
     if writeln!(writer, "{msg}")
         .and_then(|_| writer.flush())
         .is_err()
@@ -54,7 +54,7 @@ where
 /// the wait itself is still bounded by that budget.
 fn handle_flush_command<W: Write>(
     writer: &mut W,
-    ack: crate::sync::Sender<io::Result<()>>,
+    ack: &crate::sync::Sender<io::Result<()>>,
     pending_drops: Option<u64>,
 ) {
     let flush_result = writer.flush();
@@ -85,10 +85,10 @@ pub(super) fn run_stream_worker<W, F>(
         for cmd in rx {
             match cmd {
                 StreamCommand::Record(record) => {
-                    handle_record_command(&mut writer, &formatter, record);
+                    handle_record_command(&mut writer, &formatter, &record);
                 }
                 StreamCommand::Flush(ack, pending_drops) => {
-                    handle_flush_command(&mut writer, ack, pending_drops);
+                    handle_flush_command(&mut writer, &ack, pending_drops);
                 }
             }
         }

@@ -296,8 +296,8 @@ mod tests {
 
         {
             log_context::push_log_context_map(::std::collections::BTreeMap::from([(
-                "trace_id".to_string(),
-                "abc123".to_string(),
+                "trace_id".to_owned(),
+                "abc123".to_owned(),
             )]))
             .expect("context push should succeed");
             let result = femtolog_info!(logger, "context message");
@@ -320,8 +320,8 @@ mod tests {
 
         {
             log_context::push_log_context_map(::std::collections::BTreeMap::from([(
-                "request_id".to_string(),
-                "from_context".to_string(),
+                "request_id".to_owned(),
+                "from_context".to_owned(),
             )]))
             .expect("context push should succeed");
             let result =

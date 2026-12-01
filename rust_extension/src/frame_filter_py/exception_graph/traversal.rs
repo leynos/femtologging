@@ -54,7 +54,7 @@ impl<'py, 'filters> ExceptionGraphTraversal<'py, 'filters> {
                 self.consume_pending_enter()?;
                 self.enter_node(enter)
             }
-            Work::FilterGroup(group) => self.filter_group(group),
+            Work::FilterGroup(group) => self.filter_group(&group),
             Work::Leave { identity, .. } => self.leave_node(identity),
         }
     }
@@ -186,7 +186,7 @@ impl<'py, 'filters> ExceptionGraphTraversal<'py, 'filters> {
     }
 
     /// Validate and schedule the members of an exception group.
-    fn filter_group(&mut self, group: GroupWork<'py>) -> PyResult<()> {
+    fn filter_group(&mut self, group: &GroupWork<'py>) -> PyResult<()> {
         let Some(exceptions) = group.payload.get_item("exceptions")? else {
             return Ok(());
         };

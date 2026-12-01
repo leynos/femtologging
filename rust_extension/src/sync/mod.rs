@@ -26,6 +26,13 @@
 
 use std::time::Duration;
 
+// Under `--cfg loom` both `ArcSwap` publication sites are compiled out, so
+// Cargo's unused-dependency check sees `arc-swap` as unused in that
+// configuration. Naming the crate here keeps the Loom lane warning-free
+// without compiling any publication code.
+#[cfg(loom)]
+use arc_swap as _;
+
 pub(crate) use crossbeam_channel::{RecvError, RecvTimeoutError, SendTimeoutError, TrySendError};
 
 #[cfg(not(loom))]
@@ -71,6 +78,10 @@ const LOOM_WORKER_STACK_WORDS: usize = 1 << 17;
 /// assert_eq!(worker.join().ok(), Some(4));
 /// ```
 #[cfg(loom)]
+#[expect(
+    clippy::unreachable,
+    reason = "Loom's thread builder is documented infallible, so its error arm cannot run"
+)]
 pub(crate) fn spawn<F, T>(body: F) -> JoinHandle<T>
 where
     F: FnOnce() -> T + Send + 'static,
@@ -131,6 +142,10 @@ where
 /// assert_eq!(worker.join().ok(), Some(4));
 /// ```
 #[cfg(loom)]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the signature mirrors the non-Loom arm, which consumes the name"
+)]
 pub(crate) fn spawn_named<F, T>(name: String, body: F) -> std::io::Result<JoinHandle<T>>
 where
     F: FnOnce() -> T + Send + 'static,

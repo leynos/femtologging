@@ -186,6 +186,24 @@ struct Compiler<'a> {
 }
 
 impl<'a> Compiler<'a> {
+    /// Return one byte range of the format, or the empty string when the range
+    /// is not a valid boundary.
+    ///
+    /// Every offset comes from a `find` result or is adjacent to ASCII, so a
+    /// valid format never reaches the fallback. Stating it keeps a malformed
+    /// multi-byte sequence from panicking a formatter.
+    fn text(&self, range: std::ops::Range<usize>) -> &'a str {
+        let format = self.format;
+        format.get(range).unwrap_or_default()
+    }
+
+    /// Return the format from `from` to its end, or the empty string when
+    /// `from` is past the end or inside a character.
+    fn suffix(&self, from: usize) -> &'a str {
+        let format = self.format;
+        format.get(from..).unwrap_or_default()
+    }
+
     /// Start compiling `format` with empty output.
     fn new(format: &'a str) -> Self {
         Self {
@@ -199,13 +217,14 @@ impl<'a> Compiler<'a> {
 
     /// Compile the whole format, returning its segments in output order.
     fn run(mut self) -> Vec<Segment> {
-        while let Some(relative) = self.format[self.cursor..].find('%') {
+        while let Some(relative) = self.suffix(self.cursor).find('%') {
             let percent = self.cursor + relative;
-            self.literal.push_str(&self.format[self.cursor..percent]);
+            self.literal.push_str(self.text(self.cursor..percent));
             self.cursor = self.consume_percent(percent);
         }
 
-        self.literal.push_str(&self.format[self.cursor..]);
+        let remainder = self.suffix(self.cursor);
+        self.literal.push_str(remainder);
         self.flush_literal();
         self.segments
     }
@@ -215,7 +234,7 @@ impl<'a> Compiler<'a> {
         let after_percent = percent + 1;
 
         // `%%` is an escaped percent sign, not a directive terminator.
-        if self.format[after_percent..].starts_with('%') {
+        if self.suffix(after_percent).starts_with('%') {
             self.literal.push('%');
             return after_percent + 1;
         }
@@ -238,16 +257,16 @@ impl<'a> Compiler<'a> {
     /// Returns the field name, the conversion, and the offset just past the
     /// conversion character when the directive is supported.
     fn parse_directive(&mut self, open: usize) -> Option<(&'a str, Conversion, usize)> {
-        if !self.format[open..].starts_with('(') {
+        if !self.suffix(open).starts_with('(') {
             return None;
         }
 
         let close = self.search.find(self.format, open + 1)?;
         let conversion_start = close + 1;
-        let conversion_char = self.format[conversion_start..].chars().next()?;
+        let conversion_char = self.suffix(conversion_start).chars().next()?;
         let conversion = Conversion::from_char(conversion_char)?;
         Some((
-            &self.format[open + 1..close],
+            self.text(open + 1..close),
             conversion,
             conversion_start + conversion_char.len_utf8(),
         ))
@@ -283,7 +302,7 @@ impl ClosingParenthesisSearch {
             return self.close;
         }
 
-        let suffix = &format[from..];
+        let suffix = format.get(from..).unwrap_or_default();
         let close = suffix.find(')').map(|relative| from + relative);
         #[cfg(test)]
         instrumentation::record_delimiter_search(

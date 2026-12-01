@@ -268,7 +268,10 @@ fn assert_all_messages_written(path: &std::path::Path, count: usize) {
         panic!("failed to read log output");
     };
     for i in 0..count {
-        assert!(output.contains(&format!("core [INFO] msg{}", i)));
+        assert!(
+            output.contains(&format!("core [INFO] msg{}", i)),
+            "message {i} must have reached the file"
+        );
     }
 }
 #[test]

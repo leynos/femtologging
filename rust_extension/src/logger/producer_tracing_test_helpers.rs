@@ -174,9 +174,19 @@ fn emit_mixed_filter_dispatch() -> PyResult<()> {
         FemtoLevel::Info,
         "mixed-dispatch-payload-is-not-traced",
     ));
-    assert!(mixed_logger.flush_handlers());
-    assert_eq!(accepted.collected().len(), 1);
-    assert!(rejected.collected().is_empty());
+    assert!(
+        mixed_logger.flush_handlers(),
+        "the mixed logger must flush cleanly"
+    );
+    assert_eq!(
+        accepted.collected().len(),
+        1,
+        "only the accepted record must reach the collector"
+    );
+    assert!(
+        rejected.collected().is_empty(),
+        "the rejected record must not reach the collector"
+    );
     Ok(())
 }
 
@@ -195,8 +205,14 @@ fn emit_all_rejected_filter_dispatch() -> PyResult<()> {
         FemtoLevel::Info,
         "rejected-dispatch-payload-is-not-traced",
     ));
-    assert!(all_rejected_logger.flush_handlers());
-    assert!(all_rejected.collected().is_empty());
+    assert!(
+        all_rejected_logger.flush_handlers(),
+        "the all-rejected logger must flush cleanly"
+    );
+    assert!(
+        all_rejected.collected().is_empty(),
+        "no rejected record may reach the collector"
+    );
     Ok(())
 }
 
@@ -208,7 +224,10 @@ fn emit_no_handler_dispatch() -> PyResult<()> {
         FemtoLevel::Info,
         "no-handler-payload-is-not-traced",
     ));
-    assert!(no_handler_logger.flush_handlers());
+    assert!(
+        no_handler_logger.flush_handlers(),
+        "the no-handler logger must flush cleanly"
+    );
     Ok(())
 }
 
@@ -231,8 +250,15 @@ fn emit_propagated_filter_dispatch() -> PyResult<()> {
             FemtoLevel::Info,
             "propagated-payload-is-not-traced",
         ));
-        assert!(root.borrow(py).flush_handlers());
-        assert_eq!(propagated.collected().len(), 1);
+        assert!(
+            root.borrow(py).flush_handlers(),
+            "the root logger must flush cleanly"
+        );
+        assert_eq!(
+            propagated.collected().len(),
+            1,
+            "propagation must deliver exactly one record"
+        );
         manager::reset_manager();
         Ok(())
     })
@@ -241,17 +267,23 @@ fn emit_propagated_filter_dispatch() -> PyResult<()> {
 pub(super) fn assert_event(event: &CapturedEvent, expected: &ExpectedEvent) {
     assert_eq!(
         event.fields.get("operation").map(String::as_str),
-        Some(expected.operation)
+        Some(expected.operation),
+        "the event must name the expected operation"
     );
     assert_eq!(
         event.fields.get("handler_kind").map(String::as_str),
-        Some(expected.handler_kind)
+        Some(expected.handler_kind),
+        "the event must record the expected handler kind"
     );
     assert_eq!(
         event.fields.get(expected.outcome_field).map(String::as_str),
-        Some(expected.outcome)
+        Some(expected.outcome),
+        "the event must record the expected outcome"
     );
-    assert!(["python", "native", "python_and_native", "none"].contains(&expected.handler_kind));
+    assert!(
+        ["python", "native", "python_and_native", "none"].contains(&expected.handler_kind),
+        "the fixture's handler kind must be one of the bounded values"
+    );
 
     let actual_fields = event
         .fields
@@ -351,7 +383,8 @@ pub(super) fn assert_filter_events(events: &[CapturedEvent]) {
             );
             assert_eq!(
                 event.fields.get("handler_kind").map(String::as_str),
-                Some("native")
+                Some("native"),
+                "a native handler event must record handler_kind=native"
             );
             assert!(
                 event

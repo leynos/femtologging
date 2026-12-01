@@ -50,6 +50,7 @@ pub(super) enum NextHop {
 /// The request that produced the response and the response's own redirect
 /// evidence travel together because every rule reads at least two of them, and
 /// the chain limit is counted on the same walk.
+#[derive(Clone, Copy)]
 pub(super) struct RedirectAttempt<'a> {
     /// URL of the request that produced the response.
     pub(super) base: &'a Url,

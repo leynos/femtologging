@@ -16,7 +16,7 @@ fn metadata_sets_fields(
     #[values("", "file.rs")] filename: &'static str,
     #[values(None, Some("worker"))] thread_name: Option<&'static str>,
 ) {
-    let expected_thread = thread_name.map(str::to_string);
+    let expected_thread = thread_name.map(str::to_owned);
     let expected_level = level.as_str();
     let builder = thread::Builder::new();
     let builder = if let Some(ref name) = expected_thread {
@@ -27,10 +27,10 @@ fn metadata_sets_fields(
     builder
         .spawn(move || {
             let mut kvs = BTreeMap::new();
-            kvs.insert("user".to_string(), "alice".to_string());
+            kvs.insert("user".to_owned(), "alice".to_owned());
             let metadata = _femtologging_rs::RecordMetadata {
-                module_path: module_path.to_string(),
-                filename: filename.to_string(),
+                module_path: module_path.to_owned(),
+                filename: filename.to_owned(),
                 line_number: 42,
                 key_values: kvs.clone(),
                 .._femtologging_rs::RecordMetadata::default()

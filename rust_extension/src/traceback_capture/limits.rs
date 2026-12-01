@@ -254,7 +254,10 @@ pub fn truncate_to_limit(value: &str, limit: usize) -> Option<String> {
         cut -= 1;
     }
     let mut truncated = String::with_capacity(cut + suffix_bytes);
-    truncated.push_str(&value[..cut]);
-    truncated.push_str(&TRUNCATION_SUFFIX[..suffix_bytes]);
+    // `cut` has been walked back to a character boundary above, and the
+    // suffix is ASCII; the fallbacks state those bounds rather than relying on
+    // them, so an unexpected non-ASCII marker cannot panic the truncation.
+    truncated.push_str(value.get(..cut).unwrap_or_default());
+    truncated.push_str(TRUNCATION_SUFFIX.get(..suffix_bytes).unwrap_or_default());
     Some(truncated)
 }

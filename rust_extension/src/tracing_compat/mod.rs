@@ -100,7 +100,9 @@ struct CapturedEvent {
 ///
 /// Event field capture and active-span merging are separate captures in the
 /// diagnostic count unit, so they are returned separately and each can be
-/// reported once.
+/// reported once. The counters are copied rather than borrowed because
+/// reporting consumes the pair without retaining it.
+#[derive(Clone, Copy)]
 struct EventCaptureLosses {
     /// Event field capture, including fallback-message truncation.
     fields: CaptureLoss,

@@ -146,7 +146,7 @@ fn a_closed_handler_rejects_marked_records() {
 /// the same record reaches, so neither may enqueue it.
 #[rstest]
 fn marked_records_reach_only_the_non_http_handler() {
-    let logger = FemtoLogger::new("origin.http.fanout".to_string()).expect("logger built");
+    let logger = FemtoLogger::new("origin.http.fanout".to_owned()).expect("logger built");
     let (first, first_records) = handler_with_fake_worker();
     let (second, second_records) = handler_with_fake_worker();
     let first = Arc::new(first);

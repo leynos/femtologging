@@ -27,11 +27,12 @@ fn test_support_types_have_documentation() -> Result<(), String> {
         checker.visit_file(&syntax);
     }
 
-    assert!(
-        checker.errors.is_empty(),
-        "undocumented test-support items:\n{}",
-        checker.errors.join("\n")
-    );
+    if !checker.errors.is_empty() {
+        return Err(format!(
+            "undocumented test-support items:\n{}",
+            checker.errors.join("\n")
+        ));
+    }
     Ok(())
 }
 

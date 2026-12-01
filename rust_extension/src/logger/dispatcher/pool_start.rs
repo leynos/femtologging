@@ -7,7 +7,6 @@
 use super::{Dispatcher, DispatcherError, POOL, POOL_STARTING_PROCESS};
 use crate::logger::flush_clock::FlushDeadline;
 use crate::logger::pid_reservation::PidReservation;
-use std::sync::atomic::Ordering;
 
 impl Dispatcher {
     /// Start the pool when this thread reserves it, or let the next loop try.
@@ -61,9 +60,13 @@ impl Dispatcher {
         // between the shared lookup and this reservation.
         if Self::pool_for_process(process_id).is_none() {
             // Only the reservation holder starts workers, so concurrent first
-            // use cannot exceed the fixed pool's thread bound.
-            let candidate = Box::into_raw(Box::new(start_pool()?));
-            POOL.store(candidate, Ordering::Release);
+            // use cannot exceed the fixed pool's thread bound. `Box::leak`
+            // states the lifetime contract the type system then enforces:
+            // every published pool is retained until the process exits, and a
+            // pool a child replaces stays alive for loggers inherited from the
+            // parent.
+            let candidate: &'static Self = Box::leak(Box::new(start_pool()?));
+            POOL.store(Some(std::sync::Arc::new(candidate)));
         }
         Ok(())
     }

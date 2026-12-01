@@ -156,7 +156,7 @@ impl HandlerOptions {
     #[pyo3(signature = (
         capacity = DEFAULT_CHANNEL_CAPACITY,
         flush_interval = 1,
-        policy = "drop".to_string(),
+        policy = "drop".to_owned(),
         rotation = None,
     ))]
     fn new(
@@ -186,7 +186,7 @@ impl Default for HandlerOptions {
         Self {
             capacity: DEFAULT_CHANNEL_CAPACITY,
             flush_interval: 1,
-            policy: "drop".to_string(),
+            policy: "drop".to_owned(),
             max_bytes: 0,
             backup_count: 0,
         }
@@ -202,17 +202,17 @@ impl PyRotatingFileHandler {
     /// # Examples
     ///
     /// ```ignore
-    /// let handler = PyRotatingFileHandler::py_new("service.log".to_owned(), None)?;
+    /// let handler = PyRotatingFileHandler::py_new("service.log", None)?;
     /// ```
     #[new]
     #[pyo3(text_signature = "(path, options=None)")]
     #[pyo3(signature = (path, options = None))]
-    fn py_new(path: String, options: Option<HandlerOptions>) -> PyResult<Self> {
+    fn py_new(path: &str, options: Option<HandlerOptions>) -> PyResult<Self> {
         let opts = options.unwrap_or_default();
         let (handler_cfg, rotation) = opts.to_configs()?;
 
         CoreRotatingFileHandler::with_capacity_flush_policy(
-            &path,
+            path,
             DefaultFormatter,
             handler_cfg,
             rotation,
@@ -347,6 +347,10 @@ impl PyRotatingFileHandler {
     /// handler.py_close();
     /// ```
     #[pyo3(name = "close")]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "PyO3 supplies an owned object handle for a `#[pymethods]` receiver"
+    )]
     fn py_close(slf: Py<Self>, py: Python<'_>) {
         let (shutdown, diagnostics, policy_bucket) = {
             let handler = slf.borrow(py);

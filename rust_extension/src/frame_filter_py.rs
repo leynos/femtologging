@@ -301,6 +301,10 @@ fn is_exception_payload(payload: &Bound<'_, PyDict>) -> PyResult<bool> {
 /// ```
 #[pyfunction]
 #[pyo3(signature = (payload, *, exclude_filenames=None, exclude_functions=None, max_depth=None, exclude_logging=false, max_exception_depth=DEFAULT_MAX_EXCEPTION_DEPTH, max_exception_nodes=DEFAULT_MAX_EXCEPTION_NODES))]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "PyO3 extracts these keyword arguments as owned vectors"
+)]
 // @codescene(disable:"Excess Number of Function Arguments") Keep named API (2026-10-26)
 pub fn filter_frames(
     py: Python<'_>,

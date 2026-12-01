@@ -110,7 +110,7 @@ fn stalled_logger() -> (FemtoLogger, &'static Shard, StallGuard) {
     let shard = Box::leak(Box::new(
         Shard::start(0, 1).expect("a test shard should start"),
     ));
-    let logger = FemtoLogger::assembled_for_test("flush".to_string(), shard);
+    let logger = FemtoLogger::assembled_for_test("flush".to_owned(), shard);
     let (started_tx, started_rx) = bounded(1);
     let (release_tx, release_rx) = bounded(1);
     let handler: Arc<dyn FemtoHandlerTrait> = Arc::new(StallingHandler {
@@ -234,7 +234,7 @@ fn flush_handlers_reports_a_handler_whose_flush_fails() {
     let shard = Box::leak(Box::new(
         Shard::start(0, 2).expect("a test shard should start"),
     ));
-    let logger = FemtoLogger::assembled_for_test("flush".to_string(), shard);
+    let logger = FemtoLogger::assembled_for_test("flush".to_owned(), shard);
     let failing = Arc::new(FailingFlushHandler) as Arc<dyn FemtoHandlerTrait>;
     logger
         .add_handler(failing)
@@ -251,7 +251,7 @@ fn flush_handlers_succeeds_with_no_handlers() {
     let shard = Box::leak(Box::new(
         Shard::start(0, 1).expect("a test shard should start"),
     ));
-    let logger = FemtoLogger::assembled_for_test("flush".to_string(), shard);
+    let logger = FemtoLogger::assembled_for_test("flush".to_owned(), shard);
 
     assert!(logger.flush_handlers());
 }

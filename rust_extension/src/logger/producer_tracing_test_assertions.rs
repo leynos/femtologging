@@ -25,10 +25,20 @@ pub(super) fn assert_no_local_handler_events(events: &[CapturedEvent]) {
             event.fields.get("dispatch_outcome").map(String::as_str) == Some("no_local_handlers")
         })
         .collect::<Vec<_>>();
-    assert_eq!(no_local_handler_events.len(), 2);
+    assert_eq!(
+        no_local_handler_events.len(),
+        2,
+        "only the two dispatch outcomes without local handlers must be traced"
+    );
     for event in no_local_handler_events {
-        assert_eq!(event.fields["handler_kind"], "none");
-        assert_eq!(event.fields["dispatch_outcome"], "no_local_handlers");
+        assert_eq!(
+            event.fields["handler_kind"], "none",
+            "a dispatch without a handler must record handler_kind=none"
+        );
+        assert_eq!(
+            event.fields["dispatch_outcome"], "no_local_handlers",
+            "the event must name the no-local-handlers outcome"
+        );
         assert_eq!(
             event
                 .fields
@@ -50,10 +60,20 @@ pub(super) fn assert_no_handlers_accepted_events(events: &[CapturedEvent]) {
             event.fields.get("dispatch_outcome").map(String::as_str) == Some("no_handlers_accepted")
         })
         .collect::<Vec<_>>();
-    assert_eq!(no_handlers_accepted_events.len(), 1);
+    assert_eq!(
+        no_handlers_accepted_events.len(),
+        1,
+        "only one outcome with no accepted handlers must be traced"
+    );
     for event in no_handlers_accepted_events {
-        assert_eq!(event.fields["operation"], "producer_handler_dispatch");
-        assert_eq!(event.fields["handler_kind"], "none");
+        assert_eq!(
+            event.fields["operation"], "producer_handler_dispatch",
+            "the event must name the producer dispatch operation"
+        );
+        assert_eq!(
+            event.fields["handler_kind"], "none",
+            "a dispatch without a handler must record handler_kind=none"
+        );
         assert_eq!(
             event
                 .fields

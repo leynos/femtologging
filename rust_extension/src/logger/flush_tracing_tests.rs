@@ -104,7 +104,10 @@ pub(super) fn assert_unconfirmed_flush_trace(collector: &InternalEventCollector)
             collector: collector.clone(),
         }))
         .expect("flush tracing handler should attach");
-    assert!(!logger.flush_handlers());
+    assert!(
+        !logger.flush_handlers(),
+        "the flush must not report success when the handler does not confirm"
+    );
     // The worker traces its result before acknowledging, so a caller that
     // returned on the acknowledgement timeout can still observe the trace
     // afterwards. Wait for that event rather than stopping recording and
@@ -117,26 +120,7 @@ pub(super) fn assert_unconfirmed_flush_trace(collector: &InternalEventCollector)
     let events = collector
         .captured()
         .expect("flush trace events should be captured");
-    let worker_event = events
-        .iter()
-        .find(|event| is_flush_worker_complete(event))
-        .expect("the worker should trace its flush result");
-    assert_eq!(worker_event.fields["outcome"], "unconfirmed");
-    assert_eq!(
-        worker_event.fields["failure_stage"],
-        "handler_flush_unconfirmed"
-    );
-    assert_flush_event_fields(
-        worker_event,
-        &[
-            "elapsed_us",
-            "event",
-            "failure_stage",
-            "operation",
-            "outcome",
-            "queue_wait_us",
-        ],
-    );
+    assert_worker_unconfirmed_event(&events);
 
     // The caller's event reports the outcome the caller finally returned. It
     // is emitted inside the same span as the worker's but not necessarily
@@ -149,7 +133,10 @@ pub(super) fn assert_unconfirmed_flush_trace(collector: &InternalEventCollector)
         .rev()
         .find(|event| is_flush_caller_complete(event))
         .expect("the caller should trace its final flush outcome");
-    assert_eq!(caller_event.fields["outcome"], "unconfirmed");
+    assert_eq!(
+        caller_event.fields["outcome"], "unconfirmed",
+        "the caller event must report the unconfirmed outcome"
+    );
     // The worker's callback runs synchronously, so a worker paused inside it
     // can reach the caller's deadline before reporting its own verdict. That
     // is the timeout sequence the wait above deliberately tolerates, and the
@@ -172,6 +159,33 @@ pub(super) fn assert_unconfirmed_flush_trace(collector: &InternalEventCollector)
             "failure_stage",
             "operation",
             "outcome",
+        ],
+    );
+}
+
+/// Assert the worker's unconfirmed flush event and its bounded field set.
+fn assert_worker_unconfirmed_event(events: &[CapturedEvent]) {
+    let worker_event = events
+        .iter()
+        .find(|event| is_flush_worker_complete(event))
+        .expect("the worker should trace its flush result");
+    assert_eq!(
+        worker_event.fields["outcome"], "unconfirmed",
+        "the worker event must report the unconfirmed outcome"
+    );
+    assert_eq!(
+        worker_event.fields["failure_stage"], "handler_flush_unconfirmed",
+        "the worker event must name the unconfirmed handler stage"
+    );
+    assert_flush_event_fields(
+        worker_event,
+        &[
+            "elapsed_us",
+            "event",
+            "failure_stage",
+            "operation",
+            "outcome",
+            "queue_wait_us",
         ],
     );
 }
@@ -338,6 +352,11 @@ fn enqueue_failure_is_traced_on_the_caller_side() {
     let events = events
         .lock()
         .expect("the thread-local event list must not be poisoned");
+    assert_refused_flush_caller_event(&events);
+}
+
+/// Assert the single caller event a refused flush leaves and its field set.
+fn assert_refused_flush_caller_event(events: &[CapturedEvent]) {
     let flush_events = events
         .iter()
         .filter(|event| event.fields.get("operation").map(String::as_str) == Some("flush_handlers"))
@@ -348,11 +367,17 @@ fn enqueue_failure_is_traced_on_the_caller_side() {
         "the refused flush must leave exactly one caller event: {events:?}"
     );
     let caller_event = flush_events[0];
-    assert_eq!(caller_event.fields["event"], "caller_complete");
-    assert_eq!(caller_event.fields["outcome"], "unconfirmed");
     assert_eq!(
-        caller_event.fields["failure_stage"],
-        "marker_enqueue_timed_out"
+        caller_event.fields["event"], "caller_complete",
+        "the caller event must name the caller side"
+    );
+    assert_eq!(
+        caller_event.fields["outcome"], "unconfirmed",
+        "the caller event must report the unconfirmed outcome"
+    );
+    assert_eq!(
+        caller_event.fields["failure_stage"], "marker_enqueue_timed_out",
+        "the caller event must name the enqueue timeout"
     );
     assert_flush_event_fields(
         caller_event,

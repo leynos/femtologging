@@ -417,6 +417,12 @@ compatibility tests validate the same maturin and PyO3 releases:
   wheel workflow keeps its own literal pin. The build-system requirement is
   bounded as `>=1.13.3,<2.0.0`.
 - PyO3 is pinned to `0.30.1` in `rust_extension/Cargo.toml`.
+- `arc-swap` is pinned to `1.9.5`. The dispatcher publishes the process pool
+  and each logger's shard through `ArcSwapOption<&'static Dispatcher>` and
+  `ArcSwap<&'static Shard>`, so a `fork` child inherits no lock it cannot
+  release. The
+  [ADR 0007](adrs/adr-0007-bounded-logger-cardinality-and-shared-dispatch.md)
+  record explains the fork hazard and the measured lookup cost.
 - The `rust_extension` crate sets `publish = false`: it ships as a wheel built
   by maturin, never through `cargo publish`, so `cargo publish` refuses it and
   the crate declares no minimum supported Rust version.
@@ -434,6 +440,29 @@ documentation checks for code compiled in test mode, `lint-rust-test-docs` also
 parses test-support source and requires Rustdoc on helper types and their named
 fields. It is part of `lint-rust`; compiler UI fixtures remain intentionally
 minimal and are excluded from that source-level scan.
+
+The manifest also carries the panic-style half of the shared Netsuke Clippy
+baseline: `unwrap_used`, `expect_used`, `indexing_slicing`, `string_slice`,
+`integer_division`, `integer_division_remainder_used`, `panic_in_result_fn`,
+`unreachable`, `dbg_macro`, `print_stdout`, `print_stderr`,
+`needless_pass_by_value`, `missing_assert_message`, `use_self`,
+`str_to_string`, the endian-byte lints, and `unsafe_code = "forbid"`.
+`missing_const_for_fn` is deliberately not enabled; ADR-0011 records why the
+builder macro cannot satisfy it. `clippy.toml` sets
+`allow-expect-in-tests = true`, which under the pinned Clippy covers `#[test]`
+functions, plain `#[cfg(test)]` modules, and whole test targets including
+integration test crates and their helper functions. A test-target
+`#[expect(clippy::expect_used)]` would be unfulfilled, so test code carries
+none. It does not treat a module gated with a compound condition such as
+`cfg(all(test, not(loom)))` as test code, and most of the library's unit-test
+modules use such conditions. One `cfg_attr(test, ...)` on the library crate
+root therefore states the panic-style policy once for those modules, including
+`expect_used`. The option does not make `expect` acceptable in production code,
+which still denies the lint. An `#[rstest]` or `#[fixture]` function cannot
+carry an attribute through the macro, so such helpers avoid `expect` and
+indexing rather than suppressing them. A new suppression must name the lint and
+a reason. The shared baseline's `allow_attributes` rule is not adopted; prefer
+`#[expect]` because it reports itself once the finding is fixed.
 
 When updating either dependency, change the pin in the source manifest,
 regenerate `uv.lock` as described in
@@ -462,7 +491,9 @@ generates is `#[must_use]` but cannot be `const`: its body binds `&mut self` to
 a by-value local, which rustc rejects in a `const fn` with E0493. That one
 finding is disclosed rather than suppressed, and
 [ADR 0011](adrs/adr-0011-builder-setter-const-contract.md) records the
-disposition and its deferral to the `harden-lint-config` layer.
+disposition: `missing_const_for_fn` is not enabled in the manifest at all.
+Declaring it `warn` would be fatal under the lanes' `-D warnings`, so the
+deferral is recorded rather than expressed as a lint level.
 
 The same contract covers the configuration builders. `ConfigBuilder`'s
 `with_version`, `with_disable_existing_loggers` and `with_default_level`
@@ -1954,6 +1985,20 @@ rate-limited warning without waiting. One logger's records remain FIFO on its
 shard, while records from different loggers on that shard share a worker and
 can delay one another.
 
+The pool and each logger's shard are published through `ArcSwap`, not raw
+pointers. A pool is `Box::leak`ed to `&'static Dispatcher` and stored in a
+process-wide `ArcSwapOption`; a logger's shard is an `ArcSwap<&'static Shard>`.
+A lookup copies the leaked reference out of a lock-free guard, and a
+publication or post-fork rebind stores a new `Arc`. Published pools are never
+reclaimed, because a logger inherited across `fork` can still dispatch through
+a shard belonging to the parent's pool. A read/write lock was tried first and
+rejected: a child copies a lock word held by a parent thread that did not
+survive the fork, so its first lookup or rebind can block forever, and no
+`fork` hook exists to clear it. The per-record `handles()` lookup costs about
+9.8 ns against about 0.6 ns for the atomic load and dereference it replaced;
+ADR 0007 records that measurement beside the `try_send` and `Arc::clone` costs
+every dispatched record already pays.
+
 A refused enqueue returns an `AdmissionRefusal`. Its `Record` variant carries
 the untouched record back so the producer can count and report the drop, and
 `UnexpectedJob` covers the queue handing back a job that carries no record.
@@ -2029,6 +2074,21 @@ only while a detached wait is in flight and reports whether it counted,
 `femtologging/_femtologging_rs.pyi` deliberately does not declare them: the
 stub is the published contract of a production wheel. The tests bind the hooks
 through `getattr` and skip when `test-util` is absent.
+
+Builds with `python,test-util` also expose four fork-guard hooks used by
+`tests/test_logger_fork_dispatch.py`: `arm_fork_guard_for_test()`,
+`fork_guard_entered_for_test()`, `release_fork_guard_for_test()` and
+`disarm_fork_guard_for_test()`. When armed, the next dispatch caller parks in
+`rust_extension/src/logger/fork_guard_test.rs` after its shard `ArcSwap` load
+returns, with the guard still alive and the interpreter detached. The test then
+forks while that caller is parked and requires the child to rebind and deliver
+its own record. The companion
+`test_a_child_progresses_while_the_parent_is_dispatching` forks while two
+logging threads keep dispatching, but holds no publication guard across the
+fork. The guard test is the one that forks while a publication guard is held;
+neither test forces a fork inside the load or store operation itself, which ADR
+0007 audits from the library's implementation rather than claiming a test
+covers it.
 
 Dropping a logger follows the same per-logger in-flight check and does not
 queue a flush marker. The pool itself lives for the process lifetime. If the

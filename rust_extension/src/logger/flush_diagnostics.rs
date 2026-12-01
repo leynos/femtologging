@@ -128,7 +128,7 @@ enum FlushTraceSide {
 /// reports a queue wait, so the two field sets stay distinct.
 #[cfg(feature = "tracing-compat")]
 fn trace_flush_event(
-    side: FlushTraceSide,
+    side: &FlushTraceSide,
     result: Result<(), FlushFailureStage>,
     elapsed: Duration,
 ) {
@@ -165,7 +165,7 @@ pub(super) fn trace_flush_worker_result(
     elapsed: Duration,
     queue_wait: Duration,
 ) {
-    trace_flush_event(FlushTraceSide::Worker { queue_wait }, result, elapsed);
+    trace_flush_event(&FlushTraceSide::Worker { queue_wait }, result, elapsed);
 }
 
 /// Trace the caller's final barrier outcome after any interpreter handoff.
@@ -175,7 +175,7 @@ pub(super) fn trace_flush_worker_result(
 /// is still visible against the flush that produced it.
 #[cfg(feature = "tracing-compat")]
 pub(super) fn trace_flush_caller_result(result: Result<(), FlushFailureStage>, elapsed: Duration) {
-    trace_flush_event(FlushTraceSide::Caller, result, elapsed);
+    trace_flush_event(&FlushTraceSide::Caller, result, elapsed);
 }
 
 /// Per-logger, fixed-cardinality accounting for flush attempts.
@@ -209,6 +209,15 @@ impl Default for FlushDiagnostics {
 
 impl FlushDiagnostics {
     /// Account for one terminal outcome without calling a logging callback.
+    ///
+    /// Both arrays are indexed by a value the type system bounds: the failure
+    /// array by the contiguous `#[repr(usize)]` discriminant, and the elapsed
+    /// array by a helper whose match arms are the whole bucket range. The
+    /// expectation documents that invariant where the index is formed.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the failure-stage discriminant and elapsed bucket are bounded by their arrays"
+    )]
     pub(super) fn record(&self, outcome: Result<(), FlushFailureStage>, elapsed: Duration) {
         self.attempts.fetch_add(1, Ordering::Relaxed);
         match outcome {
@@ -264,11 +273,17 @@ impl FlushDiagnosticsSnapshot {
 }
 
 /// Add one counter per failure stage.
-fn insert_failure_metrics(metrics: &mut BTreeMap<String, u64>, failures: &[u64]) {
-    for stage in FlushFailureStage::ALL {
+///
+/// `ALL` and the counter array are both `COUNT` long, so zipping pairs each
+/// stage with its own counter and no index is formed.
+fn insert_failure_metrics(
+    metrics: &mut BTreeMap<String, u64>,
+    failures: &[u64; FlushFailureStage::COUNT],
+) {
+    for (stage, count) in FlushFailureStage::ALL.into_iter().zip(failures) {
         metrics.insert(
             format!("flush_handlers_failure_{}", stage.metric_suffix()),
-            failures[stage as usize],
+            *count,
         );
     }
 }
@@ -285,8 +300,10 @@ fn insert_elapsed_metrics(metrics: &mut BTreeMap<String, u64>, buckets: &[u64; 5
         "gt_500_le_2000_ms",
         "gt_2000_ms",
     ];
-    for (bucket, suffix) in SUFFIXES.into_iter().enumerate() {
-        metrics.insert(format!("flush_handlers_elapsed_{suffix}"), buckets[bucket]);
+    // The suffix list and the bucket array are both five long, so zipping
+    // pairs each bucket with its name and no index is formed.
+    for (suffix, count) in SUFFIXES.into_iter().zip(buckets) {
+        metrics.insert(format!("flush_handlers_elapsed_{suffix}"), *count);
     }
 }
 

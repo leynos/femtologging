@@ -33,13 +33,13 @@ pub(super) fn minimal_payload(
             // A panic can leave an exception indicator set; clearing it stops a
             // later Python call from reporting an unrelated failure.
             let _ = PyErr::take(exception.py());
-            (TYPE_PLACEHOLDER.to_string(), None)
+            (TYPE_PLACEHOLDER.to_owned(), None)
         });
     // Both name lookups can fail without raising: a metaclass may hide the
     // attributes. An empty identity says nothing, so substitute the placeholder
     // before the byte budget is charged and let a zero-byte limit still empty it.
     let type_name = if type_name.is_empty() {
-        values::clamp(TYPE_PLACEHOLDER.to_string(), limits.max_function_bytes).text
+        values::clamp(TYPE_PLACEHOLDER.to_owned(), limits.max_function_bytes).text
     } else {
         type_name
     };

@@ -179,7 +179,7 @@ fn log_with_metadata_drops_reserved_key_values_and_counts_them() {
     let (collecting_handler, signalling_handler, _record_rx) =
         SignallingCollectingHandler::with_signal();
     let logger =
-        FemtoLogger::new("producer".to_string()).expect("test logger should be constructible");
+        FemtoLogger::new("producer".to_owned()).expect("test logger should be constructible");
     logger
         .add_handler(Arc::new(signalling_handler) as Arc<dyn FemtoHandlerTrait>)
         .expect("native test handler should register");
@@ -204,7 +204,7 @@ fn log_with_metadata_drops_reserved_key_values_and_counts_them() {
 
 #[rstest]
 fn log_with_metadata_counts_reserved_context_when_level_is_disabled() {
-    let logger = FemtoLogger::new("producer.level.gate".to_string())
+    let logger = FemtoLogger::new("producer.level.gate".to_owned())
         .expect("test logger should be constructible");
     logger.set_level(FemtoLevel::Error);
     let metadata = RecordMetadata {

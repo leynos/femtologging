@@ -93,7 +93,7 @@ fn small_bytes_argument_keeps_bytes_literal_form() {
     Python::attach(|py| {
         let payload = capture_raised(py, c"raise ValueError(b'ab')", &tiny_limits());
 
-        assert_eq!(payload.args_repr, vec!["b'ab'".to_string()]);
+        assert_eq!(payload.args_repr, vec!["b'ab'".to_owned()]);
     });
 }
 

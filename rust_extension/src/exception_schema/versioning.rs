@@ -57,7 +57,7 @@ pub enum SchemaVersionError {
         path: String,
         /// The underlying version mismatch.
         #[source]
-        source: Box<SchemaVersionError>,
+        source: Box<Self>,
     },
     /// The payload tree nested deeper than validation traverses.
     #[error(

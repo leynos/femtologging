@@ -30,6 +30,7 @@ pub(super) struct RolloverSchedule<C> {
 ///
 /// Rotation needs both: the deadline names the rotated file, while the
 /// observation instant seeds the next one.
+#[derive(Clone, Copy)]
 pub(super) struct RolloverDue {
     /// Deadline the active file has reached.
     pub(super) rollover_at: DateTime<Utc>,

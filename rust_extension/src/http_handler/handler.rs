@@ -301,7 +301,7 @@ impl FemtoHandlerTrait for FemtoHTTPHandler {
     }
 
     fn flush(&self) -> bool {
-        FemtoHTTPHandler::flush(self)
+        Self::flush(self)
     }
 
     fn flush_until(&self, context: &FlushContext) -> bool {

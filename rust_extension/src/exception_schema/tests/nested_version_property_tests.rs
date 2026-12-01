@@ -21,11 +21,11 @@ enum Shape {
     /// A payload with no nested payload.
     Leaf,
     /// A payload linked to a `cause` child.
-    Cause(Box<Shape>),
+    Cause(Box<Self>),
     /// A payload linked to a `context` child.
-    Context(Box<Shape>),
+    Context(Box<Self>),
     /// A group payload holding exception-group members.
-    Group(Vec<Shape>),
+    Group(Vec<Self>),
 }
 
 /// Strategy for bounded tree shapes.

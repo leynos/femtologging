@@ -38,13 +38,12 @@
 //! them; that failure is returned to the caller rather than panicking, and a
 //! later logger retries.
 
+mod error;
 #[cfg(not(loom))]
 mod pool_start;
 mod shard;
 #[cfg(not(loom))]
 mod shards;
-
-use pyo3::{PyErr, exceptions::PyRuntimeError};
 
 #[cfg(all(test, not(loom)))]
 #[path = "../dispatcher_tests.rs"]
@@ -55,16 +54,17 @@ mod shards_property_tests;
 
 #[cfg(not(loom))]
 use super::flush_clock::FlushDeadline;
+pub use error::DispatcherError;
 pub(crate) use shard::{AdmissionRefusal, LoggerBudget, Shard};
 // Gated with the module it draws from: `mod shards` is `not(loom)`, so an
 // ungated import is an unresolved path in the Loom build, which CI lints with
 // `-D warnings`.
 #[cfg(not(loom))]
+use arc_swap::ArcSwapOption;
+#[cfg(not(loom))]
 use shards::Shards;
 #[cfg(not(loom))]
-use std::ptr::NonNull;
-#[cfg(not(loom))]
-use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 /// Threads a dispatcher starts when the machine reports no useful limit.
 ///
@@ -128,12 +128,23 @@ pub(crate) struct Dispatcher {
 /// Deliberately not built under `--cfg loom`: `loom::model` runs its closure
 /// repeatedly in one process, so a pool started in one iteration would still
 /// be running its workers, blocked on channels, in the next. Under Loom each
-/// model builds and ends its own dispatcher instead. Published pools are never
-/// freed: logger instances can retain references to a parent's shard across a
-/// fork, so replacing the pointer in a child must leave those inherited
-/// references valid until the child exits.
+/// model builds and ends its own dispatcher instead. Publication instead of
+/// assignment is what keeps published pools alive: logger instances can
+/// retain references to a parent's shard across a fork, so replacing the slot
+/// in a child must leave those inherited references valid until the child
+/// exits. A leaked pool is therefore never reclaimed; a pool replaces its
+/// predecessor rather than freeing it.
+///
+/// Publication is lock-free. A read/write lock was the first design, but a
+/// child inherits a lock held by a vanished parent thread at `fork` time and
+/// would block forever in its first lookup or publication. `ArcSwap` keeps the
+/// same "leaked reference behind interior mutability" shape with a lock-free
+/// writer and lock-free readers (wait-free in the common case), so a fork
+/// inherits no lock: only atomic counters and stale debt slots, which can
+/// delay reclamation but never block. The reservation that serialises startup
+/// remains a separate lock-free `AtomicU32` for the same reason.
 #[cfg(not(loom))]
-static POOL: AtomicPtr<Dispatcher> = AtomicPtr::new(std::ptr::null_mut());
+static POOL: ArcSwapOption<&'static Dispatcher> = ArcSwapOption::const_empty();
 
 /// Process ID holding the lock-free pool-start reservation, or zero when free.
 ///
@@ -142,99 +153,37 @@ static POOL: AtomicPtr<Dispatcher> = AtomicPtr::new(std::ptr::null_mut());
 #[cfg(not(loom))]
 static POOL_STARTING_PROCESS: AtomicU32 = AtomicU32::new(0);
 
-/// Why the dispatch pool could not be started.
+/// Return `pool` when its recorded process matches `process_id`.
 ///
-/// Returned by the logger constructors rather than panicking: a process at its
-/// thread limit cannot have a pool, and that is a resource refusal the caller
-/// can report, retry later, or run without — not a logic error.
-#[derive(Debug)]
-pub struct DispatcherError {
-    /// How many shards were started before the refusal.
-    started: usize,
-    /// How many shards the pool was trying to start.
-    total: usize,
-    /// The operating system's refusal to start the next thread.
-    source: std::io::Error,
-}
-
-impl From<DispatcherError> for PyErr {
-    /// Report a pool that could not start as a Python exception.
-    ///
-    /// A process that cannot start threads is out of a resource, so this maps
-    /// to `RuntimeError`: the call was well-formed and the environment refused
-    /// it. The message names how many shards were started, so an operator can
-    /// tell a partly started pool from one that never began.
-    fn from(error: DispatcherError) -> Self {
-        PyRuntimeError::new_err(error.to_string())
-    }
-}
-
-impl DispatcherError {
-    /// Build an error for a pool that started `started` shards before failing.
-    ///
-    /// Pool start and the Loom logger's own shard start both report the same
-    /// refusal this way, so the two paths present one error type to callers.
-    /// `started` counts the shards already running: zero for the Loom arm,
-    /// which has no pool to have started any.
-    pub(super) const fn new(started: usize, total: usize, source: std::io::Error) -> Self {
-        Self {
-            started,
-            total,
-            source,
-        }
-    }
-
-    /// Build an error for a pool size the dispatcher cannot honour.
-    ///
-    /// A pool needs at least one shard, so a zero-shard request is refused
-    /// before any worker is started. It is reported through this type so every
-    /// way a pool can fail to exist has one error for callers to handle.
-    #[cfg(not(loom))]
-    const fn invalid_pool(source: std::io::Error) -> Self {
-        Self {
-            started: 0,
-            total: 0,
-            source,
-        }
-    }
-}
-
-impl std::fmt::Display for DispatcherError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.total == 0 {
-            // A refused pool size, not a partial start: no worker was ever
-            // attempted, so the "started before" wording would misdescribe it.
-            return write!(f, "could not start the log dispatch pool: {}", self.source);
-        }
-        write!(
-            f,
-            "could not start the log dispatch pool: {} of {} shards started before the system \
-             refused another thread: {}",
-            self.started, self.total, self.source,
-        )
-    }
-}
-
-impl std::error::Error for DispatcherError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.source)
-    }
+/// The selection is a pure predicate so the property test can exercise the
+/// process-sensitivity without starting a pool's workers. It is gated with the
+/// pool it serves: under `--cfg loom` there is no published pool, so an
+/// ungated helper would be dead code in a lane that denies warnings.
+#[cfg(not(loom))]
+fn pool_owned_by<T: ?Sized>(
+    pool: Option<&T>,
+    process_id: u32,
+    recorded_process: impl Fn(&T) -> u32,
+) -> Option<&T> {
+    pool.filter(|candidate| recorded_process(candidate) == process_id)
 }
 
 #[cfg(not(loom))]
 impl Dispatcher {
     /// Return the published pool if it belongs to `process_id`.
     ///
-    /// The pointer is process-sensitive because a child inherits the parent's
-    /// static but not its workers. Published allocations remain alive after a
-    /// child replaces the pointer, so callers can safely inspect the owner PID.
+    /// The recorded PID makes the lookup process-sensitive because a child
+    /// inherits the parent's static but not its workers. The published
+    /// reference stays valid after a child replaces the slot, so callers can
+    /// safely inspect the owner PID of a pool they cannot use.
     #[cfg(not(loom))]
     fn pool_for_process(process_id: u32) -> Option<&'static Self> {
-        let current = NonNull::new(POOL.load(Ordering::Acquire))?;
-        // SAFETY: every published pool is a Box intentionally retained for
-        // process lifetime, including after a child replaces the pointer.
-        let dispatcher = unsafe { current.as_ref() };
-        (dispatcher.process_id == process_id).then_some(dispatcher)
+        // Copy the `'static` reference out of the guard: the pool it names is
+        // leaked for process lifetime, so the reference stays valid after the
+        // guard is dropped.
+        let current = POOL.load();
+        let current: Option<&'static Self> = current.as_deref().copied();
+        pool_owned_by(current, process_id, |dispatcher| dispatcher.process_id)
     }
 
     /// Return the process-wide pool, starting it if it is not running.
@@ -291,7 +240,11 @@ impl Dispatcher {
     /// failure or panic path even after the counter wraps.
     pub(crate) fn assign_shard(&self) -> &Shard {
         let index = self.next_shard.fetch_add(1, Ordering::Relaxed);
-        self.shards.get(index % self.shards.len())
+        // `checked_rem` states the wrap-around explicitly; it returns `None`
+        // only for a zero divisor, which [`Shards`] cannot have. The slot
+        // lookup's own fallback covers that impossible case.
+        let slot = index.checked_rem(self.shards.len()).unwrap_or(0);
+        self.shards.get(slot)
     }
 
     /// Start one shard per thread the machine can usefully run.

@@ -2,6 +2,49 @@
 //!
 //! This module wires up PyO3 classes and functions exposed to Python and
 //! re-exports Rust types used by the Python layer.
+
+// The panic-style policy is written for production paths. Clippy's
+// `allow-expect-in-tests` covers `#[test]` functions, plain `#[cfg(test)]`
+// modules and whole test targets, but it does not treat a module gated with a
+// compound condition such as `cfg(all(test, not(loom)))` as test code. Most of
+// this crate's unit tests are exactly those modules, so one crate-level
+// expectation, active only for the test compilation, states the policy once.
+// Integration test crates are covered by the option and carry no such
+// expectation. The ordinary library and Loom builds still enforce every lint.
+#![cfg_attr(
+    all(test, not(loom)),
+    expect(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        clippy::indexing_slicing,
+        clippy::string_slice,
+        clippy::panic_in_result_fn,
+        clippy::needless_pass_by_value,
+        clippy::integer_division,
+        clippy::integer_division_remainder_used,
+        clippy::big_endian_bytes,
+        clippy::unreachable,
+        reason = "unit-test helpers assert fixtures and index data their own setup sized"
+    )
+)]
+// The Loom test compilation keeps the same policy.
+#![cfg_attr(
+    all(test, loom),
+    expect(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        clippy::indexing_slicing,
+        clippy::string_slice,
+        clippy::panic_in_result_fn,
+        clippy::needless_pass_by_value,
+        clippy::integer_division,
+        clippy::integer_division_remainder_used,
+        clippy::big_endian_bytes,
+        clippy::unreachable,
+        reason = "Loom test helpers assert fixtures and index data their own setup sized"
+    )
+)]
+
 use pyo3::prelude::*;
 
 // Core modules (always compiled)
@@ -75,35 +118,12 @@ mod log_compat;
 #[cfg(all(feature = "python", feature = "tracing-compat"))]
 pub mod tracing_compat;
 
-// Test modules
+// Test-only module wiring, kept apart to stay under the 400-line limit.
 #[cfg(test)]
-mod test_utils;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_argument_repr_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_budget_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_container_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_containment_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_frame_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_graceful_degradation_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_group_scan_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_group_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_limits_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_note_tests;
+mod test_modules;
+// Preserve the historical `crate::test_utils` path after that move.
 #[cfg(test)]
-mod traceback_capture_property_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_stack_limits_tests;
-#[cfg(all(test, feature = "python"))]
-mod traceback_capture_tests;
+pub(crate) use test_modules::test_utils;
 
 // Re-exports: configuration builders
 pub use config::{ConfigBuilder, FormatterBuilder, HandlerBuilder, LoggerConfigBuilder};

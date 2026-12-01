@@ -75,8 +75,14 @@ impl RotationConfig {
 // constructor is crate-private, so it is pinned here; the path arrives as a
 // parameter because constructing one cannot run in a const item.
 const _: () = {
-    assert!(RotationConfig::new(1, 0).max_bytes == 1);
-    assert!(RotationConfig::disabled().backup_count == 0);
+    assert!(
+        RotationConfig::new(1, 0).max_bytes == 1,
+        "the byte limit must be stored unchanged"
+    );
+    assert!(
+        RotationConfig::disabled().backup_count == 0,
+        "a disabled rotation must keep no backups"
+    );
 };
 
 /// Calls [`FileRotationStrategy::new`] in const context, so dropping its

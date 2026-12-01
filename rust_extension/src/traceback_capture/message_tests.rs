@@ -7,7 +7,7 @@ use super::*;
 
 /// Build a `RenderedArgs` from `texts` and a larger total.
 fn rendered(texts: &[&str], total: usize) -> RenderedArgs {
-    let texts: Vec<String> = texts.iter().map(|text| (*text).to_string()).collect();
+    let texts: Vec<String> = texts.iter().map(|text| (*text).to_owned()).collect();
     RenderedArgs {
         shortened: vec![false; texts.len()],
         texts,
@@ -25,13 +25,13 @@ fn argument_tuples_render_as_a_prefix(
     #[case] total: usize,
     #[case] expected: &str,
 ) {
-    assert_eq!(joined_args(&rendered(texts, total)), expected.to_string());
+    assert_eq!(joined_args(&rendered(texts, total)), expected.to_owned());
 }
 
 #[test]
 fn a_failed_representation_in_the_middle_leaves_a_gap() {
     let args = RenderedArgs {
-        texts: vec!["'a'".to_string(), "'c'".to_string()],
+        texts: vec!["'a'".to_owned(), "'c'".to_owned()],
         shortened: vec![false, false],
         total: 3,
         failed: 1,
@@ -43,7 +43,7 @@ fn a_failed_representation_in_the_middle_leaves_a_gap() {
 
     // Later texts stay in `args_repr`, but the message must not move `'c'`
     // into the failed argument's position.
-    assert_eq!(joined_args(&args), "('a', ...)".to_string());
+    assert_eq!(joined_args(&args), "('a', ...)".to_owned());
 }
 
 #[test]

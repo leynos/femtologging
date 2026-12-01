@@ -66,8 +66,8 @@ fn read_request(stream: &mut TcpStream) -> io::Result<RequestObservation> {
     let mut request_line = String::new();
     reader.read_line(&mut request_line)?;
     let mut parts = request_line.split_whitespace();
-    let method = parts.next().unwrap_or_default().to_string();
-    let path = parts.next().unwrap_or_default().to_string();
+    let method = parts.next().unwrap_or_default().to_owned();
+    let path = parts.next().unwrap_or_default().to_owned();
 
     let content_length = read_headers(&mut reader)?;
     let mut body = vec![0; content_length];
@@ -202,6 +202,10 @@ impl RequestState {
 }
 
 /// Accept and answer requests until the stop flag is raised.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the spawned server thread owns the listener for its whole lifetime"
+)]
 fn serve_requests<F>(listener: TcpListener, state: &RequestState, mut observe: F)
 where
     F: FnMut(RequestObservation),
@@ -332,7 +336,7 @@ fn join_with_deadline(handle: thread::JoinHandle<()>, timeout: Duration) -> Resu
     }
     handle
         .join()
-        .map_err(|_| "server thread panicked".to_string())
+        .map_err(|_| "server thread panicked".to_owned())
 }
 
 #[cfg(target_os = "linux")]
