@@ -26,6 +26,7 @@ Examples
 
 from __future__ import annotations
 
+import logging
 import typing as typ
 import weakref
 
@@ -165,32 +166,41 @@ def test_argument_is_released_and_mutation_cannot_change_output(
 def test_queued_record_is_owned_and_unaffected_by_later_mutation(
     tmp_path: Path,
 ) -> None:
-    """A record observed after dispatch holds the text, not the argument.
+    """A still-queued record was materialized, not retained as a Python object.
 
-    Unlike the no-handler smoke test, this drives a real file handler and reads
-    the drained output after mutating the argument, proving the queued record
-    was materialized rather than retaining the Python object.
+    A blocking handler holds the worker inside ``handle``, so the record is
+    still being processed when the argument is mutated and released. The text
+    read after the handler is allowed to finish must be the original, and the
+    argument must already be unreachable.
     """
-    from femtologging import (
-        ConfigBuilder,
-        FileHandlerBuilder,
-        LoggerConfigBuilder,
-        get_logger,
-    )
-    from tests.message_interpolation_support import MESSAGE_LIMIT_BYTES
+    import threading
 
-    _ = MESSAGE_LIMIT_BYTES
-    path = tmp_path / "owned.log"
-    (
-        ConfigBuilder()
-        .with_handler("file", FileHandlerBuilder(str(path)).with_flush_after_records(1))
-        .with_logger(
-            "owned.contract",
-            LoggerConfigBuilder().with_level("INFO").with_handlers(["file"]),
-        )
-        .with_root_logger(LoggerConfigBuilder().with_level("WARN"))
-        .build_and_init()
-    )
+    from femtologging import StdlibHandlerAdapter
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    class BlockingHandler(logging.Handler):
+        """Block the worker inside ``emit`` until the test releases it."""
+
+        def __init__(self) -> None:
+            """Prepare the record slot and block the handler."""
+            super().__init__()
+            self.messages: list[str] = []
+
+        def emit(self, record: logging.LogRecord) -> None:
+            """Signal entry, wait, then store the record's message."""
+            entered.set()
+            if not release.wait(10.0):
+                message = "the test never released the blocking handler"
+                raise AssertionError(message)
+            self.messages.append(record.getMessage())
+
+    handler = BlockingHandler()
+    logger = make_logger("owned.queued")
+    # A plain `logging.Handler` exposes `emit`; the adapter turns the femto
+    # record into a `LogRecord` and calls it on the worker.
+    logger.add_handler(StdlibHandlerAdapter(handler))
 
     class Mutable:
         """A mutable argument whose text changes after the call."""
@@ -205,14 +215,14 @@ def test_queued_record_is_owned_and_unaffected_by_later_mutation(
 
     argument = Mutable()
     reference = weakref.ref(argument)
-    logger = get_logger("owned.contract")
     logger.info("value %s", argument)
-    assert logger.flush_handlers(), "the queued record was not flushed"
+    assert entered.wait(10.0), "the worker never entered the blocking handler"
+    # The record is still inside `emit` on the worker: mutate, then release.
     argument.value = "mutated"
     del argument
-    assert reference() is None, "the queued record retained the argument"
-    contents = path.read_text()
-    assert "value original" in contents, (
-        f"later mutation changed the queued text: {contents!r}"
+    release.set()
+    assert logger.flush_handlers(), "the queued record was not flushed"
+    assert handler.messages == ["value original"], (
+        f"the queued record followed the mutation: {handler.messages!r}"
     )
-    assert "value mutated" not in contents, "the queued text followed the mutation"
+    assert reference() is None, "the queued record retained the argument"

@@ -735,6 +735,21 @@ contract, property generator, or gate to stay inside a tolerance.
   drained-file BDD assertion. A seeded append-without-reserve defect was
   rejected by the budget tests and then restored. The benchmark script now
   probes argument support and records unsupported cases instead of failing.
+- [x] (2026-12-01) Second assessment repair round. CodeRabbit's re-assessment
+  of `48502644` confirmed the five earlier repairs and raised two further
+  defects, both verified and fixed: the converted template is kept for the `%`
+  operator so a `str` subclass's `__mod__` override still runs, with reads
+  performed through the base type's `__getitem__` so no subclass callback runs
+  and no whole-string copy is made; and a fatal error from chunk encoding
+  (notably a failed UTF-8 cache allocation) now propagates instead of being
+  contained. Added evidence: a differential subclass-`__mod__` regression, a
+  fatal-classification witness set, near-`u64::MAX` and checked-overflow
+  accounting witnesses, a chunk-size-independence witness for template
+  admission, a conversion-temporary finalizer subprocess scenario, and a queued
+  ownership test that blocks the handler while the argument is mutated and
+  released. The benchmark now distinguishes a disabled `None` result from empty
+  text. The roadmap checkbox was reopened, since acceptance is not established
+  while the plan is blocked.
 - [x] (2026-12-01) Candidate cost measurement recorded at
   `/tmp/351-after-final.json` (log `/tmp/femtologging-351-pyperf-final.out`).
   The pre-change baseline could not be captured and pyperf flagged the sample

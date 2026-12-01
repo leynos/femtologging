@@ -94,3 +94,45 @@ def test_oversized_non_string_message_is_truncated_not_failed(
     assert logger.get_message_truncations() == truncations_before + 1, (
         "logger.get_message_truncations() == truncations... should hold"
     )
+
+
+def test_string_subclass_percent_override_matches_the_stdlib(
+    logger: FemtoLogger,
+) -> None:
+    """A subclass returned by ``__str__`` keeps its ``__mod__`` override.
+
+    The stdlib stores ``str(self.msg)`` and then applies ``%``, so a subclass
+    with an overridden ``__mod__`` determines the result. The boundary must do
+    the same rather than stripping the subclass before interpolation.
+    """
+    import logging
+
+    # The subclass must be a genuine ``str`` so ``str(message)`` returns it;
+    # a ``UserString`` is a different type and would not exercise the override.
+    class Overriding(str):  # ruff: ignore[subclass-builtin] must be a str subclass
+        """A string subclass whose percent operation returns fixed text."""
+
+        def __mod__(self, _operand: object) -> str:
+            """Return the override's text instead of formatting."""
+            return "overridden"
+
+    class Message:
+        """A message whose conversion returns an overriding subclass."""
+
+        def __str__(self) -> str:
+            """Return the overriding subclass as the template."""
+            return Overriding("value %s")
+
+    oracle = logging.LogRecord(
+        name="oracle",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg=Message(),
+        args=("ignored",),
+        exc_info=None,
+    ).getMessage()
+    assert oracle == "overridden", "the oracle did not exercise the override"
+    assert record_message(logger.info(Message(), "ignored")) == oracle, (
+        'record_message(logger.info(Message(), "ignored"... should hold'
+    )

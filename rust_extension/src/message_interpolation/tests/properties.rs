@@ -21,6 +21,7 @@
 //! rejected-reservation outcomes.
 
 use proptest::prelude::*;
+use pyo3::Python;
 
 use crate::message_interpolation::accounting::{
     AccountingError, OutputAccumulator, TRUNCATION_MARKER, TRUNCATION_SUFFIX_BYTES, TemplateBudget,
@@ -257,4 +258,78 @@ fn over_release_is_reported_and_state_is_unchanged() {
         .release(4)
         .expect("releasing the charge exactly is accepted");
     assert_eq!(budget.charged(), 0);
+}
+
+/// Quantities near `u64::MAX` are handled by pure arithmetic, without allocating.
+///
+/// The budget's accounting domain is `u64`. These witnesses drive it with
+/// values that no buffer could represent, so they exercise checked addition and
+/// rejection rather than memory.
+#[test]
+fn quantities_near_the_accounting_domain_are_checked() {
+    use bytebudget::ByteCount;
+
+    let limit = u64::MAX;
+    let mut budget = TemplateBudget::with_limit(limit);
+    budget
+        .admit(u64::MAX - 1)
+        .expect("the largest admissible reservation is accepted");
+    assert_eq!(budget.charged(), u64::MAX - 1);
+    let error = budget
+        .admit(2)
+        .expect_err("a reservation past u64::MAX is refused");
+    assert_eq!(error, AccountingError::CapacityExceeded);
+    assert_eq!(
+        budget.charged(),
+        u64::MAX - 1,
+        "rejection changed the charge"
+    );
+    assert!(budget.admits(1));
+    assert!(!budget.admits(2));
+
+    // Checked count arithmetic reports overflow rather than wrapping.
+    assert!(
+        ByteCount::new(u64::MAX)
+            .checked_add(ByteCount::new(1))
+            .is_none()
+    );
+    assert!(ByteCount::new(0).checked_sub(ByteCount::new(1)).is_none());
+}
+
+/// The template admit/refuse decision is independent of the chunk size.
+///
+/// Production reads 1,024 code points at a time, but the decision must not
+/// depend on that choice: an exactly fitting template is admitted and an
+/// overflowing or unencodable one is refused at every chunk size, including
+/// scalar-at-a-time reads.
+#[test]
+fn template_admission_is_chunk_size_independent() {
+    use crate::message_interpolation::accounting::MESSAGE_BYTE_LIMIT;
+    use crate::message_interpolation::materialize::admit_template_in_chunks_for_test;
+    use pyo3::types::PyString;
+
+    Python::attach(|py| {
+        let limit = usize::try_from(MESSAGE_BYTE_LIMIT).expect("fits usize");
+        let exact = "a".repeat(limit);
+        let over = format!("{exact}a");
+        let multibyte = "€".repeat(limit / 3 + 2);
+        for chunk in [1, 2, 7, 64, 1024] {
+            let cases = [
+                (exact.as_str(), true),
+                (over.as_str(), false),
+                (multibyte.as_str(), false),
+            ];
+            for (text, expected) in cases {
+                let value = PyString::new(py, text);
+                let admitted = admit_template_in_chunks_for_test(&value, chunk)
+                    .expect("admission does not raise for these inputs");
+                assert_eq!(
+                    admitted,
+                    expected,
+                    "chunk {chunk} decided {admitted} for a {}-byte template",
+                    text.len()
+                );
+            }
+        }
+    });
 }
