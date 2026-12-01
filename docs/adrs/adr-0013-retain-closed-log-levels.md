@@ -63,9 +63,10 @@ The following source contracts were inspected for this assessment:
   `levelname` from its canonical name. [Python formatter records][formatter]
   also expose the byte value. `INFO` therefore renders as 2, not CPython's 20.
 
-Issue #735 cites `docs/picologging-migration-guide.md` section 10, but that
-file is absent from the checkout assessed here. The source links above provide
-the current implementation evidence without relying on the unavailable guide.
+The [picologging migration guide, section 10][migration], merged in PR #718
+during this assessment, independently records both the custom-level exclusion
+and the different `levelno` scale. The source links above establish the
+implementation contracts; the guide citation is pinned to its inspected commit.
 
 Implementing arbitrary severities would require a representation and ordering
 contract beyond the closed enum. Named registration would also require rules
@@ -136,6 +137,7 @@ registration, configuration, formatting, bridges, migration, and validation.
   picologging's exclusion is precedent rather than proof of absent need.
 - No production change, dependency, RFC, or implementation task is introduced.
 
+[migration]: https://github.com/leynos/femtologging/blob/161cf13973ed256d4a87a069906c383bc48f5ac5/docs/picologging-migration-guide.md#10-rebuild-record-dependent-code
 [issue]: https://github.com/leynos/femtologging/issues/735
 [levels]: ../../rust_extension/src/level.rs
 [producer]: ../../rust_extension/src/logger/producer/mod.rs
