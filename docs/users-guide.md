@@ -1272,6 +1272,10 @@ builders are available:
 
 - `LevelFilterBuilder().with_max_level(level)` accepts records at or below a
   level, which is handy for sending warnings and errors elsewhere.
+- `LevelFilterBuilder().with_min_level(level)` accepts records at or above a
+  level, which is the alerts case: a sink that should see only `ERROR` and
+  `CRITICAL`. Setting both bounds accepts the inclusive band between them, and
+  a minimum more severe than the maximum is rejected when the builder is built.
 - `NameFilterBuilder().with_prefix(prefix)` accepts records whose logger name
   starts with a prefix.
 - `PythonCallbackFilterBuilder(callback)` runs code supplied by the application.

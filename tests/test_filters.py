@@ -77,6 +77,44 @@ def test_logger_with_multiple_filters() -> None:
     assert_suppressed(logger, "DEBUG", "suppress", "record below the configured level")
 
 
+def test_min_level_filter_accepts_at_or_above() -> None:
+    """A minimum level keeps the alerts case working.
+
+    A sink filtered at `ERROR` should receive `ERROR` and `CRITICAL` and reject
+    everything below, which `with_max_level` cannot express.
+    """
+    (
+        ConfigBuilder()
+        .with_filter("alerts", LevelFilterBuilder().with_min_level("ERROR"))
+        .with_logger("alerts", LoggerConfigBuilder().with_filters(["alerts"]))
+        .with_root_logger(LoggerConfigBuilder())
+        .build_and_init()
+    )
+    logger = get_logger("alerts")
+    assert_emitted(logger, "ERROR", "emit", "at the minimum level")
+    assert_emitted(logger, "CRITICAL", "emit", "above the minimum level")
+    assert_suppressed(logger, "WARN", "suppress", "below the minimum level")
+    assert_suppressed(logger, "INFO", "suppress", "well below the minimum level")
+
+
+def test_min_and_max_level_accept_the_band_between_them() -> None:
+    """Setting both bounds accepts only the inclusive band."""
+    (
+        ConfigBuilder()
+        .with_filter(
+            "band", LevelFilterBuilder().with_min_level("INFO").with_max_level("WARN")
+        )
+        .with_logger("band", LoggerConfigBuilder().with_filters(["band"]))
+        .with_root_logger(LoggerConfigBuilder())
+        .build_and_init()
+    )
+    logger = get_logger("band")
+    assert_emitted(logger, "INFO", "emit", "the lower bound")
+    assert_emitted(logger, "WARN", "emit", "the upper bound")
+    assert_suppressed(logger, "DEBUG", "suppress", "below the band")
+    assert_suppressed(logger, "ERROR", "suppress", "above the band")
+
+
 @pytest.mark.parametrize(
     ("first_filter", "second_filter"),
     [
