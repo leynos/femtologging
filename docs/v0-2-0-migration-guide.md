@@ -965,13 +965,13 @@ behalf still swallow handler failures rather than raising them.
 
 ## 26. Check INI sources passed to `fileConfig()`
 
-`fileConfig()` now accepts only a regular file and reads at most 1 MiB
-(1,048,576 bytes) of raw source. A symlink to a regular file still works, but a
-directory, device, FIFO, or socket raises `OSError`, and a source larger than
-the limit raises `RuntimeError` before decoding or parsing. In 0.1 the whole
-source was read whatever its type or size, so a special source that kept
-supplying bytes could exhaust memory. A rejected read leaves the live logger
-configuration unchanged.
+`fileConfig()` now accepts only a regular file and at most 1 MiB (1,048,576
+bytes) of raw source; it reads one further byte only to detect excess input. A
+symlink to a regular file still works, but a directory, device, FIFO, or socket
+raises `OSError`, and a source larger than the limit raises `RuntimeError`
+before decoding or parsing. In 0.1 the whole source was read whatever its type
+or size, so a special source that kept supplying bytes could exhaust memory. A
+rejected read leaves the live logger configuration unchanged.
 
 Point `fileConfig()` at a regular file no larger than 1 MiB. If a configuration
 must be generated, write it to a temporary regular file rather than passing a

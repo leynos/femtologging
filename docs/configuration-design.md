@@ -942,12 +942,12 @@ configuration files, as per `logging.config.fileConfig`.
     `RuntimeError` before decoding or parsing. The budget is enforced during
     the read rather than taken from metadata: a special source can report an
     arbitrary size, and a continuously readable source never reaches EOF.
-    The buffer is reserved once at the budget, so vector growth cannot double
-    it past that bound, and the helper never reads or retains more than one
-    byte past the budget, whatever the source claims. Opening a FIFO with no
-    writer can still block in `open(2)`; that liveness concern is outside
-    this change, which targets memory exhaustion (CWE-400), and a nonblocking
-    open would require a new platform-specific dependency.
+    The buffer is reserved once at the budget plus one byte, so vector growth
+    cannot double it past that bound, and the helper never reads or retains
+    more than one byte past the budget, whatever the source claims. Opening a
+    FIFO with no writer can still block in `open(2)`; that liveness concern is
+    outside this change, which targets memory exhaustion (CWE-400), and a
+    nonblocking open would require a new platform-specific dependency.
 
   - **Python-side Conversion to** `dictConfig` **Schema:** The Rust-parsed data
     is returned to Python. The Python `fileConfig` function converts this

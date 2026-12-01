@@ -2924,11 +2924,13 @@ raw input, not the expanded result. See
 `read_file_bytes` opens the source once, checks `file_type().is_file()` on that
 opened handle, and passes the handle to `read_bounded`. Checking the handle
 rather than the path avoids a check/open race, while following the open keeps
-symlinks to regular files working. `read_bounded` reserves a buffer of
-`limit + 1` bytes once and reads through `Take`, so neither the bytes consumed
-nor the buffer capacity can pass the inclusive 1 MiB budget; a `Vec` allowed to
-grow would double past it. `TooLarge` maps to `RuntimeError`, and other
-filesystem failures map to `FileNotFoundError` or `OSError` as before.
+symlinks to regular files working. `read_bounded` reads through `Take` at
+`limit + 1` bytes: the one extra byte distinguishes a source exactly at the
+inclusive 1 MiB budget from an oversized one. The buffer is reserved once at
+that same size, so vector growth cannot double capacity past it, and `TooLarge`
+maps to `RuntimeError`. Other filesystem failures map to `FileNotFoundError` or
+`OSError` as before. Physical allocation may still exceed the request through
+allocator rounding.
 
 The named boundary cases live in `file_config_tests.rs`, with generated range
 properties in `file_config_property_tests.rs`. See
