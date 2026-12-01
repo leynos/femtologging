@@ -18,12 +18,13 @@ errors and critical events to an alerts sink. Raising the logger threshold
 removes lower-severity records from both destinations. A handler threshold must
 therefore be independent of the logger threshold.
 
-At baseline `c2e5f6b8`, `femtologging/config.py` rejects handler `level` in
+At baseline `161cf13973ed256d4a87a069906c383bc48f5ac5`,
+`femtologging/config.py` rejects handler `level` in
 `_validate_unsupported_features`; `file_config.py` rejects the same option in
 `_check_unsupported_handler_options`. `LevelFilterBuilder.with_max_level`
 implements an upper bound, not a minimum severity. The [user's guide][users]
-describes this limitation. The migration guide cited by the issue is on the
-[draft migration branch][migration], not this baseline.
+describes this limitation. The merged [migration guide][migration] explains why
+moving a handler threshold onto its logger changes sibling destinations.
 
 There is already a supported exception: `StdlibHandlerAdapter.handle_record`
 checks the wrapped Python handler's level after converting native levels to
@@ -209,6 +210,28 @@ obligations, not checks passed by this documentation change.
    does the design issue meet its acceptance criteria. Production work occurs
    in separate pull requests.
 
+## Baseline reconciliation after rebase
+
+The 2026-12-01 rebase incorporates #718 and #710 at
+`161cf13973ed256d4a87a069906c383bc48f5ac5`. The migration guide is now part of
+the baseline, so its reference is local rather than a draft-branch link.
+
+The future implementation must preserve the safe, fork-aware dispatcher
+publication in [ADR-0007][dispatcher]: pool and shard references use `ArcSwap`,
+and startup failure returns `DispatcherError`. Adding threshold state must not
+restore raw-pointer publication, add a lock to pool or shard publication, or
+turn resource refusal into a panic. The producer selection seam remains the
+appropriate place for the new check; the threshold decision does not require
+changing dispatcher publication.
+
+The stricter Rust lint baseline and builder requirements in
+[ADR-0011][builders] apply to the future implementation and its tests.
+`FemtoLevel::as_str` remains the canonical spelling table; threshold parsing
+must use the fallible `FromStr` or `parse_py` path, not `parse_or_warn`, whose
+fallback to `INFO` would violate HT-5. No runtime change or new dependency is
+needed for this documentation reconciliation. The decision remains proposed;
+rebasing does not accept the ADR or authorize RFC and roadmap work.
+
 ## Outstanding decisions
 
 Maintainer acceptance of this proposed direction and scope remains pending. The
@@ -217,10 +240,12 @@ roadmap work is authorized. Neither a draft PR nor an automated review
 constitutes that acceptance.
 
 [issue]: https://github.com/leynos/femtologging/issues/727
-[migration]: https://github.com/leynos/femtologging/blob/4-2-2-migration-guidance-for-existing-picologging-adopters/docs/picologging-migration-guide.md
+[migration]: ../picologging-migration-guide.md
 [users]: ../users-guide.md
 [filters]: adr-0003-python-stdlib-filter-parity.md
 [interim]: https://github.com/leynos/femtologging/pull/740
+[dispatcher]: adr-0007-bounded-logger-cardinality-and-shared-dispatch.md
+[builders]: adr-0011-builder-setter-const-contract.md
 
 [^1]: [CPython 3.13.0 logging implementation](https://github.com/python/cpython/blob/v3.13.0/Lib/logging/__init__.py),
     `Logger.callHandlers`.
