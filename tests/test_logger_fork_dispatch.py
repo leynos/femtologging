@@ -188,10 +188,11 @@ class _ActiveDispatcher:
             )
 
     def stop(self) -> None:
-        """Ask both threads to finish and wait for them."""
+        """Ask every started thread to finish and wait for it."""
         self._stop.set()
         for thread in self._threads:
-            thread.join(timeout=5)
+            if thread.is_alive():
+                thread.join(timeout=5)
 
     def _log_until_stopped(self, ready: threading.Event) -> None:
         """Keep dispatching until stopped, signalling after the first record."""
@@ -271,10 +272,10 @@ def test_a_child_progresses_while_the_parent_is_dispatching() -> None:
     logger = get_logger("fork.active")
     logger.add_handler(_DiscardHandler())
     dispatcher = _ActiveDispatcher(logger)
-    dispatcher.start()
     read_fd, write_fd = os.pipe()
     delivered = b""
     try:
+        dispatcher.start()
         _fork_until_children_progress(logger, write_fd)
         os.close(write_fd)
         write_fd = -1
@@ -328,13 +329,15 @@ def test_a_child_progresses_while_a_parent_holds_a_shard_guard() -> None:
     logger.add_handler(_DiscardHandler())
     logger.info("warm")
     assert logger.flush_handlers(), "the warm-up flush must succeed"
-    arm_fork_guard_for_test()
-    holder = threading.Thread(target=lambda: logger.info("hold the guard"), daemon=True)
-    holder.start()
-    _wait_until_guard_entered()
     read_fd, write_fd = os.pipe()
     delivered = b""
+    holder = threading.Thread(target=lambda: logger.info("hold the guard"), daemon=True)
+    holder_started = False
     try:
+        arm_fork_guard_for_test()
+        holder.start()
+        holder_started = True
+        _wait_until_guard_entered()
         child_pid = os.fork()
         if child_pid == 0:
             try:
@@ -346,12 +349,17 @@ def test_a_child_progresses_while_a_parent_holds_a_shard_guard() -> None:
             "the child must progress while the parent holds a shard guard"
         )
     finally:
+        # Disarm first so no later caller parks, then wake any caller that did.
+        disarm_fork_guard_for_test()
         release_fork_guard_for_test()
-        holder.join(timeout=5)
+        if holder_started:
+            holder.join(timeout=5)
         os.close(write_fd)
         delivered = _read_until_writers_close(read_fd)
         os.close(read_fd)
-    assert not holder.is_alive(), "the parent caller must leave the shard load"
+    assert not holder_started or not holder.is_alive(), (
+        "the parent caller must leave the shard load"
+    )
     assert b"fork.guard.child:guard child delivered" in delivered, (
         "the child must deliver its record after the guarded fork"
     )

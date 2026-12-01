@@ -47,13 +47,6 @@
 
 use pyo3::prelude::*;
 
-// Under `--cfg loom` both publication sites are compiled out, so Cargo's
-// unused-dependency check sees `arc-swap` as unused in that configuration.
-// Naming the crate keeps the Loom lane warning-free without compiling any
-// publication code.
-#[cfg(loom)]
-use arc_swap as _;
-
 // Core modules (always compiled)
 mod config;
 pub mod exception_schema;

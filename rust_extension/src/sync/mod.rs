@@ -26,6 +26,13 @@
 
 use std::time::Duration;
 
+// Under `--cfg loom` both `ArcSwap` publication sites are compiled out, so
+// Cargo's unused-dependency check sees `arc-swap` as unused in that
+// configuration. Naming the crate here keeps the Loom lane warning-free
+// without compiling any publication code.
+#[cfg(loom)]
+use arc_swap as _;
+
 pub(crate) use crossbeam_channel::{RecvError, RecvTimeoutError, SendTimeoutError, TrySendError};
 
 #[cfg(not(loom))]
