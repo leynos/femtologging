@@ -56,7 +56,7 @@ fn queue_python_record(
         FemtoLevel::Info,
         pyo3::types::PyString::new(py, "queued before manager flush").as_any(),
         &pyo3::types::PyTuple::empty(py),
-        "%".to_owned(),
+        "%",
         None,
         None,
         None,

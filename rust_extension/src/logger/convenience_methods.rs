@@ -67,7 +67,7 @@ impl FemtoLogger {
     /// already being emitted.
     #[pyo3(
         name = "log",
-        signature = (level, message, /, *args, message_style=String::from("%"), exc_info=None, stack_info=false, extra=None),
+        signature = (level, message, /, *args, message_style="%", exc_info=None, stack_info=false, extra=None),
         text_signature = "(self, level, message, /, *args, message_style='%', exc_info=None, stack_info=False, extra=None)"
     )]
     #[cfg_attr(
@@ -91,7 +91,7 @@ impl FemtoLogger {
         level: FemtoLevel,
         message: &Bound<'_, PyAny>,
         args: &Bound<'_, PyTuple>,
-        message_style: String,
+        message_style: &str,
         exc_info: Option<&Bound<'_, PyAny>>,
         stack_info: Option<bool>,
         extra: Option<&Bound<'_, PyAny>>,
@@ -102,7 +102,7 @@ impl FemtoLogger {
             // gate, so a disabled call still reports a bad selector or a bad
             // ``extra`` mapping rather than silently succeeding.
             let metadata = prepare_context(py, extra)?;
-            let style = MessageStyle::from_name(&message_style)?;
+            let style = MessageStyle::from_name(message_style)?;
             if self.refuse_if_disabled() || !self.is_enabled_for(level) {
                 return Ok(None);
             }
@@ -120,7 +120,7 @@ impl FemtoLogger {
                 args,
                 style,
             };
-            self.py_log_with_boundary(py, call, context)
+            self.py_log_with_boundary(py, &call, context)
         };
         #[cfg(not(feature = "python"))]
         let result = {
@@ -138,7 +138,7 @@ impl FemtoLogger {
                     ..Default::default()
                 },
             );
-            let _ = (&message_style, args, exc_info, stack_info, extra);
+            let _ = (message_style, args, exc_info, stack_info, extra);
             Ok(self.log_record_with_capture(record, |_| {}))
         };
         result
@@ -162,7 +162,7 @@ macro_rules! log_method {
             /// validating context or capturing exception and stack data.
             #[pyo3(
                         name = $py_name,
-                        signature = (message, /, *args, message_style=String::from("%"), exc_info=None, stack_info=false, extra=None),
+                        signature = (message, /, *args, message_style="%", exc_info=None, stack_info=false, extra=None),
                         text_signature = "(self, message, /, *args, message_style='%', exc_info=None, stack_info=False, extra=None)"
                     )]
             pub fn $fn_name(
@@ -170,7 +170,7 @@ macro_rules! log_method {
                 py: Python<'_>,
                 message: &Bound<'_, PyAny>,
                 args: &Bound<'_, PyTuple>,
-                message_style: String,
+                message_style: &str,
                 exc_info: Option<&Bound<'_, PyAny>>,
                 stack_info: Option<bool>,
                 extra: Option<&Bound<'_, PyAny>>,
@@ -324,7 +324,7 @@ impl FemtoLogger {
     /// validating context or capturing exception and stack data.
     #[pyo3(
         name = "_exception_impl",
-        signature = (message, /, *args, message_style=String::from("%"), exc_info=None, stack_info=false),
+        signature = (message, /, *args, message_style="%", exc_info=None, stack_info=false),
         text_signature = "(self, message, /, *args, message_style='%', exc_info=True, stack_info=False)"
     )]
     // @codescene(disable:"Excess Number of Function Arguments") the parameters
@@ -334,7 +334,7 @@ impl FemtoLogger {
         py: Python<'_>,
         message: &Bound<'_, PyAny>,
         args: &Bound<'_, PyTuple>,
-        message_style: String,
+        message_style: &str,
         exc_info: Option<&Bound<'_, PyAny>>,
         stack_info: Option<bool>,
     ) -> PyResult<Option<String>> {

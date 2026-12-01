@@ -82,7 +82,7 @@ struct MessageRequest<'a, 'py> {
 fn log_at_level(
     py: Python<'_>,
     level: FemtoLevel,
-    request: MessageRequest<'_, '_>,
+    request: &MessageRequest<'_, '_>,
     name: Option<&str>,
 ) -> PyResult<Option<String>> {
     let logger_name = name.unwrap_or(DEFAULT_LOGGER_NAME);
@@ -113,7 +113,7 @@ fn log_at_level(
         args: request.args,
         style: request.style,
     };
-    logger_ref.py_log_with_boundary(py, call, context)
+    logger_ref.py_log_with_boundary(py, &call, context)
 }
 
 /// Validate a Python task-local logging context before it becomes active.
@@ -134,10 +134,10 @@ macro_rules! module_log_function {
         #[doc = $doc]
         #[pyfunction]
         #[pyo3(
-                    name = $py_name,
-                    signature = (message, /, *args, message_style = String::from("%"), name = None),
-                    text_signature = "(message, /, *args, message_style='%', name=None)"
-                )]
+                            name = $py_name,
+                            signature = (message, /, *args, message_style = "%", name = None),
+                            text_signature = "(message, /, *args, message_style='%', name=None)"
+                        )]
         // @codescene(disable:"Excess Number of Function Arguments") the
         // parameters are the public Python signature; grouping them would
         // change the API.
@@ -145,14 +145,14 @@ macro_rules! module_log_function {
             py: Python<'_>,
             message: &Bound<'_, PyAny>,
             args: &Bound<'_, PyTuple>,
-            message_style: String,
+            message_style: &str,
             name: Option<&str>,
         ) -> PyResult<Option<String>> {
-            let style = MessageStyle::from_name(&message_style)?;
+            let style = MessageStyle::from_name(message_style)?;
             log_at_level(
                 py,
                 $level,
-                MessageRequest {
+                &MessageRequest {
                     message,
                     args,
                     style,

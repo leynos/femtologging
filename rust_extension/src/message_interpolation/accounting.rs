@@ -261,13 +261,23 @@ impl OutputAccumulator {
             let wanted = remaining.min(byte_len(chunk)?);
             let cut = scalar_boundary_at_or_before(chunk, to_usize(wanted)?);
             if cut > 0 {
-                let prefix = chunk[..cut].to_owned();
+                // `cut` comes from a scalar-boundary walk, so `get` always
+                // yields a prefix; the guard keeps the panic-free lint happy
+                // without an unchecked slice.
+                let prefix = chunk
+                    .get(..cut)
+                    .ok_or(AccountingError::ArithmeticOverflow)?
+                    .to_owned();
                 let prefix_bytes = byte_len(&prefix)?;
                 self.reserve_and_append(prefix_bytes, &prefix)?;
             }
         } else {
             let kept = scalar_boundary_at_or_before(&self.text, to_usize(content_capacity)?);
-            let removed = charged - byte_len(&self.text[..kept])?;
+            let kept_text = self
+                .text
+                .get(..kept)
+                .ok_or(AccountingError::ArithmeticOverflow)?;
+            let removed = charged - byte_len(kept_text)?;
             self.budget
                 .release(ByteCount::new(removed))
                 .map_err(|_| AccountingError::OverRelease)?;

@@ -28,6 +28,7 @@ Feature: Published first-run examples
       | picologging-after-config-boundary |
       | picologging-after-shutdown        |
       | picologging-after-drops           |
+
   Scenario Outline: A published message example runs
     Given the published example "<example>"
     When I run it in a fresh interpreter
