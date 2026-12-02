@@ -302,3 +302,45 @@ def test_multibyte_non_string_output_reaches_the_limit(
     truncated = len(payload.encode("utf-8")) > MESSAGE_LIMIT_BYTES
     delta = logger.get_message_truncations() - truncations_before
     assert delta == int(truncated), "the truncation counter must track clipping"
+
+
+def test_all_four_utf8_widths_reach_the_clipped_output(logger: FemtoLogger) -> None:
+    """One payload exercises one-, two-, three-, and four-byte scalars.
+
+    The generated property covers widths statistically; this fixed case makes
+    the width coverage explicit and asserts both counter deltas at the boundary.
+    """
+    widths = ["a", "é", "€", "😀"]
+    alphabet = "".join(widths)
+    observed_widths = {len(scalar.encode("utf-8")) for scalar in alphabet}
+    assert observed_widths == {1, 2, 3, 4}, "the alphabet must span every width"
+
+    filler = "€" * ((MESSAGE_LIMIT_BYTES - 16) // 3)
+    payload = filler + alphabet * 4
+    expected = _expected_oracle(payload, MESSAGE_LIMIT_BYTES)
+
+    class Message:
+        """A non-string message spanning every UTF-8 width."""
+
+        def __init__(self, value: str) -> None:
+            """Store the text this message renders."""
+            self.value = value
+
+        def __str__(self) -> str:
+            """Return the stored text, or empty text when unset."""
+            return self.value or ""
+
+    truncations_before = logger.get_message_truncations()
+    errors_before = logger.get_message_format_errors()
+    rendered = record_message(logger.info(Message(payload)))
+    assert rendered == expected, "the clipped text must match the design oracle"
+    assert rendered.endswith(MARKER), "the overflow must be clipped"
+    assert len(rendered.encode("utf-8")) <= MESSAGE_LIMIT_BYTES, (
+        'len(rendered.encode("utf-8")) <= MESSAGE_LIMIT_... should hold'
+    )
+    assert logger.get_message_truncations() == truncations_before + 1, (
+        "logger.get_message_truncations() == truncations... should hold"
+    )
+    assert logger.get_message_format_errors() == errors_before, (
+        "logger.get_message_format_errors() == errors_be... should hold"
+    )

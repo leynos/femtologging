@@ -17,7 +17,8 @@ use rstest::fixture;
 use rstest_bdd_macros::{given, scenario, then, when};
 
 use crate::message_interpolation::accounting::{
-    Disposition, OutputAccumulator, TRUNCATION_MARKER, TRUNCATION_SUFFIX_BYTES, TemplateBudget,
+    AccountingError, Disposition, OutputAccumulator, TRUNCATION_MARKER, TRUNCATION_SUFFIX_BYTES,
+    TemplateBudget,
 };
 
 /// The world shared by the accounting scenarios.
@@ -72,7 +73,13 @@ fn template_admitted(world: &AccountingWorld, bytes: u64) {
 fn reserve_bytes(world: &AccountingWorld, bytes: u64) {
     let mut template = world.template.borrow_mut();
     let budget = template.get_or_insert_with(TemplateBudget::new);
-    let _ = budget.admit(bytes);
+    // The scenario exists to show a refused reservation leaves the charge
+    // alone, so the refusal itself must be asserted rather than discarded.
+    assert_eq!(
+        budget.admit(bytes),
+        Err(AccountingError::CapacityExceeded),
+        "the scenario expects the reservation to be refused"
+    );
 }
 
 #[when("the accumulator retains a prefix and appends the truncation marker")]
