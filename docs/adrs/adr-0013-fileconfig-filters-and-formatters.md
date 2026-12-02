@@ -32,7 +32,7 @@ checked on 2026-12-01; it retains the filter limitation.[^1] This establishes
 schema ancestry, not a promise to reproduce all CPython rendering or execution
 semantics.
 
-The repository baseline is commit `c2e5f6b8e4811cfe875a964a18b711d71571face`:
+The repository baseline is commit `161cf13973ed256d4a87a069906c383bc48f5ac5`:
 
 - [`file_config.py`](../../femtologging/file_config.py) delegates bounded file
   reading and INI parsing to
@@ -62,6 +62,30 @@ wiring. Its merged presence does not establish implementation or acceptance.
 Existing [roadmap task 3.5.7][layout-task] owns that wiring, and task 3.5.9
 owns network handler layout rejection. This decision must not create competing
 ownership for either capability.
+
+## Baseline reconciliation after rebase
+
+The 2026-12-01 rebase incorporates the Rust safety and lint baseline from
+[PR #710](https://github.com/leynos/femtologging/pull/710) and the picologging
+migration guidance from
+[PR #718](https://github.com/leynos/femtologging/pull/718). The INI parser's
+borrowed error arguments and string conversions preserve its parsing and
+resource-limit contracts; no competing parser or compatibility wrapper is
+needed. Future Rust changes must retain the manifest's `unsafe_code` ban and
+panic-style Clippy checks, as described in the
+[developer guide](../developers-guide.md).
+
+Reuse
+[Translate configuration](../picologging-migration-guide.md#5-translate-configuration)
+for the dictionary migration route and factory trust boundary. Extend that
+guide when formatter support lands, so its current INI limitation does not
+become stale. Its handler-level migration caveat is also applicable:
+`LevelFilterBuilder.with_max_level()` accepts records at or below its threshold
+and must not be presented as a replacement for a minimum handler level. Future
+migration examples must use the existing documentation-example harness;
+Before/After examples require both source and target checks. No source-side
+example changes in this ADR. These upstream requirements refine the RFC handoff
+without changing the proposed narrower INI scope or acceptance gates.
 
 ## Decision drivers
 
