@@ -484,11 +484,17 @@ children — keep the logger at the lower level and filter the handler instead:
 
 - A `PythonCallbackFilterBuilder` on the handler can reject everything below
   `ERROR`, which is the general route for an "at or above" threshold.
-  `LevelFilterBuilder` does **not** do this: `with_max_level()` accepts records
-  at or _below_ its level, so it suits a quiet sink rather than an alerts one.
+  `LevelFilterBuilder` does **not** do this in 0.2.0-beta1: `with_max_level()`
+  accepts records at or _below_ its level, so it suits a quiet sink rather than
+  an alerts one.
 - A standard-library handler wrapped in `StdlibHandlerAdapter` keeps its own
   `level`, and the adapter compares each record against it, so the wrapped
   handler still filters independently.
+
+The first release after 0.2.0-beta1 adds
+`LevelFilterBuilder().with_min_level(level)`, which accepts records at or above
+`level` and forms an inclusive band with `with_max_level()`. It is not
+available in the beta1 release this guide targets.
 
 See
 [Filter every record a handler receives](users-guide.md#filter-every-record-a-handler-receives).

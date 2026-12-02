@@ -27,8 +27,9 @@ python -m pip install "femtologging==0.2.0b1"
 
 The 0.2.0b1 beta predates some changes in this guide, including the
 timed-rotating exception normalization in
-[task 25](#25-catch-runtimeerror-from-the-timed-rotating-handler). That task's
-examples run against the source that contains this guide, not the beta.
+[task 25](#25-catch-runtimeerror-from-the-timed-rotating-handler) and the
+`with_min_level` filter bound in [task 22](#22-adopt-the-new-features). This
+guide's examples run against the source that contains it, not the beta.
 
 The beta has one known issue: close each socket or HTTP handler from a single
 thread, because a second thread's `flush()` or `close()` on the same handler
@@ -775,6 +776,10 @@ Everything in this section is additive, so existing logging calls keep working.
 - **`%`-style formatters.** `FormatterBuilder` now works, directly or by name
   through `ConfigBuilder` and `dictConfig()`. See
   [Format output](users-guide.md#format-output).
+- **Level filter bounds.** `LevelFilterBuilder().with_min_level(level)` accepts
+  records at or above a level, and setting both bounds accepts the inclusive
+  band between them. See
+  [Filter and enrich records](users-guide.md#filter-and-enrich-records).
 - **Callback filters.** `PythonCallbackFilterBuilder` turns a callable, or an
   object with a `filter(record)` method, into a filter, and `dictConfig()`
   accepts the `"()"` factory syntax. See

@@ -283,7 +283,8 @@ classDiagram
     }
 
     class LevelFilter {
-        +FemtoLevel max_level
+        +Option~FemtoLevel~ min_level
+        +Option~FemtoLevel~ max_level
         +should_log(record: &FemtoLogRecord) bool
     }
 
