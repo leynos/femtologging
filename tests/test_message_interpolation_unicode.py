@@ -207,7 +207,9 @@ def _trim_to_capacity(kept: bytearray, capacity: int) -> str:
         A valid UTF-8 prefix whose byte length is at most ``capacity``.
     """
     cut = min(len(kept), capacity)
-    while cut > 0 and (kept[cut] & 0xC0) == 0x80:
+    # `cut` may equal `len(kept)`, which is already a boundary; only a cut
+    # inside the buffer can land on a continuation byte.
+    while 0 < cut < len(kept) and (kept[cut] & 0xC0) == 0x80:
         cut -= 1
     return kept[:cut].decode("utf-8")
 
@@ -235,3 +237,30 @@ def _scalar_order_expectation(payload: str, limit: int) -> str | None:
             return _trim_to_capacity(kept, capacity) + MARKER
         kept.extend(encoded)
     return kept.decode("utf-8")
+
+
+def test_multibyte_scalar_then_surrogate_at_the_boundary(logger: FemtoLogger) -> None:
+    """A multibyte overflow followed by a surrogate truncates, not fails.
+
+    The emoji is the first scalar that does not fit, so overflow is established
+    before the surrogate in the tail; the surrogate must be ignored and the
+    retained prefix must end on a scalar boundary.
+    """
+    errors_before = logger.get_message_format_errors()
+    truncations_before = logger.get_message_truncations()
+    payload = "a" * (MESSAGE_LIMIT_BYTES - 3) + "\U0001f600" + "\ud800"
+    message = record_message(logger.info("%s", payload))
+    assert message is not None, "the call must succeed with a clipped message"
+    assert message.endswith(MARKER), "the overflow must be clipped"
+    assert len(message.encode("utf-8")) <= MESSAGE_LIMIT_BYTES, (
+        "the clipped message must fit the limit"
+    )
+    assert message[:-3].encode("utf-8").decode("utf-8") == message[:-3], (
+        "the retained prefix must be valid UTF-8"
+    )
+    assert logger.get_message_format_errors() == errors_before, (
+        "the ignored tail surrogate must not count as a formatting error"
+    )
+    assert logger.get_message_truncations() == truncations_before + 1, (
+        "logger.get_message_truncations() == truncations... should hold"
+    )
