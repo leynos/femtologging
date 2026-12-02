@@ -18,7 +18,6 @@ mod properties;
 #[path = "chunking.rs"]
 mod chunking;
 
-#[cfg(feature = "python")]
 #[path = "behaviour.rs"]
 mod behaviour;
 

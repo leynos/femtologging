@@ -262,3 +262,43 @@ def test_non_string_output_boundary_is_reached(logger: FemtoLogger) -> None:
     assert len(clipped.encode("utf-8")) == MESSAGE_LIMIT_BYTES, (
         'len(clipped.encode("utf-8")) == MESSAGE_LIMIT_B... should hold'
     )
+
+
+@settings(max_examples=40, deadline=None)
+@given(
+    text=st.text(alphabet=st.sampled_from(["a", "é", "€", "😀"]), max_size=40),
+    pad=st.integers(min_value=-8, max_value=8),
+)
+def test_multibyte_non_string_output_reaches_the_limit(
+    logger: FemtoLogger, text: str, pad: int
+) -> None:
+    """A generated multibyte non-string message is clipped at a scalar boundary.
+
+    Two-byte, three-byte, and four-byte scalars pad the rendering to the output
+    limit, so the generated case can overflow and the cut can land inside a
+    multibyte scalar.
+    """
+    budget = max(0, MESSAGE_LIMIT_BYTES - len(text.encode("utf-8")) + pad)
+    payload = "€" * (budget // 3) + text
+    expected = _expected_oracle(payload, MESSAGE_LIMIT_BYTES)
+
+    class Message:
+        """A non-string message wrapping generated multibyte text."""
+
+        def __init__(self, value: str) -> None:
+            """Store the text this message renders."""
+            self.value = value
+
+        def __str__(self) -> str:
+            """Return the stored text, or empty text when unset."""
+            return self.value or ""
+
+    truncations_before = logger.get_message_truncations()
+    rendered = record_message(logger.info(Message(payload)))
+    assert rendered == expected, "the clipped text must match the design oracle"
+    assert len(rendered.encode("utf-8")) <= MESSAGE_LIMIT_BYTES, (
+        'len(rendered.encode("utf-8")) <= MESSAGE_LIMIT_... should hold'
+    )
+    truncated = len(payload.encode("utf-8")) > MESSAGE_LIMIT_BYTES
+    delta = logger.get_message_truncations() - truncations_before
+    assert delta == int(truncated), "the truncation counter must track clipping"

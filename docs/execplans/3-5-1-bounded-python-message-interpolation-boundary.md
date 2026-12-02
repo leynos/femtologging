@@ -748,6 +748,15 @@ contract, property generator, or gate to stay inside a tolerance.
   parameters became borrows or `&str` so the new `needless_pass_by_value` rule
   holds. The rebase's one conflict was additive in the documentation-example
   feature file and both scenario outlines were kept.
+- [x] (2026-12-02) Fourth assessment repair round. CodeRabbit found no
+  further production correctness defect. A test-oracle bounds bug was fixed:
+  the scalar-order oracle indexed `kept` when the cut equalled its length, so a
+  multibyte overflow followed by a surrogate raised `IndexError`; the case is
+  now a fixed witness asserting the retained prefix, marker, and counter
+  deltas. The accounting behavioural scenarios now run in the native lane
+  (three scenarios pass without the `python` feature), and a generated
+  multibyte property pads a non-string rendering with two-, three-, and
+  four-byte scalars to reach the output limit.
 - [x] (2026-12-01) Third assessment repair round. A `str` subclass's
   `__len__` could reach the boundary through `PyAnyMethods::len`; code-point
   length now uses `PyStringMethods::code_point_len`, which reads the storage.
