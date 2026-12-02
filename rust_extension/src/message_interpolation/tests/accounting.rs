@@ -253,6 +253,119 @@ fn every_transition_class_is_witnessed() {
     );
 }
 
+/// The limit every table sequence uses.
+const TABLE_LIMIT: u64 = 8;
+
+/// The outcome classes the accounting model distinguishes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SequenceClass {
+    /// Nothing charged, nothing appended.
+    Empty,
+    /// Charged to the limit with no marker.
+    ExactFit,
+    /// Refused, leaving the charge unchanged.
+    Rejected,
+    /// A charge that fits but is neither empty nor the exact limit.
+    PartialCharge,
+    /// The same refusal repeated without state change.
+    RepeatedRejection,
+    /// Every charge released, leaving a zero balance.
+    BalancedRelease,
+}
+
+/// One table row: expected class, refused-attempt count, and the operations
+/// to apply in order (`true` reserves, `false` releases).
+struct SequenceCase(SequenceClass, usize, Vec<(bool, u64)>);
+
+/// Attempt one reservation, asserting that a refusal leaves the charge
+/// unchanged; return one when refused and zero when accepted.
+fn count_refusal(budget: &mut TemplateBudget, bytes: u64) -> usize {
+    let before = budget.charged();
+    let refused = budget.admit(bytes).is_err();
+    if refused {
+        assert_eq!(
+            budget.charged(),
+            before,
+            "a refused reservation must not change the charge"
+        );
+    }
+    usize::from(refused)
+}
+
+/// Apply every operation and return the refusal count and whether the balance
+/// returned to zero after a successful release.
+fn apply_operations(budget: &mut TemplateBudget, operations: &[(bool, u64)]) -> (usize, bool) {
+    let mut failures = 0_usize;
+    let mut balanced = false;
+    for (is_reserve, bytes) in operations {
+        if *is_reserve {
+            failures += count_refusal(budget, *bytes);
+        } else {
+            balanced = budget.release(*bytes).is_ok() && budget.charged() == 0;
+        }
+    }
+    (failures, balanced)
+}
+
+/// Name the class a finished sequence state belongs to.
+fn classify_outcome(
+    balanced: bool,
+    saw_rejection: bool,
+    charged: u64,
+    limit: u64,
+) -> SequenceClass {
+    match (balanced, saw_rejection, charged) {
+        (true, _, _) => SequenceClass::BalancedRelease,
+        (false, true, 0) => SequenceClass::Rejected,
+        (false, true, _) => SequenceClass::RepeatedRejection,
+        (false, false, 0) => SequenceClass::Empty,
+        (false, false, charged) if charged == limit => SequenceClass::ExactFit,
+        (false, false, _) => SequenceClass::PartialCharge,
+    }
+}
+
+/// The class a sequence reaches and how many attempts it refused.
+///
+/// Each refused reservation is checked on the spot, and the attempt count lets
+/// the table show that a repeated-rejection sequence really refused twice.
+fn classify(limit: u64, operations: &[(bool, u64)]) -> (SequenceClass, usize) {
+    let mut budget = TemplateBudget::with_limit(limit);
+    let (failures, balanced) = apply_operations(&mut budget, operations);
+    let class = classify_outcome(balanced, failures > 0, budget.charged(), limit);
+    (class, failures)
+}
+
+/// The generated-style families the plan enumerates, as concrete sequences.
+fn class_cases() -> [SequenceCase; 6] {
+    [
+        SequenceCase(SequenceClass::Empty, 0, vec![]),
+        SequenceCase(SequenceClass::ExactFit, 0, vec![(true, 8)]),
+        SequenceCase(SequenceClass::Rejected, 1, vec![(true, 9)]),
+        SequenceCase(SequenceClass::PartialCharge, 0, vec![(true, 5)]),
+        SequenceCase(
+            SequenceClass::RepeatedRejection,
+            2,
+            vec![(true, 5), (true, 4), (true, 4)],
+        ),
+        SequenceCase(
+            SequenceClass::BalancedRelease,
+            0,
+            vec![(true, 8), (false, 8)],
+        ),
+    ]
+}
+
+/// Assert one table row against the production classifier.
+fn assert_case(case: &SequenceCase) {
+    let (expected, expected_failures, operations) = (&case.0, case.1, &case.2);
+    assert_eq!(
+        classify(TABLE_LIMIT, operations),
+        (*expected, expected_failures),
+        "sequence {operations:?} should reach {expected:?} after {} refusal(s)",
+        expected_failures
+    );
+}
+
 /// A table of generated-style sequences, each with its asserted class.
 ///
 /// These are the families the plan enumerates — empty, exact fit, rejected,
@@ -263,107 +376,17 @@ fn every_transition_class_is_witnessed() {
 /// reached; this table does.
 #[test]
 fn generated_sequence_class_table() {
-    use crate::message_interpolation::accounting::TemplateBudget;
-
-    /// The outcome classes the accounting model distinguishes.
-    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-    enum Class {
-        /// Nothing charged, nothing appended.
-        Empty,
-        /// Charged to the limit with no marker.
-        ExactFit,
-        /// Refused, leaving the charge unchanged.
-        Rejected,
-        /// A charge that fits but is neither empty nor the exact limit.
-        PartialCharge,
-        /// The same refusal repeated without state change.
-        RepeatedRejection,
-        /// Every charge released, leaving a zero balance.
-        BalancedRelease,
+    for case in class_cases() {
+        assert_case(&case);
     }
+    witness_trim_class();
+}
 
-    /// Attempt one reservation, asserting that a refusal leaves the charge
-    /// unchanged; return one when refused and zero when accepted.
-    fn count_refusal(budget: &mut TemplateBudget, bytes: u64) -> usize {
-        let before = budget.charged();
-        let refused = budget.admit(bytes).is_err();
-        if refused {
-            assert_eq!(
-                budget.charged(),
-                before,
-                "a refused reservation must not change the charge"
-            );
-        }
-        usize::from(refused)
-    }
-
-    /// Apply every operation and return the refusal count and whether the
-    /// balance returned to zero after a successful release.
-    fn apply_operations(budget: &mut TemplateBudget, operations: &[(bool, u64)]) -> (usize, bool) {
-        let mut failures = 0_usize;
-        let mut balanced = false;
-        for (is_reserve, bytes) in operations {
-            if *is_reserve {
-                failures += count_refusal(budget, *bytes);
-            } else {
-                balanced = budget.release(*bytes).is_ok() && budget.charged() == 0;
-            }
-        }
-        (failures, balanced)
-    }
-
-    /// Name the class a finished sequence state belongs to.
-    fn classify_outcome(balanced: bool, saw_rejection: bool, charged: u64, limit: u64) -> Class {
-        match (balanced, saw_rejection, charged) {
-            (true, _, _) => Class::BalancedRelease,
-            (false, true, 0) => Class::Rejected,
-            (false, true, _) => Class::RepeatedRejection,
-            (false, false, 0) => Class::Empty,
-            (false, false, charged) if charged == limit => Class::ExactFit,
-            (false, false, _) => Class::PartialCharge,
-        }
-    }
-
-    /// The class a sequence reaches and how many attempts it refused.
-    ///
-    /// Each refused reservation is checked on the spot, and the attempt count
-    /// lets the table show that a repeated-rejection sequence really refused
-    /// twice.
-    fn classify(limit: u64, operations: &[(bool, u64)]) -> (Class, usize) {
-        let mut budget = TemplateBudget::with_limit(limit);
-        let (failures, balanced) = apply_operations(&mut budget, operations);
-        let class = classify_outcome(balanced, failures > 0, budget.charged(), limit);
-        (class, failures)
-    }
-
-    let cases = [
-        (Class::Empty, 0_usize, 8_u64, vec![]),
-        (Class::ExactFit, 0, 8, vec![(true, 8)]),
-        (Class::Rejected, 1, 8, vec![(true, 9)]),
-        (Class::PartialCharge, 0, 8, vec![(true, 5)]),
-        (
-            Class::RepeatedRejection,
-            2,
-            8,
-            vec![(true, 5), (true, 4), (true, 4)],
-        ),
-        (Class::BalancedRelease, 0, 8, vec![(true, 8), (false, 8)]),
-    ];
-    for (expected, expected_failures, limit, operations) in cases {
-        assert_eq!(
-            classify(limit, &operations),
-            (expected, expected_failures),
-            "sequence {:?} should reach {:?} after {} refusal(s)",
-            operations,
-            expected,
-            expected_failures
-        );
-    }
-
-    // The trim class keeps the longest scalar-aligned prefix and charges the
-    // marker, which the text accumulator witnesses directly.
-    let mut trimmed = OutputAccumulator::with_limit(8);
+/// The trim class keeps the longest scalar-aligned prefix and charges the
+/// marker, which the text accumulator witnesses directly.
+fn witness_trim_class() {
+    let mut trimmed = OutputAccumulator::with_limit(TABLE_LIMIT);
     trimmed.push_chunk("abcdefghi").expect("overflow truncates");
     assert_eq!(trimmed.text(), "abcde...");
-    assert_eq!(trimmed.charged(), 8);
+    assert_eq!(trimmed.charged(), TABLE_LIMIT);
 }
