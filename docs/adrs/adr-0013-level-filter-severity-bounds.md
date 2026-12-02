@@ -87,11 +87,12 @@ the handler itself.
   a callback filter.
 - Impossible configurations fail when the builder is built, not when the first
   record is offered.
-- Named tests pin the alerts, band, missing-bound and inverted-band cases; two
-  `proptest` properties check the accept rule and build-success condition over
-  every optional bound pair, and `tests/test_filters.py` carries the Python
-  named cases, the serialized form, and a `hypothesis` property over the
-  optional bounds.
+- Named cases pin the alerts, band, missing-bound and inverted-band examples;
+  two `proptest` properties sample the accept rule and build-success condition,
+  a deterministic test checks all 49 optional bound pairs and all 294
+  pair/level combinations, and `tests/test_filters.py` carries the Python named
+  cases, the serialized form, a `hypothesis` property and an exhaustive pair
+  check.
 - A future per-handler threshold may supersede this filter; its ADR must record
   that supersession.
 

@@ -126,16 +126,24 @@ mod tests {
         FemtoLogRecord::new("core", level, "msg")
     }
 
+    /// Every severity, least to most severe.
+    const LEVELS: [FemtoLevel; 6] = [
+        FemtoLevel::Trace,
+        FemtoLevel::Debug,
+        FemtoLevel::Info,
+        FemtoLevel::Warn,
+        FemtoLevel::Error,
+        FemtoLevel::Critical,
+    ];
+
+    /// Every optional bound, with the unbounded side first.
+    fn optional_levels() -> impl Iterator<Item = Option<FemtoLevel>> {
+        std::iter::once(None).chain(LEVELS.into_iter().map(Some))
+    }
+
     /// Every severity, for properties that must range over the whole enum.
     fn level_strategy() -> impl Strategy<Value = FemtoLevel> {
-        prop_oneof![
-            Just(FemtoLevel::Trace),
-            Just(FemtoLevel::Debug),
-            Just(FemtoLevel::Info),
-            Just(FemtoLevel::Warn),
-            Just(FemtoLevel::Error),
-            Just(FemtoLevel::Critical),
-        ]
+        proptest::sample::select(&LEVELS[..])
     }
 
     /// Boundary cases for the quiet-sink, alerts and inclusive-band uses.
@@ -182,6 +190,46 @@ mod tests {
         assert_eq!(filter.should_log(&mut record), expected);
     }
 
+    /// The properties sample the domain; this test checks all of it.
+    ///
+    /// There are 49 optional bound pairs and 294 pair/level combinations.
+    #[test]
+    fn every_optional_bound_pair_matches_the_band_rule() {
+        for min_level in optional_levels() {
+            for max_level in optional_levels() {
+                let builder = LevelFilterBuilder {
+                    min_level,
+                    max_level,
+                };
+                let has_bound = min_level.is_some() || max_level.is_some();
+                let is_ordered = match (min_level, max_level) {
+                    (Some(min), Some(max)) => min <= max,
+                    _ => true,
+                };
+                assert_eq!(
+                    builder.build_inner().is_ok(),
+                    has_bound && is_ordered,
+                    "build validity for {min_level:?}..{max_level:?}"
+                );
+
+                let filter = LevelFilter {
+                    min_level,
+                    max_level,
+                };
+                for rec_level in LEVELS {
+                    let mut record = record(rec_level);
+                    let above_min = min_level.is_none_or(|bound| rec_level >= bound);
+                    let below_max = max_level.is_none_or(|bound| rec_level <= bound);
+                    assert_eq!(
+                        filter.should_log(&mut record),
+                        above_min && below_max,
+                        "accept rule for {min_level:?}..{max_level:?} at {rec_level:?}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn level_filter_requires_a_bound() {
         match LevelFilterBuilder::new().build() {
@@ -213,8 +261,8 @@ mod tests {
         /// The accept rule is exactly the conjunction of the optional bounds.
         ///
         /// The named cases above pin the alerts and band examples; this
-        /// property covers every combination of optional bounds and record
-        /// level, including the unbounded sides.
+        /// property samples optional bounds and record levels, including the
+        /// unbounded sides, while the exhaustive test covers all of them.
         #[test]
         fn decision_matches_the_optional_bounds(
             min in proptest::option::of(level_strategy()),

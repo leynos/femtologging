@@ -3064,14 +3064,15 @@ properties in `file_config_property_tests.rs`. See
 set) and at or below `max_level` (when set), so configuring both bounds forms
 an inclusive severity band. `LevelFilterBuilder::build_inner` rejects a builder
 with neither bound and a minimum more severe than the maximum; `as_dict()`
-emits only the bounds that are set. Named tests pin the alerts, band,
-missing-bound and inverted-band cases. Two `proptest` properties range over
-every optional bound pair and record level to check the accept rule and the
-exact build-success condition. The Python surface is covered by
-`tests/test_filters.py`, including a `hypothesis` property over the optional
-bounds. The [users guide](users-guide.md#filter-and-enrich-records) states the
-user-facing behaviour, and
-[ADR 0013](adrs/adr-0013-level-filter-severity-bounds.md) records the decision.
+emits only the bounds that are set. Named cases pin the alerts, band,
+missing-bound and inverted-band examples. Two `proptest` properties sample the
+accept rule and the exact build-success condition, and a deterministic test
+checks all 49 optional bound pairs and all 294 pair/level combinations. The
+Python surface is covered by `tests/test_filters.py`, including a `hypothesis`
+property and an exhaustive test over the same 49 pairs. The
+[users guide](users-guide.md#filter-and-enrich-records) states the user-facing
+behaviour, and [ADR 0013](adrs/adr-0013-level-filter-severity-bounds.md)
+records the decision.
 
 ## Shared Rust test helpers and fixtures
 

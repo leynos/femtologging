@@ -176,16 +176,15 @@ def _is_inverted_band(min_level: str | None, max_level: str | None) -> bool:
     return _LEVEL_SEVERITY[min_level] > _LEVEL_SEVERITY[max_level]
 
 
-@settings(max_examples=100, deadline=None)
-@given(
-    min_level=st.one_of(st.none(), st.sampled_from(tuple(_LEVEL_SEVERITY))),
-    max_level=st.one_of(st.none(), st.sampled_from(tuple(_LEVEL_SEVERITY))),
-)
-def test_level_filter_accepts_exactly_the_inclusive_band(
+def _assert_bounds_match_the_band_rule(
     min_level: str | None,
     max_level: str | None,
 ) -> None:
-    """Generated bounds accept exactly the records the band rule admits."""
+    """Assert that a bound pair follows the validation and inclusive-band rules.
+
+    An invalid pair must fail to build; a valid pair must emit exactly the
+    records between its bounds.
+    """
     builder = LevelFilterBuilder()
     if min_level is not None:
         builder = builder.with_min_level(min_level)
@@ -211,6 +210,26 @@ def test_level_filter_accepts_exactly_the_inclusive_band(
             f"bounds {min_level!r}..{max_level!r} gave {emitted} for {level}, "
             f"expected {expected}"
         )
+
+
+@settings(max_examples=100, deadline=None)
+@given(
+    min_level=st.one_of(st.none(), st.sampled_from(tuple(_LEVEL_SEVERITY))),
+    max_level=st.one_of(st.none(), st.sampled_from(tuple(_LEVEL_SEVERITY))),
+)
+def test_level_filter_accepts_exactly_the_inclusive_band(
+    min_level: str | None,
+    max_level: str | None,
+) -> None:
+    """Generated bounds follow the validation and inclusive-band rules."""
+    _assert_bounds_match_the_band_rule(min_level, max_level)
+
+
+def test_every_optional_bound_pair_matches_the_band_rule() -> None:
+    """All 49 optional bound pairs follow the validation and band rules."""
+    for min_level in (None, *_LEVEL_SEVERITY):
+        for max_level in (None, *_LEVEL_SEVERITY):
+            _assert_bounds_match_the_band_rule(min_level, max_level)
 
 
 @pytest.mark.parametrize(
