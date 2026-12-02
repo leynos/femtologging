@@ -1,12 +1,12 @@
 # Implement the bounded Python message interpolation boundary (3.5.1)
 
-Status: BLOCKED — the implementation and every deterministic gate are green,
-and the hosted assessment finds no production correctness defect. Three
-decisions belong to the maintainer: the plan's size tolerance is exceeded (see
-Tolerances and Decision log D5); the scalar-order oracle is offered as
-substitute evidence for a cross-chunk-size comparison; and the reconstructed
-cost comparison is unstable. The evidence cannot be described as complete until
-those decisions are made.
+Status: BLOCKED — the implementation, every deterministic gate, and eight
+hosted-assessment repair rounds are complete, and the assessment finds no
+production correctness defect. Three decisions belong to the maintainer: the
+plan's size tolerance is exceeded (see Tolerances and Decision log D5); the
+scalar-order oracle is offered as substitute evidence for a cross-chunk-size
+comparison (D6); and the reconstructed cost comparison is unstable (D7). The
+evidence cannot be described as complete until those decisions are made.
 
 Branch: `3-5-1-bounded-python-message-interpolation-boundary`.
 
@@ -607,25 +607,25 @@ test gates.
 
 **Measured breach (2026-12-01).** Against the current target
 `161cf13973ed256d4a87a069906c383bc48f5ac5`, excluding ExecPlans, the candidate
-changes 53 code files with 6,289 lines of code churn, against the allowed 40
+changes 53 code files with 6,397 lines of code churn, against the allowed 40
 files and 3,500 lines. Configuration (851 lines of 900) and documentation (209
 lines of 500) are within budget. Measurements taken during the review rounds
-were 49 files/5,557 lines, 51 files/6,010 lines, 53 files/6,227 lines, and 53
-files/6,274 lines against successive heads; each increase is a repair round's
-own witnesses. A comparison taken against the plan's original `f77b4c2b`
-baseline instead of the live target inflates every figure with the target's own
-commits and must not be attributed to this PR.
+were 49 files/5,557 lines, 51 files/6,010 lines, 53 files/6,227 lines, 53
+files/6,274 lines, 53 files/6,289 lines, and 53 files/6,397 lines against
+successive heads; each increase is a repair round's own witnesses. A comparison
+taken against the plan's original `f77b4c2b` baseline instead of the live
+target inflates every figure with the target's own commits and must not be
+attributed to this PR.
 
 The overrun is concentrated in test evidence, not production code. Production
-sources account for roughly 1,900 of those lines, close to the survey's ~2,800
-expectation when the original projection is read as total churn; the additional
-~3,600 lines are tests, fixtures, feature files, snapshots, and the benchmark
-script. Two causes are in scope by design: the plan's own V1–V5 evidence
-matrix, and the hosted completeness assessment, which required further
-witnesses (mapping-truthiness order, a non-string boundary, a surrogate exactly
-at the output boundary, generated reserve/release sequences, a nested
-33-argument call, a subprocess sentinel filter, and queued-handler ownership).
-No unrelated refactor, dependency, or public API was added.
+sources account for 2,025 of those lines, below the survey's ~2,800 production
+projection; the remaining 4,372 lines are tests, fixtures, feature files,
+snapshots, and the benchmark script. Two causes are in scope by design: the
+plan's own V1–V5 evidence matrix, and the hosted completeness assessment, which
+required further witnesses (mapping-truthiness order, a non-string boundary, a
+surrogate exactly at the output boundary, generated reserve/release sequences,
+a nested 33-argument call, a subprocess sentinel filter, and queued-handler
+ownership). No unrelated refactor, dependency, or public API was added.
 
 Open decisions for the maintainer: this size tolerance; acceptance of the
 scalar-order oracle as the substitute for a cross-chunk-size comparison (the
@@ -806,6 +806,20 @@ contract, property generator, or gate to stay inside a tolerance.
   generated non-string property now also asserts the formatting-error delta.
   The chunk-size requirement remains recorded as satisfied by scalar-at-a-time
   substitute evidence, pending the maintainer's acceptance.
+- [x] (2026-12-02) Sixth to eighth assessment repair rounds. CodeRabbit's
+  later assessments found no production correctness defect. Two earlier edits
+  had silently missed their targets after formatting — the multibyte witness's
+  oracle call and the non-string property's formatting-error delta — and both
+  are now present and verified by grep before the push. The lone-surrogate
+  property builds its payload from the generated prefix in both branches, so
+  generated text contributes to the failure and truncation cases. A
+  generated-sequence classification table names every family the plan
+  enumerates — empty, exact fit, rejected, partial charge, repeated rejection,
+  and balanced release — as a fixed reserve/release sequence; the
+  repeated-rejection case asserts both refusals and the unchanged charge after
+  each attempt. The percent and brace boundary properties now assert the
+  formatting-error delta alongside the truncation delta. The churn was
+  re-measured at 53 code files and 6,397 lines.
 - [x] (2026-12-02) Pre-change comparison reconstructed. The plan required the
   baseline before editing, which did not happen; the baseline runtime is
   nevertheless reproducible from git history, so `f77b4c2b` was built in a
@@ -875,6 +889,16 @@ contract, property generator, or gate to stay inside a tolerance.
   The proposed message design records deterministic scalar-order precedence: an
   encountered encoding failure before overflow fails; an unvisited tail after
   overflow is ignored, independently of chunk size.
+- D6 (2026-12-02): Offer the scalar-order oracle as the substitute evidence for
+  the plan's cross-chunk-size comparison. Production reads output one scalar at
+  a time, and adding a chunked production reader solely to satisfy the test
+  would add unreachable code. The substitution needs the maintainer's
+  acceptance; it is not waived on the agent's own authority.
+- D7 (2026-12-02): Record the reconstructed before/after cost comparison as
+  indicative, not a regression verdict: both samples carried stability warnings
+  and pyperf reported no significance result. The apparent disabled-path
+  difference is recorded for the maintainer rather than waiving the plan's
+  disabled-path review requirement.
 
 ## Outcomes & retrospective
 
