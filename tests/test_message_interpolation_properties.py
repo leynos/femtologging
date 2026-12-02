@@ -294,6 +294,7 @@ def test_multibyte_non_string_output_reaches_the_limit(
             return self.value or ""
 
     truncations_before = logger.get_message_truncations()
+    errors_before = logger.get_message_format_errors()
     rendered = record_message(logger.info(Message(payload)))
     assert rendered == expected, "the clipped text must match the design oracle"
     assert len(rendered.encode("utf-8")) <= MESSAGE_LIMIT_BYTES, (
@@ -302,6 +303,9 @@ def test_multibyte_non_string_output_reaches_the_limit(
     truncated = len(payload.encode("utf-8")) > MESSAGE_LIMIT_BYTES
     delta = logger.get_message_truncations() - truncations_before
     assert delta == int(truncated), "the truncation counter must track clipping"
+    assert logger.get_message_format_errors() == errors_before, (
+        "a clipped message must not count as a formatting error"
+    )
 
 
 def test_all_four_utf8_widths_reach_the_clipped_output(logger: FemtoLogger) -> None:

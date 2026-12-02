@@ -1,8 +1,12 @@
 # Implement the bounded Python message interpolation boundary (3.5.1)
 
-Status: BLOCKED — implementation and evidence complete, but the plan's own size
-tolerance is exceeded and requires explicit approval (see Tolerances and
-Decision log D5).
+Status: BLOCKED — the implementation and every deterministic gate are green,
+and the hosted assessment finds no production correctness defect. Three
+decisions belong to the maintainer: the plan's size tolerance is exceeded (see
+Tolerances and Decision log D5); the scalar-order oracle is offered as
+substitute evidence for a cross-chunk-size comparison; and the reconstructed
+cost comparison is unstable. The evidence cannot be described as complete until
+those decisions are made.
 
 Branch: `3-5-1-bounded-python-message-interpolation-boundary`.
 
@@ -603,13 +607,14 @@ test gates.
 
 **Measured breach (2026-12-01).** Against the current target
 `161cf13973ed256d4a87a069906c383bc48f5ac5`, excluding ExecPlans, the candidate
-changes 51 code files with 6,010 lines of code churn, against the allowed 40
+changes 53 code files with 6,289 lines of code churn, against the allowed 40
 files and 3,500 lines. Configuration (851 lines of 900) and documentation (209
-lines of 500) are within budget. The earlier measurement against `c2e5f6b8` was
-49 files and 5,557 lines; the growth is this round's repair and witnesses. A
-comparison taken against the plan's original `f77b4c2b` baseline instead of the
-live target inflates every figure with the target's own commits and must not be
-attributed to this PR.
+lines of 500) are within budget. Measurements taken during the review rounds
+were 49 files/5,557 lines, 51 files/6,010 lines, 53 files/6,227 lines, and 53
+files/6,274 lines against successive heads; each increase is a repair round's
+own witnesses. A comparison taken against the plan's original `f77b4c2b`
+baseline instead of the live target inflates every figure with the target's own
+commits and must not be attributed to this PR.
 
 The overrun is concentrated in test evidence, not production code. Production
 sources account for roughly 1,900 of those lines, close to the survey's ~2,800
