@@ -622,6 +622,11 @@ at the output boundary, generated reserve/release sequences, a nested
 33-argument call, a subprocess sentinel filter, and queued-handler ownership).
 No unrelated refactor, dependency, or public API was added.
 
+Open decisions for the maintainer: this size tolerance; acceptance of the
+scalar-order oracle as the substitute for a cross-chunk-size comparison (the
+production reader is scalar-at-a-time); and acceptance of the reconstructed,
+unstable cost comparison including the apparent disabled-path difference.
+
 Options: (a) accept the overrun, recording that every extra line is in-scope
 evidence; (b) direct a scope reduction, which would remove verification the
 plan and the assessment both require; (c) split part of the evidence into a
@@ -786,6 +791,16 @@ contract, property generator, or gate to stay inside a tolerance.
   released. The benchmark now distinguishes a disabled `None` result from empty
   text. The roadmap checkbox was reopened, since acceptance is not established
   while the plan is blocked.
+- [x] (2026-12-02) Fifth assessment repair round. CodeRabbit again found no
+  production correctness defect. The multibyte-plus-surrogate witness now also
+  asserts that the scalar-order oracle itself returns the exact expected
+  prefix, so the corrected bounds check is exercised; the rejection scenario
+  now asserts the `CapacityExceeded` result instead of discarding it; and a
+  fixed width-coverage witness builds a payload from one-, two-, three-, and
+  four-byte scalars and asserts both counter deltas at the boundary. The
+  generated non-string property now also asserts the formatting-error delta.
+  The chunk-size requirement remains recorded as satisfied by scalar-at-a-time
+  substitute evidence, pending the maintainer's acceptance.
 - [x] (2026-12-02) Pre-change comparison reconstructed. The plan required the
   baseline before editing, which did not happen; the baseline runtime is
   nevertheless reproducible from git history, so `f77b4c2b` was built in a
