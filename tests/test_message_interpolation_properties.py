@@ -29,6 +29,7 @@ True
 from __future__ import annotations
 
 import collections
+import dataclasses
 
 import pytest
 from hypothesis import given, settings
@@ -86,6 +87,62 @@ def _expected_oracle(text: str, limit: int) -> str:
     return encoded[:cut].decode("utf-8") + MARKER
 
 
+def _payload_around_limit(text: str, pad: int) -> str:
+    """Pad generated text with ASCII so it lands around the output limit.
+
+    Returns
+    -------
+    str
+        The generated text prefixed with enough filler to sit near the limit.
+    """
+    filler = "x" * max(0, MESSAGE_LIMIT_BYTES - len(text.encode("utf-8")) + pad)
+    return filler + text
+
+
+@dataclasses.dataclass(frozen=True)
+class _Counters:
+    """The logger's message counters around one call."""
+
+    truncations: int
+    errors: int
+
+    @classmethod
+    def capture(cls, logger: FemtoLogger) -> _Counters:
+        """Snapshot both message counters.
+
+        Returns
+        -------
+        _Counters
+            The current truncation and formatting-error counts.
+        """
+        return cls(
+            truncations=logger.get_message_truncations(),
+            errors=logger.get_message_format_errors(),
+        )
+
+
+def _assert_clipped_rendering(
+    logger: FemtoLogger,
+    rendered: str | None,
+    payload: str,
+    counters_before: _Counters,
+) -> None:
+    """Assert the retained-text contract for one interpolated rendering."""
+    assert rendered is not None, "rendered is not None should hold"
+    assert len(rendered.encode("utf-8")) <= MESSAGE_LIMIT_BYTES, (
+        "the retained text must fit the limit"
+    )
+    assert rendered == _expected_oracle(payload, MESSAGE_LIMIT_BYTES), (
+        "the retained text must match the design oracle"
+    )
+    truncated = len(payload.encode("utf-8")) > MESSAGE_LIMIT_BYTES
+    delta = logger.get_message_truncations() - counters_before.truncations
+    assert delta == int(truncated), "the truncation counter must track clipping"
+    assert logger.get_message_format_errors() == counters_before.errors, (
+        "clipping must not count as a formatting error"
+    )
+
+
 @pytest.fixture(scope="module")
 def logger() -> FemtoLogger:
     """Return a shared enabled standalone logger.
@@ -103,34 +160,25 @@ def logger() -> FemtoLogger:
     return instance
 
 
+@pytest.mark.parametrize(
+    "style_case",
+    [("%", "%s"), ("{", "{}")],
+    ids=["percent", "brace"],
+)
 @settings(max_examples=80, deadline=None)
 @given(
     text=st.text(alphabet=TEXT_ALPHABET, min_size=0, max_size=200),
     pad=st.integers(min_value=-8, max_value=8),
 )
-def test_percent_output_respects_limit_and_marker(
-    logger: FemtoLogger, text: str, pad: int
+def test_output_respects_limit_and_marker(
+    logger: FemtoLogger, text: str, pad: int, style_case: tuple[str, str]
 ) -> None:
-    """Percent output is valid UTF-8 within the limit, with the longest prefix."""
-    # Position the input around the exact limit by padding with an ASCII char.
-    filler = "x" * max(0, MESSAGE_LIMIT_BYTES - len(text.encode("utf-8")) + pad)
-    payload = filler + text
-    truncations_before = logger.get_message_truncations()
-    errors_before = logger.get_message_format_errors()
-    rendered = record_message(logger.info("%s", payload))
-    assert rendered is not None, "rendered is not None should hold"
-    encoded = rendered.encode("utf-8")
-    assert len(encoded) <= MESSAGE_LIMIT_BYTES, (
-        "len(encoded) <= MESSAGE_LIMIT_BYTES should hold"
-    )
-    expected = _expected_oracle(payload, MESSAGE_LIMIT_BYTES)
-    assert rendered == expected, "rendered == expected should hold"
-    truncated = len(payload.encode("utf-8")) > MESSAGE_LIMIT_BYTES
-    delta = logger.get_message_truncations() - truncations_before
-    assert delta == int(truncated), "delta == int(truncated) should hold"
-    assert logger.get_message_format_errors() == errors_before, (
-        "percent clipping must not count as a formatting error"
-    )
+    """Both interpolation styles obey the retained-text contract."""
+    style, template = style_case
+    payload = _payload_around_limit(text, pad)
+    counters_before = _Counters.capture(logger)
+    rendered = record_message(logger.info(template, payload, message_style=style))
+    _assert_clipped_rendering(logger, rendered, payload, counters_before)
 
 
 @settings(max_examples=60, deadline=None)
@@ -145,31 +193,6 @@ def test_exact_fit_is_unchanged(logger: FemtoLogger, text: str) -> None:
     )
     assert logger.get_message_truncations() == truncations_before, (
         "logger.get_message_truncations() == truncations... should hold"
-    )
-
-
-@settings(max_examples=80, deadline=None)
-@given(
-    text=st.text(alphabet=TEXT_ALPHABET, min_size=0, max_size=200),
-    pad=st.integers(min_value=-8, max_value=8),
-)
-def test_brace_output_respects_limit_and_marker(
-    logger: FemtoLogger, text: str, pad: int
-) -> None:
-    """Brace interpolation obeys the same retained-text contract."""
-    filler = "x" * max(0, MESSAGE_LIMIT_BYTES - len(text.encode("utf-8")) + pad)
-    payload = filler + text
-    truncations_before = logger.get_message_truncations()
-    errors_before = logger.get_message_format_errors()
-    rendered = record_message(logger.info("{}", payload, message_style="{"))
-    assert rendered is not None, "rendered is not None should hold"
-    expected = _expected_oracle(payload, MESSAGE_LIMIT_BYTES)
-    assert rendered == expected, "rendered == expected should hold"
-    truncated = len(payload.encode("utf-8")) > MESSAGE_LIMIT_BYTES
-    delta = logger.get_message_truncations() - truncations_before
-    assert delta == int(truncated), "delta == int(truncated) should hold"
-    assert logger.get_message_format_errors() == errors_before, (
-        "brace clipping must not count as a formatting error"
     )
 
 
