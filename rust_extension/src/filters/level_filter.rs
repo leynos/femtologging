@@ -138,53 +138,45 @@ mod tests {
         ]
     }
 
+    /// Boundary cases for the quiet-sink, alerts and inclusive-band uses.
+    ///
+    /// The alerts rows set only `min_level`: `ERROR` and above reach the sink.
     #[rstest]
-    #[case(FemtoLevel::Info, FemtoLevel::Info, true)]
-    #[case(FemtoLevel::Info, FemtoLevel::Error, false)]
-    #[case(FemtoLevel::Error, FemtoLevel::Critical, false)]
-    #[case(FemtoLevel::Error, FemtoLevel::Warn, true)]
-    fn level_filter_behaviour(
-        #[case] max: FemtoLevel,
+    #[case(None, Some(FemtoLevel::Info), FemtoLevel::Info, true)]
+    #[case(None, Some(FemtoLevel::Info), FemtoLevel::Error, false)]
+    #[case(None, Some(FemtoLevel::Error), FemtoLevel::Critical, false)]
+    #[case(None, Some(FemtoLevel::Error), FemtoLevel::Warn, true)]
+    #[case(Some(FemtoLevel::Error), None, FemtoLevel::Error, true)]
+    #[case(Some(FemtoLevel::Error), None, FemtoLevel::Critical, true)]
+    #[case(Some(FemtoLevel::Error), None, FemtoLevel::Warn, false)]
+    #[case(Some(FemtoLevel::Error), None, FemtoLevel::Info, false)]
+    #[case(Some(FemtoLevel::Info), Some(FemtoLevel::Warn), FemtoLevel::Info, true)]
+    #[case(Some(FemtoLevel::Info), Some(FemtoLevel::Warn), FemtoLevel::Warn, true)]
+    #[case(
+        Some(FemtoLevel::Info),
+        Some(FemtoLevel::Warn),
+        FemtoLevel::Debug,
+        false
+    )]
+    #[case(
+        Some(FemtoLevel::Info),
+        Some(FemtoLevel::Warn),
+        FemtoLevel::Error,
+        false
+    )]
+    fn level_filter_accepts_the_configured_bounds(
+        #[case] min_level: Option<FemtoLevel>,
+        #[case] max_level: Option<FemtoLevel>,
         #[case] rec_level: FemtoLevel,
         #[case] expected: bool,
     ) {
-        let builder = LevelFilterBuilder::new().with_max_level(max);
-        let filter = builder.build().expect("build should succeed");
-        let mut record = record(rec_level);
-        assert_eq!(filter.should_log(&mut record), expected);
-    }
-
-    #[rstest]
-    #[case(FemtoLevel::Error, FemtoLevel::Error, true)]
-    #[case(FemtoLevel::Error, FemtoLevel::Critical, true)]
-    #[case(FemtoLevel::Error, FemtoLevel::Warn, false)]
-    #[case(FemtoLevel::Error, FemtoLevel::Info, false)]
-    fn level_filter_min_level_accepts_at_or_above(
-        #[case] min: FemtoLevel,
-        #[case] rec_level: FemtoLevel,
-        #[case] expected: bool,
-    ) {
-        // The alerts case: only ERROR and above reach the sink.
-        let builder = LevelFilterBuilder::new().with_min_level(min);
-        let filter = builder.build().expect("build should succeed");
-        let mut record = record(rec_level);
-        assert_eq!(filter.should_log(&mut record), expected);
-    }
-
-    #[rstest]
-    #[case(FemtoLevel::Info, FemtoLevel::Warn, FemtoLevel::Info, true)]
-    #[case(FemtoLevel::Info, FemtoLevel::Warn, FemtoLevel::Warn, true)]
-    #[case(FemtoLevel::Info, FemtoLevel::Warn, FemtoLevel::Debug, false)]
-    #[case(FemtoLevel::Info, FemtoLevel::Warn, FemtoLevel::Error, false)]
-    fn level_filter_accepts_the_band_between_both_bounds(
-        #[case] min: FemtoLevel,
-        #[case] max: FemtoLevel,
-        #[case] rec_level: FemtoLevel,
-        #[case] expected: bool,
-    ) {
-        let builder = LevelFilterBuilder::new()
-            .with_min_level(min)
-            .with_max_level(max);
+        let mut builder = LevelFilterBuilder::new();
+        if let Some(min) = min_level {
+            builder = builder.with_min_level(min);
+        }
+        if let Some(max) = max_level {
+            builder = builder.with_max_level(max);
+        }
         let filter = builder.build().expect("build should succeed");
         let mut record = record(rec_level);
         assert_eq!(filter.should_log(&mut record), expected);
