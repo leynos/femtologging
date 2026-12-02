@@ -786,6 +786,21 @@ contract, property generator, or gate to stay inside a tolerance.
   released. The benchmark now distinguishes a disabled `None` result from empty
   text. The roadmap checkbox was reopened, since acceptance is not established
   while the plan is blocked.
+- [x] (2026-12-02) Pre-change comparison reconstructed. The plan required the
+  baseline before editing, which did not happen; the baseline runtime is
+  nevertheless reproducible from git history, so `f77b4c2b` was built in a
+  separate worktree and measured with the same script and interpreter. The
+  baseline correctly reports all four argument cases as unsupported. pyperf
+  `compare_to` on the four comparable cases reports disabled-literal 3.25 us ->
+  4.70 us (1.45x slower), enabled-literal 10.8 us -> 8.99 us (1.20x faster),
+  caller-preformatted-percent 7.91 us -> 11.7 us (1.48x slower), and
+  caller-preformatted-brace 7.48 us -> 10.4 us (1.39x slower), geometric mean
+  1.25x slower. Both samples carried stability warnings and pyperf reported no
+  significance verdict, so these are indicative only. The apparent
+  disabled-path slowdown is plausible: the boundary now validates
+  `message_style` and retrieves context on every call, including rejected ones,
+  as the call contract requires. Per the plan, a disabled-path regression needs
+  explicit review; this is recorded for the maintainer rather than waived.
 - [x] (2026-12-01) Candidate cost measurement recorded at
   `/tmp/351-after-final.json` (log `/tmp/femtologging-351-pyperf-final.out`).
   The pre-change baseline could not be captured and pyperf flagged the sample
