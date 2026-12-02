@@ -376,6 +376,13 @@ Do not introduce stdlib-style no-op semantics in this task. Validate new
 formatter options before changing handlers, including forced replacement;
 regression tests must cover configured roots with and without `force`.
 
+**Implemented percent subset (2026-12-01):** `basicConfig()` accepts `format`
+and `datefmt` now; see the
+[ADR-0012 addendum](adrs/adr-0012-message-interpolation-and-layout-styles.md).
+An explicit empty `format` selects message-only output, and `datefmt` without
+`format` selects `%(levelname)s:%(name)s:%(message)s` for baseline parity.
+Style selection and brace layouts remain future work.
+
 ### Network handlers
 
 Socket and HTTP handlers keep their transport serializers and do not acquire
@@ -471,10 +478,11 @@ stdlib attributes above), stack then exception suffixes, `%%`, malformed
 syntax, and unsupported width/precision through `dictConfig()`. Exercise
 `FormatterBuilder` on stream, rotating-file, and timed-rotating-file handlers
 as well as the existing file path; callable-formatter tests do not establish
-this integration. Pin today's `basicConfig(format=...)` rejection as
-`TypeError` before adding support. Assert output after deterministic drain, not
-just a configuration snapshot, and control time when asserting timestamps or
-rollover behaviour.
+this integration. Cover percent `basicConfig(format=..., datefmt=...)` output,
+which is now supported; keep rejection tests for `style` and the other
+unsupported keywords. Assert output after deterministic drain, not just a
+configuration snapshot, and control time when asserting timestamps or rollover
+behaviour.
 
 Also pin the admission boundary. Assert that Python context and `extra` reject
 reserved names such as `created` and `lineno`. A native formatter test must
@@ -492,14 +500,14 @@ cases for individual directives and numeric fallbacks.
 [Task 3.5.3][layout-roadmap] extends rendered-output BDD scenarios to brace
 layouts through direct and registered builders. [Task 3.5.4][layout-roadmap]
 adds percent and brace `dictConfig()` BDD rendering when its style wiring
-lands, and replaces the current `basicConfig` rejection expectation with
-percent and brace support tests, while retaining rejection tests for genuinely
-unsupported/conflicting options. [Task 3.5.7][layout-roadmap] proves INI
-formatter routing and error atomicity; [task 3.5.8][layout-roadmap] proves
-Rust-only construction, rendering, and handler attachment for both styles;
-[task 3.5.9][layout-roadmap] proves network option rejection without changing
-serializer output. Each task's success criteria are release gates, not
-assertions that these features exist today.
+lands; percent `basicConfig` support tests have already replaced the rejection
+expectation, brace support tests follow with the style wiring, and rejection
+tests remain for genuinely unsupported or conflicting options.
+[Task 3.5.7][layout-roadmap] proves INI formatter routing and error atomicity;
+[task 3.5.8][layout-roadmap] proves Rust-only construction, rendering, and
+handler attachment for both styles; [task 3.5.9][layout-roadmap] proves network
+option rejection without changing serializer output. Each task's success
+criteria are release gates, not assertions that these features exist today.
 
 For task 3.5.3, use Rust proptest to generate brace layouts from the supported
 grammar and to exercise arbitrary text. Compare generated valid layouts with

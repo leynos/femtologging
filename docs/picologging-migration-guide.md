@@ -824,7 +824,8 @@ or wrap a standard-library handler in `StdlibHandlerAdapter`. See
       threshold; otherwise filter the handler itself, as section 5.1 explains.
 - [ ] Give every logger that relied on inheritance an explicit level, or name
       it in the configuration.
-- [ ] Replace `basicConfig(format=...)` with a built handler in `handlers`.
+- [ ] Keep `basicConfig(format=...)` and `datefmt`, or pass a built handler
+      through `handlers` when more control is needed.
 - [ ] Move per-record enrichment to `extra=` or `log_context()`.
 - [ ] Add a shutdown routine that flushes each handler-owning logger, checks the
       result, detaches, and closes, and register it with `atexit`.

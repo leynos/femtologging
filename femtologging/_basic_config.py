@@ -1,4 +1,9 @@
-"""Basic configuration for femtologging."""
+"""Implement :func:`femtologging.basicConfig`.
+
+The function merges a :class:`BasicConfig` record with keyword arguments,
+validates the result, chooses the handler layout in one place, and builds the
+root handler through the ``_femtologging_rs`` builders.
+"""
 
 from __future__ import annotations
 
@@ -45,9 +50,10 @@ def basicConfig(config: BasicConfig, /, **kwargs: object) -> None: ...
 def basicConfig(**kwargs: object) -> None: ...
 
 
-#: The format the standard library's ``basicConfig`` gives a handler when
-#: ``format`` is omitted but ``datefmt`` is supplied. It matches the baseline so
-#: that a date format has a field to apply to.
+#: The layout the standard library's ``basicConfig`` gives a handler when
+#: ``format`` is omitted. It matches the baseline. The layout has no
+#: ``%(asctime)s`` field, so ``datefmt`` affects output only when the chosen
+#: layout includes one.
 DEFAULT_BASIC_CONFIG_FORMAT = "%(levelname)s:%(name)s:%(message)s"
 
 
@@ -76,7 +82,10 @@ def _merge_basic_config(
     'INFO'
     >>> _merge_basic_config(None, {"format": "%(message)s"}).format
     '%(message)s'
+    >>> _merge_basic_config(BasicConfig(force=False), {"force": True}).force
+    False
     """
+    has_config = config is not None
     explicit = config or BasicConfig()
 
     def pick(attribute: str, default: object) -> object:
@@ -88,7 +97,10 @@ def _merge_basic_config(
         level=typ.cast("str | int | None", pick("level", kwargs.get("level"))),
         filename=typ.cast("str | None", pick("filename", kwargs.get("filename"))),
         stream=typ.cast("typ.TextIO | None", pick("stream", kwargs.get("stream"))),
-        force=bool(explicit.force or kwargs.get("force")),
+        # A supplied ``BasicConfig`` owns every field, including ``force``:
+        # its ``False`` default is a value, not an absence, so a keyword
+        # ``force`` cannot switch it on.
+        force=explicit.force if has_config else bool(kwargs.get("force")),
         handlers=typ.cast(
             "cabc.Iterable[FemtoHandler] | None",
             pick("handlers", kwargs.get("handlers")),
@@ -116,7 +128,8 @@ def basicConfig(config: BasicConfig | None = None, /, **kwargs: object) -> None:
     Parameters
     ----------
     config : BasicConfig, optional
-        Aggregated configuration. Its set fields override keyword arguments.
+        Aggregated configuration. Its set fields override keyword arguments;
+        ``force`` is always taken from the object when one is supplied.
     **kwargs : object
         ``level``, ``filename``, ``stream``, ``force``, ``handlers``,
         ``format``, and ``datefmt``.
@@ -134,7 +147,9 @@ def basicConfig(config: BasicConfig | None = None, /, **kwargs: object) -> None:
 
     Notes
     -----
-    ``format`` and ``datefmt`` configure the handler this function builds. A
+    ``format`` and ``datefmt`` configure the handler this function builds.
+    ``datefmt`` affects output only when the chosen layout includes
+    ``%(asctime)s``, and an empty ``format`` selects message-only output. A
     caller-supplied ``handlers`` list is left untouched, because a built
     handler is the only one this function can give a formatter to, so combining
     them is refused rather than silently ignored.
@@ -191,17 +206,25 @@ def _require_optional_string(value: object, name: str) -> None:
         raise TypeError(msg)
 
 
-def _validate_formatting(config: BasicConfig) -> None:
-    """Validate the formatting arguments and their combinations."""
-    _require_optional_string(config.format, "format")
-    _require_optional_string(config.datefmt, "datefmt")
+def _has_formatting(config: BasicConfig) -> bool:
+    """Return whether ``config`` supplies a layout or a date format."""
+    return config.format is not None or config.datefmt is not None
 
-    has_formatting = config.format is not None or config.datefmt is not None
-    if has_formatting and config.handlers is not None:
+
+def _reject_formatting_with_handlers(config: BasicConfig) -> None:
+    """Raise ``ValueError`` when formatting meets caller-supplied handlers."""
+    if _has_formatting(config) and config.handlers is not None:
         # A caller-supplied handler already owns its output layout, and a built
         # handler is the only one this function can give a formatter to.
         msg = "Cannot specify `format` or `datefmt` with `handlers`"
         raise ValueError(msg)
+
+
+def _validate_formatting(config: BasicConfig) -> None:
+    """Validate the formatting arguments and their combinations."""
+    _require_optional_string(config.format, "format")
+    _require_optional_string(config.datefmt, "datefmt")
+    _reject_formatting_with_handlers(config)
 
 
 def _require_handler_iterable(handlers: object) -> None:
@@ -273,20 +296,38 @@ def _build_and_configure_handler(config: BasicConfig) -> None:
 def _formatter_for(config: BasicConfig) -> FormatterBuilder | None:
     """Return the formatter ``config`` asks for, or ``None`` when it asks for none.
 
-    ``datefmt`` alone selects the standard library's ``basicConfig`` layout, so
-    the date format has an ``asctime`` field to apply to. Without either
-    argument the handler keeps femtologging's default rendering.
+    An omitted ``format`` with a supplied ``datefmt`` selects the standard
+    library's ``basicConfig`` layout. That layout has no ``%(asctime)s``
+    field, so the date format affects output only when a caller-supplied
+    ``format`` includes one. An empty ``format`` selects message-only output,
+    matching the standard library's ``Formatter``. Without either argument,
+    the handler keeps femtologging's default rendering.
 
     Returns
     -------
     FormatterBuilder or None
         The formatter to attach, or ``None`` when the caller asked for no
         layout change.
+
+    Examples
+    --------
+    >>> _formatter_for(BasicConfig(format="%(message)s")).as_dict()["format"]
+    '%(message)s'
+    >>> _formatter_for(BasicConfig(format="")).as_dict()["format"]
+    '%(message)s'
+    >>> _formatter_for(BasicConfig(datefmt="%Y")).as_dict()["format"]
+    '%(levelname)s:%(name)s:%(message)s'
     """
     if config.format is None and config.datefmt is None:
         return None
-    formatter = FormatterBuilder()
-    formatter = formatter.with_format(config.format or DEFAULT_BASIC_CONFIG_FORMAT)
+    # The standard library's ``Formatter`` treats an empty format as
+    # ``%(message)s``; mirroring that keeps message-only output intact.
+    layout = (
+        DEFAULT_BASIC_CONFIG_FORMAT
+        if config.format is None
+        else config.format or "%(message)s"
+    )
+    formatter = FormatterBuilder().with_format(layout)
     if config.datefmt is not None:
         formatter = formatter.with_datefmt(config.datefmt)
     return formatter

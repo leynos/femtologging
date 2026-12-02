@@ -312,8 +312,9 @@ the proposed contract; these tasks do not describe released functionality.
   pytest-bdd scenarios cover percent and brace `dictConfig()` wiring. Defaults
   stay unchanged, invalid configurations preserve live handlers,
   explicit-handler conflicts are tested, and the baseline
-  `basicConfig(format=...)` rejection test becomes a support test when this
-  implementation lands. See [configuration semantics][layout-python].
+  `basicConfig(format=...)` rejection has been replaced by support tests for
+  percent `format` and `datefmt`; brace and style wiring remains. See
+  [configuration semantics][layout-python].
 - [ ] 3.5.5. Enable capability-probed argument benchmark cases and publish
   migration examples after implementation. Requires 3.5.2, 3.5.4, 3.5.7, 3.5.8,
   3.5.9, 6.2.5. Success: old releases remain explicit unsupported rows; percent
@@ -333,10 +334,10 @@ the proposed contract; these tasks do not describe released functionality.
   admission and rendering from directly constructed Rust metadata, with
   built-in fields taking precedence. Replace the brace-looking
   registration-only BDD scenario with percent rendering through
-  `FormatterBuilder`, `ConfigBuilder`, and `dictConfig()`. Pin current
-  `basicConfig(format=...)` rejection as `TypeError`; no new-feature
-  prerequisite or runtime change belongs to this task. See
-  [existing-layout baseline][layout-baseline].
+  `FormatterBuilder`, `ConfigBuilder`, and `dictConfig()`. `basicConfig()` now
+  accepts percent `format` and `datefmt`, so cover their output as part of the
+  percent baseline instead of pinning a rejection; no new-feature prerequisite
+  belongs to this task. See [existing-layout baseline][layout-baseline].
 - [ ] 3.5.7. Wire INI formatter definitions and handler references through
   `fileConfig()` to `dictConfig()` and `ConfigBuilder.with_formatter`. Requires
   3.5.3, 3.5.4, 3.5.6. Remove the guards that disable the existing parser.

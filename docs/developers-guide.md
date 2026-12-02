@@ -2949,8 +2949,8 @@ transaction boundary and are not undone by a rejection. See the
 ### Configuration module layout
 
 The per-path responsibility map for the configuration modules lives in
-[the repository layout](repository-layout.md#python-configuration-modules). Two
-contracts are recorded here because they constrain any edit to those modules.
+[the repository layout](repository-layout.md#python-configuration-modules). The
+contracts recorded here constrain any edit to those modules.
 
 `build_filter_from_dict` carries a keyword-only `allow_factories` parameter as
 defence in depth for direct callers, so it rejects a ``"()"`` entry even when
@@ -2996,6 +2996,24 @@ directive segments without reparsing; an unsupported directive contributes its
 leading `%` as literal text and scanning resumes after that `%`. Formatter
 objects and filters are therefore both resolved before the configuration
 transaction commits.
+
+#### `basicConfig` module
+
+`femtologging/_basic_config.py` implements `basicConfig()`.
+`_merge_basic_config` returns one `BasicConfig`; when an object is supplied,
+its non-`None` fields override keyword arguments, and `force` is taken from the
+object too, because its `False` default is a value rather than an absence. The
+validators and handler setup read the merged object's fields rather than
+positional parameters.
+
+`_formatter_for()` is the only place that chooses a layout. No formatting
+arguments leave femtologging's default rendering; an explicit empty `format`
+selects `%(message)s`; and `datefmt` without `format` selects the standard
+library's `%(levelname)s:%(name)s:%(message)s` layout. Combining `format` or
+`datefmt` with `handlers` raises `ValueError` during validation, before any
+root handler changes. The handler-conflict predicate is factored out of
+`_validate_formatting` so the validator stays within the CodeScene complexity
+threshold.
 
 `rust_extension/src/formatter/percent/directives.rs` owns format compilation.
 `Compiler` turns the format text into the literal and directive segments that

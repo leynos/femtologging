@@ -24,3 +24,11 @@ Feature: basicConfig convenience configuration
   Scenario: handlers with stream or filename is invalid
     Then calling basicConfig with handler "stream_handler" and stream stdout fails
     And calling basicConfig with handler "file_handler" and filename "log.txt" fails
+
+  Scenario: format chooses the handler layout
+    When I call basicConfig with format "%(levelname)s %(name)s: %(message)s"
+    Then the basicConfig log reads "INFO root: configured"
+
+  Scenario: datefmt without format selects the standard library layout
+    When I call basicConfig with datefmt "%Y"
+    Then the basicConfig log reads "INFO:root:configured"
