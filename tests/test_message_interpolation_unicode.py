@@ -42,6 +42,9 @@ if typ.TYPE_CHECKING:
 MARKER = "..."
 TEXT_ALPHABET = st.sampled_from(["a", "z", " ", "é", "ß", "€", "→", "😀"])
 
+#: UTF-8 widths the generated width property has exercised in this process.
+_WIDTHS_SEEN: set[int] = set()
+
 
 @pytest.fixture(scope="module")
 def logger() -> FemtoLogger:
@@ -283,4 +286,18 @@ def test_multibyte_scalar_then_surrogate_at_the_boundary(logger: FemtoLogger) ->
     )
     assert logger.get_message_truncations() == truncations_before + 1, (
         "logger.get_message_truncations() == truncations... should hold"
+    )
+
+
+@settings(max_examples=80, deadline=None, derandomize=True)
+@given(text=st.text(alphabet=TEXT_ALPHABET, min_size=0, max_size=80))
+def test_generated_text_records_utf8_widths(text: str) -> None:
+    """Record the UTF-8 widths the generated text exercises."""
+    _WIDTHS_SEEN.update(len(scalar.encode("utf-8")) for scalar in text)
+
+
+def test_generated_text_exercises_every_utf8_width() -> None:
+    """The generated run exercised all four UTF-8 scalar widths."""
+    assert {1, 2, 3, 4} == _WIDTHS_SEEN, (
+        f"generated cases exercised widths {sorted(_WIDTHS_SEEN)}"
     )
