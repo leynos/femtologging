@@ -1,12 +1,13 @@
 # Implement the bounded Python message interpolation boundary (3.5.1)
 
-Status: BLOCKED — the implementation, every deterministic gate, and nine
-hosted-assessment repair rounds are complete, and no assessment has found a
-production correctness defect. Three decisions belong to the maintainer: the
-plan's size tolerance is exceeded (see Tolerances and Decision log D5); the
-scalar-order oracle is offered as substitute evidence for a cross-chunk-size
-comparison (D6); and the reconstructed cost comparison is unstable (D7). The
-evidence cannot be described as complete until those decisions are made.
+Status: BLOCKED — the implementation and every deterministic gate are complete,
+every hosted-assessment repair round so far has been applied, and no assessment
+has found a production correctness defect. Three decisions belong to the
+maintainer: the plan's size tolerance is exceeded (see Tolerances and Decision
+log D5); the scalar-order oracle is offered as substitute evidence for a
+cross-chunk-size comparison (D6); and the reconstructed cost comparison is
+unstable (D7). The evidence cannot be described as complete until those
+decisions are made.
 
 Branch: `3-5-1-bounded-python-message-interpolation-boundary`.
 
@@ -607,20 +608,20 @@ test gates.
 
 **Measured breach (2026-12-01, re-measured 2026-12-02).** Against the live
 target `0d5ea37eba885ab3fdce724e6999acf477cf1bb6`, excluding ExecPlans, the
-candidate changes 53 code files with 6,530 lines of code churn, against the
+candidate changes 54 code files with 6,614 lines of code churn, against the
 allowed 40 files and 3,500 lines. Configuration (851 lines of 900) and
 documentation (209 lines of 500) are within budget. Measurements taken during
 the review rounds were 49 files/5,557 lines, 51 files/6,010 lines, 53
 files/6,227 lines, 53 files/6,274 lines, 53 files/6,289 lines, and 53
-files/6,397 lines against successive pre-rebase heads, then 53 files/6,413 and
-53 files/6,530 lines on the rebased heads; each increase is a repair round's
-own witnesses. A comparison taken against the plan's original `f77b4c2b`
-baseline instead of the live target inflates every figure with the target's own
-commits and must not be attributed to this PR.
+files/6,397 lines against successive pre-rebase heads, then 53 files/6,413, 53
+files/6,530, and 54 files/6,614 lines on the rebased heads; each increase is a
+repair round's own witnesses. A comparison taken against the plan's original
+`f77b4c2b` baseline instead of the live target inflates every figure with the
+target's own commits and must not be attributed to this PR.
 
 The overrun is concentrated in test evidence, not production code. Production
 sources account for 2,025 of those lines, below the survey's ~2,800 production
-projection; the remaining 4,505 lines are tests, fixtures, feature files,
+projection; the remaining 4,589 lines are tests, fixtures, feature files,
 snapshots, and the benchmark script. Two causes are in scope by design: the
 plan's own V1–V5 evidence matrix, and the hosted completeness assessment, which
 required further witnesses (mapping-truthiness order, a non-string boundary, a
@@ -842,6 +843,16 @@ contract, property generator, or gate to stay inside a tolerance.
   the test is now a table loop, and the two properties are one parametrized
   case with a shared assertion. Local `cs delta` reports no new findings, and
   the churn was re-measured at 53 code files and 6,530 lines.
+- [x] (2026-12-02) Eleventh assessment repair round. CodeRabbit found that the
+  classifier could claim classes the generated sequence did not reach: one
+  refusal with retained charge was reported as repeated, and a balanced release
+  stayed set after a later reservation. Classification now uses the refusal
+  count, a reservation clears the balance flag, and the fixed table gains the
+  two counterexamples. Generated coverage moved to its own module and now
+  includes the trim/release/suffix class through a generated run over complete
+  and truncated accumulator output, plus a generated run that records which
+  UTF-8 scalar widths it exercises and asserts all four. The churn was
+  re-measured at 54 code files and 6,614 lines.
 - [x] (2026-12-02) Pre-change comparison reconstructed. The plan required the
   baseline before editing, which did not happen; the baseline runtime is
   nevertheless reproducible from git history, so `f77b4c2b` was built in a
