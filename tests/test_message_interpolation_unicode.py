@@ -183,6 +183,35 @@ def test_surrogate_precedence_across_boundary_positions(logger: FemtoLogger) -> 
             )
 
 
+def _encode_scalar(scalar: str) -> bytes | None:
+    """Return the scalar's UTF-8 bytes, or ``None`` when it cannot be encoded.
+
+    Returns
+    -------
+    bytes or None
+        The encoded scalar, or ``None`` for an unencodable code point such as a
+        lone surrogate.
+    """
+    try:
+        return scalar.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+
+
+def _trim_to_capacity(kept: bytearray, capacity: int) -> str:
+    """Return the longest scalar-aligned prefix of *kept* within *capacity*.
+
+    Returns
+    -------
+    str
+        A valid UTF-8 prefix whose byte length is at most ``capacity``.
+    """
+    cut = min(len(kept), capacity)
+    while cut > 0 and (kept[cut] & 0xC0) == 0x80:
+        cut -= 1
+    return kept[:cut].decode("utf-8")
+
+
 def _scalar_order_expectation(payload: str, limit: int) -> str | None:
     """Return the expected text, or ``None`` when the call must fail.
 
@@ -196,18 +225,13 @@ def _scalar_order_expectation(payload: str, limit: int) -> str | None:
     str or None
         The expected retained text, or ``None`` for the failure sentinel.
     """
-    marker_bytes = len(MARKER.encode("utf-8"))
-    capacity = limit - marker_bytes
+    capacity = limit - len(MARKER.encode("utf-8"))
     kept = bytearray()
     for scalar in payload:
-        try:
-            encoded = scalar.encode("utf-8")
-        except UnicodeEncodeError:
+        encoded = _encode_scalar(scalar)
+        if encoded is None:
             return None
         if len(kept) + len(encoded) > limit:
-            cut = min(len(kept), capacity)
-            while cut > 0 and (kept[cut] & 0xC0) == 0x80:
-                cut -= 1
-            return kept[:cut].decode("utf-8") + MARKER
+            return _trim_to_capacity(kept, capacity) + MARKER
         kept.extend(encoded)
     return kept.decode("utf-8")
