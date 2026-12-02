@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import collections
 import dataclasses
+import typing as typ
 
 import pytest
 from hypothesis import given, settings
@@ -99,7 +100,7 @@ def _payload_around_limit(text: str, pad: int) -> str:
     return filler + text
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class _Counters:
     """The logger's message counters around one call."""
 
@@ -171,7 +172,10 @@ def logger() -> FemtoLogger:
     pad=st.integers(min_value=-8, max_value=8),
 )
 def test_output_respects_limit_and_marker(
-    logger: FemtoLogger, text: str, pad: int, style_case: tuple[str, str]
+    logger: FemtoLogger,
+    text: str,
+    pad: int,
+    style_case: tuple[typ.Literal["%", "{"], str],
 ) -> None:
     """Both interpolation styles obey the retained-text contract."""
     style, template = style_case
