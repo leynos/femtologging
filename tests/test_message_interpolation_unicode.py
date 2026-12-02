@@ -70,29 +70,43 @@ def test_lone_surrogate_precedence(
     result is the same regardless of how the reader chunks its input.
     """
     large_prefix = "a" * (MESSAGE_LIMIT_BYTES + 10)
+    errors_before = logger.get_message_format_errors()
+    truncations_before = logger.get_message_truncations()
     if before:
         # The generated prefix is read first, then the surrogate, then the
         # over-budget text: the surrogate is encountered before any overflow, so
         # the call fails and the generated text genuinely contributes.
         payload = prefix + "\ud800" + large_prefix
-        errors_before = logger.get_message_format_errors()
+        assert _scalar_order_expectation(payload, MESSAGE_LIMIT_BYTES) is None, (
+            "the oracle must agree the surrogate precedes any overflow"
+        )
         result = _call_percent_and_ignore_encoding(logger, payload)
         assert result == "<message formatting failed>", (
             'result == "<message formatting failed>" should hold'
         )
         assert logger.get_message_format_errors() == errors_before + 1, (
-            "logger.get_message_format_errors() == errors_be... should hold"
+            "a pre-overflow surrogate must count exactly one formatting error"
+        )
+        assert logger.get_message_truncations() == truncations_before, (
+            "a failed conversion must not count as truncation"
         )
     else:
         # The generated prefix comes first; a valid scalar overflows, and the
         # surrogate after it is in the ignored tail, so truncation stands.
         payload = prefix + large_prefix + "b" + "\ud800"
-        errors_before = logger.get_message_format_errors()
+        expected = _scalar_order_expectation(payload, MESSAGE_LIMIT_BYTES)
+        assert expected is not None, (
+            "the oracle must agree the overflow precedes the surrogate"
+        )
         result = _call_percent_and_ignore_encoding(logger, payload)
-        assert result is not None, "result is not None should hold"
-        assert result.endswith(MARKER), "result.endswith(MARKER) should hold"
+        assert result == expected, (
+            "production must match the scalar-order oracle exactly"
+        )
+        assert logger.get_message_truncations() == truncations_before + 1, (
+            "a clipped result must count exactly one truncation"
+        )
         assert logger.get_message_format_errors() == errors_before, (
-            "logger.get_message_format_errors() == errors_be... should hold"
+            "the ignored tail surrogate must not count as a formatting error"
         )
 
 
