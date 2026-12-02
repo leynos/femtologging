@@ -14,6 +14,9 @@ mod guards;
 #[path = "properties.rs"]
 mod properties;
 
+#[path = "generated_coverage.rs"]
+mod generated_coverage;
+
 #[cfg(feature = "python")]
 #[path = "chunking.rs"]
 mod chunking;

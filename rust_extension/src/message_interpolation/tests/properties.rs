@@ -20,15 +20,11 @@
 //! asserted in the fixed classification table in `accounting.rs`, which removes
 //! the dependence on any particular generated case reaching a class.
 
-use std::collections::HashSet;
-use std::sync::Mutex;
-
 use proptest::prelude::*;
 
 use crate::message_interpolation::accounting::{
     AccountingError, OutputAccumulator, TRUNCATION_MARKER, TRUNCATION_SUFFIX_BYTES, TemplateBudget,
 };
-use crate::message_interpolation::tests::accounting::{SequenceClass, classify};
 
 /// The independent reference model of the output contract.
 #[derive(Debug, Clone)]
@@ -80,7 +76,7 @@ impl Reference {
 /// Strings mix ASCII with two-, three-, and four-byte scalars so a boundary cut
 /// can land inside a multibyte scalar. Lengths concentrate on 0..=40, which
 /// reaches capacity for limits up to 40 without generating huge blobs.
-fn chunk_strategy() -> impl Strategy<Value = String> {
+pub(super) fn chunk_strategy() -> impl Strategy<Value = String> {
     proptest::collection::vec(
         prop_oneof![
             Just('a'),
@@ -95,7 +91,7 @@ fn chunk_strategy() -> impl Strategy<Value = String> {
 }
 
 /// Generate a chunk sequence and a limit that is likely to overflow.
-fn sequence_strategy() -> impl Strategy<Value = (u64, Vec<String>)> {
+pub(super) fn sequence_strategy() -> impl Strategy<Value = (u64, Vec<String>)> {
     (3_u64..40, proptest::collection::vec(chunk_strategy(), 0..8))
 }
 
@@ -186,7 +182,7 @@ fn over_release_is_rejected_by_the_budget() {
 
 /// One accounting operation in the generated reserve/release sequence.
 #[derive(Clone, Copy, Debug)]
-enum Operation {
+pub(super) enum Operation {
     /// Reserve the given number of bytes.
     Reserve(u64),
     /// Release the given number of bytes.
@@ -194,7 +190,7 @@ enum Operation {
 }
 
 /// A generated operation sequence and its limit.
-fn operation_strategy() -> impl Strategy<Value = (u64, Vec<Operation>)> {
+pub(super) fn operation_strategy() -> impl Strategy<Value = (u64, Vec<Operation>)> {
     let operation = prop_oneof![
         (0_u64..40).prop_map(Operation::Reserve),
         (0_u64..40).prop_map(Operation::Release),
@@ -241,55 +237,6 @@ proptest! {
             prop_assert!(u128::from(budget.charged()) <= u128::from(limit));
         }
     }
-}
-
-/// A fixed-seed generated run reaches every accounting class.
-///
-/// Proptest cannot report class coverage on its own, so each generated case
-/// contributes the class it reached and the test asserts the union covers all
-/// six. The deterministic RNG makes that coverage claim reproducible; counts
-/// per class are deliberately not recorded.
-#[test]
-fn generated_sequences_exercise_every_class() {
-    use proptest::test_runner::{RngAlgorithm, TestRng, TestRunner};
-
-    let seen = Mutex::new(HashSet::new());
-    let mut runner = TestRunner::new_with_rng(
-        proptest::test_runner::Config {
-            cases: 256,
-            ..proptest::test_runner::Config::default()
-        },
-        TestRng::deterministic_rng(RngAlgorithm::ChaCha),
-    );
-    runner
-        .run(&operation_strategy(), |(limit, operations)| {
-            let flattened: Vec<(bool, u64)> = operations
-                .iter()
-                .map(|operation| match operation {
-                    Operation::Reserve(bytes) => (true, *bytes),
-                    Operation::Release(bytes) => (false, *bytes),
-                })
-                .collect();
-            let (class, _) = classify(limit, &flattened);
-            seen.lock().expect("coverage set lock").insert(class);
-            Ok(())
-        })
-        .expect("every generated sequence must classify cleanly");
-    let seen = seen.into_inner().expect("coverage set lock");
-    let expected: HashSet<SequenceClass> = [
-        SequenceClass::Empty,
-        SequenceClass::ExactFit,
-        SequenceClass::Rejected,
-        SequenceClass::PartialCharge,
-        SequenceClass::RepeatedRejection,
-        SequenceClass::BalancedRelease,
-    ]
-    .into_iter()
-    .collect();
-    assert_eq!(
-        seen, expected,
-        "a generated run must exercise every accounting class"
-    );
 }
 
 /// A rejected release is reported and leaves the charge intact.
