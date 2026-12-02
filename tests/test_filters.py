@@ -5,6 +5,8 @@ from __future__ import annotations
 import typing as typ
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from femtologging import (
     ConfigBuilder,
@@ -113,6 +115,102 @@ def test_min_and_max_level_accept_the_band_between_them() -> None:
     assert_emitted(logger, "WARN", "emit", "the upper bound")
     assert_suppressed(logger, "DEBUG", "suppress", "below the band")
     assert_suppressed(logger, "ERROR", "suppress", "above the band")
+
+
+def test_level_filter_as_dict_reports_configured_bounds() -> None:
+    """The serialized builder carries only the bounds that were set."""
+    min_only = LevelFilterBuilder().with_min_level("ERROR").as_dict()
+    assert min_only == {"min_level": "ERROR"}, (
+        f"a minimum-only builder should serialize min_level: {min_only!r}"
+    )
+    band = LevelFilterBuilder().with_min_level("INFO").with_max_level("WARN").as_dict()
+    assert band == {"min_level": "INFO", "max_level": "WARN"}, (
+        f"a band builder should serialize both bounds: {band!r}"
+    )
+
+
+_LEVEL_SEVERITY = {
+    "TRACE": 0,
+    "DEBUG": 1,
+    "INFO": 2,
+    "WARN": 3,
+    "ERROR": 4,
+    "CRITICAL": 5,
+}
+
+
+def _activate_level_filter(builder: LevelFilterBuilder) -> FemtoLogger:
+    """Install ``builder`` on a dedicated logger and return that logger.
+
+    The logger and root thresholds are pinned to ``TRACE`` so the filter under
+    test is the only gate on the generated records.
+
+    Returns
+    -------
+    FemtoLogger
+        The logger carrying the filter under test.
+    """
+    (
+        ConfigBuilder()
+        .with_filter("bounds", builder)
+        .with_logger(
+            "bounds",
+            LoggerConfigBuilder().with_level("TRACE").with_filters(["bounds"]),
+        )
+        .with_root_logger(LoggerConfigBuilder().with_level("TRACE"))
+        .build_and_init()
+    )
+    return get_logger("bounds")
+
+
+def _is_inverted_band(min_level: str | None, max_level: str | None) -> bool:
+    """Return whether both bounds are set and the minimum is more severe.
+
+    Returns
+    -------
+    bool
+        True when ``min_level`` is more severe than ``max_level``.
+    """
+    if min_level is None or max_level is None:
+        return False
+    return _LEVEL_SEVERITY[min_level] > _LEVEL_SEVERITY[max_level]
+
+
+@settings(max_examples=100, deadline=None)
+@given(
+    min_level=st.one_of(st.none(), st.sampled_from(tuple(_LEVEL_SEVERITY))),
+    max_level=st.one_of(st.none(), st.sampled_from(tuple(_LEVEL_SEVERITY))),
+)
+def test_level_filter_accepts_exactly_the_inclusive_band(
+    min_level: str | None,
+    max_level: str | None,
+) -> None:
+    """Generated bounds accept exactly the records the band rule admits."""
+    builder = LevelFilterBuilder()
+    if min_level is not None:
+        builder = builder.with_min_level(min_level)
+    if max_level is not None:
+        builder = builder.with_max_level(max_level)
+
+    if min_level is None and max_level is None:
+        with pytest.raises(ValueError, match="min_level or max_level is required"):
+            _activate_level_filter(builder)
+        return
+    if _is_inverted_band(min_level, max_level):
+        with pytest.raises(ValueError, match="must not be more severe"):
+            _activate_level_filter(builder)
+        return
+
+    logger = _activate_level_filter(builder)
+    for level, severity in _LEVEL_SEVERITY.items():
+        expected = (min_level is None or severity >= _LEVEL_SEVERITY[min_level]) and (
+            max_level is None or severity <= _LEVEL_SEVERITY[max_level]
+        )
+        emitted = logger.log(level, "probe") is not None
+        assert emitted == expected, (
+            f"bounds {min_level!r}..{max_level!r} gave {emitted} for {level}, "
+            f"expected {expected}"
+        )
 
 
 @pytest.mark.parametrize(

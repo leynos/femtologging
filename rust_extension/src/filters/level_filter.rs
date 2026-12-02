@@ -78,17 +78,19 @@ impl super::FilterBuilderTrait for LevelFilterBuilder {
     fn build_inner(&self) -> Result<Self::Filter, super::FilterBuildError> {
         if self.min_level.is_none() && self.max_level.is_none() {
             return Err(super::FilterBuildError::InvalidConfig(
-                "min_level or max_level is required; expected one of \
-                 TRACE|DEBUG|INFO|WARN|ERROR|CRITICAL"
-                    .into(),
+                concat!(
+                    "min_level or max_level is required; expected one of ",
+                    "TRACE|DEBUG|INFO|WARN|ERROR|CRITICAL"
+                )
+                .into(),
             ));
         }
-        if let (Some(min), Some(max)) = (self.min_level, self.max_level) {
-            if min > max {
-                return Err(super::FilterBuildError::InvalidConfig(
-                    "min_level must not be more severe than max_level".into(),
-                ));
-            }
+        if let (Some(min), Some(max)) = (self.min_level, self.max_level)
+            && min > max
+        {
+            return Err(super::FilterBuildError::InvalidConfig(
+                "min_level must not be more severe than max_level".into(),
+            ));
         }
         Ok(LevelFilter {
             min_level: self.min_level,
@@ -117,10 +119,23 @@ mod tests {
 
     use super::*;
     use crate::filters::FilterBuilderTrait;
+    use proptest::prelude::*;
     use rstest::rstest;
 
     fn record(level: FemtoLevel) -> FemtoLogRecord {
         FemtoLogRecord::new("core", level, "msg")
+    }
+
+    /// Every severity, for properties that must range over the whole enum.
+    fn level_strategy() -> impl Strategy<Value = FemtoLevel> {
+        prop_oneof![
+            Just(FemtoLevel::Trace),
+            Just(FemtoLevel::Debug),
+            Just(FemtoLevel::Info),
+            Just(FemtoLevel::Warn),
+            Just(FemtoLevel::Error),
+            Just(FemtoLevel::Critical),
+        ]
     }
 
     #[rstest]
@@ -199,6 +214,41 @@ mod tests {
                 error.to_string().contains("must not be more severe"),
                 "unexpected message: {error}"
             ),
+        }
+    }
+
+    proptest! {
+        /// The accept rule is exactly the conjunction of the optional bounds.
+        ///
+        /// The named cases above pin the alerts and band examples; this
+        /// property covers every combination of optional bounds and record
+        /// level, including the unbounded sides.
+        #[test]
+        fn decision_matches_the_optional_bounds(
+            min in proptest::option::of(level_strategy()),
+            max in proptest::option::of(level_strategy()),
+            rec in level_strategy(),
+        ) {
+            let filter = LevelFilter { min_level: min, max_level: max };
+            let mut record = record(rec);
+            let above_min = min.is_none_or(|bound| rec >= bound);
+            let below_max = max.is_none_or(|bound| rec <= bound);
+            prop_assert_eq!(filter.should_log(&mut record), above_min && below_max);
+        }
+
+        /// Building succeeds exactly when a bound is set and the band is ordered.
+        #[test]
+        fn build_succeeds_exactly_for_a_valid_bound_pair(
+            min in proptest::option::of(level_strategy()),
+            max in proptest::option::of(level_strategy()),
+        ) {
+            let builder = LevelFilterBuilder { min_level: min, max_level: max };
+            let has_bound = min.is_some() || max.is_some();
+            let is_ordered = match (min, max) {
+                (Some(min), Some(max)) => min <= max,
+                _ => true,
+            };
+            prop_assert_eq!(builder.build_inner().is_ok(), has_bound && is_ordered);
         }
     }
 }

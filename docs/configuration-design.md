@@ -304,8 +304,10 @@ is processed.
 
 The current implementation recognizes two concrete Rust-backed filter builders:
 
-- `LevelFilterBuilder` admits records whose level is less than or equal to
-  `max_level` (inclusive). This acts after any per-logger level gating.
+- `LevelFilterBuilder` admits records at or above `min_level`, at or below
+  `max_level`, or within both bounds inclusively. Building fails when neither
+  bound is set, or when `min_level` is more severe than `max_level`. This acts
+  after any per-logger level gating.
 - `NameFilterBuilder` admits records whose logger name starts with a given
   prefix. Filters are registered via `ConfigBuilder.with_filter()` and
   referenced by loggers through `LoggerConfigBuilder.with_filters()`.
@@ -361,7 +363,8 @@ methods via `PyO3` bindings. Type hints will be used for clarity.
 `FilterBuilder` refers to the filter types described in §1.1.1
 [Filters](#111-filters). The module currently exposes two constructors:
 
-- `LevelFilterBuilder(max_level: Union[str, FemtoLevel])`.
+- `LevelFilterBuilder()`, configured with `with_min_level(level)` and/or
+  `with_max_level(level)`.
 - `NameFilterBuilder(prefix: str)`.
 
 ADR 0003 extends this API direction by adding Python callback filter parity for
