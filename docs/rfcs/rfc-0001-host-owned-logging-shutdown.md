@@ -40,8 +40,11 @@ The [users' guide](../users-guide.md#shut-down-cleanly) requires producers to
 stop, handler-owning loggers and propagation ancestors to flush, and handlers
 to detach before close. Its example registers an application callback. The
 [producer-consumer design](../rust-multithreaded-logging-framework-for-python-design.md#32-the-producer-consumer-data-flow)
-explains the asynchronous boundary. The migration guide named in issue #734 is
-absent from this checkout; this RFC relies on these available sources instead.
+explains the asynchronous boundary. The
+[picologging migration guide, section 6](../picologging-migration-guide.md#6-shut-down-before-exit)
+now supplies the migration evidence cited by issue #734: explicit flush,
+detach, and close are required, and flush confirmation establishes neither
+remote acknowledgement nor durability. This RFC preserves that distinction.
 
 Relevant implementation seams are:
 
@@ -281,6 +284,17 @@ callback ordering, borrowed stdlib handlers, incomplete drain, unavailable
 workers, and non-recursive error reporting. Tests must distinguish local flush
 confirmation from remote delivery. Negative tests must establish that an
 uncooperative host receives no implicit shutdown.
+
+The migration guidance integrated from `main` establishes a shared executable
+example harness. Task D must reuse `tests/documentation_examples.py` and the
+behavioural scenarios in `tests/features/documentation_examples.feature` for
+published host and library examples, rather than duplicate their bodies in
+fixtures. If a picologging Before/After pair changes, validate the source side
+with `tests.picologging_baseline` as well as the target side with `make test`,
+following the
+[developer guidance](../developers-guide.md#source-side-migration-examples).
+This integration changes the evidence and verification path, not the proposed
+shutdown contract or the acceptance gate for phase 3 tasks.
 
 Issue #734 remains incomplete until the RFC is accepted and merged and the
 phase 3 tasks are filed with concrete issue links and dependencies. A draft RFC
