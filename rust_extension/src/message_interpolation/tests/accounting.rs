@@ -252,3 +252,84 @@ fn every_transition_class_is_witnessed() {
         (3, "over-release-refused")
     );
 }
+
+/// A table of generated-style sequences, each with its asserted class.
+///
+/// These are the families the plan enumerates — empty, exact fit, rejected,
+/// trim/release/suffix, repeated failure, and balanced release — expressed as
+/// concrete sequences so the class each one reaches is stated rather than
+/// inferred from a generated run. A proptest cannot report which classes it
+/// visited, and a passing assertion inside it cannot show that capacity was
+/// reached; this table does.
+#[test]
+fn generated_sequence_class_table() {
+    use crate::message_interpolation::accounting::TemplateBudget;
+
+    /// The outcome classes the accounting model distinguishes.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum Class {
+        /// Nothing charged, nothing appended.
+        Empty,
+        /// Charged to the limit with no marker.
+        ExactFit,
+        /// Refused, leaving the charge unchanged.
+        Rejected,
+        /// A charge that fits but is neither empty nor the exact limit.
+        PartialCharge,
+        /// The same refusal repeated without state change.
+        RepeatedRejection,
+        /// Every charge released, leaving a zero balance.
+        BalancedRelease,
+    }
+
+    /// Apply one reserve/release sequence and return the class it reaches.
+    fn classify(limit: u64, operations: &[(bool, u64)]) -> Class {
+        let mut budget = TemplateBudget::with_limit(limit);
+        let mut saw_rejection = false;
+        let mut balanced = false;
+        for (is_reserve, bytes) in operations {
+            if *is_reserve {
+                saw_rejection |= budget.admit(*bytes).is_err();
+            } else {
+                balanced = budget.release(*bytes).is_ok() && budget.charged() == 0;
+            }
+        }
+        if balanced {
+            return Class::BalancedRelease;
+        }
+        match (saw_rejection, budget.charged()) {
+            (true, 0) => Class::Rejected,
+            (true, _) => Class::RepeatedRejection,
+            (false, 0) => Class::Empty,
+            (false, charged) if charged == limit => Class::ExactFit,
+            (false, _) => Class::PartialCharge,
+        }
+    }
+
+    let cases = [
+        (Class::Empty, 8_u64, vec![]),
+        (Class::ExactFit, 8, vec![(true, 8)]),
+        (Class::Rejected, 8, vec![(true, 9)]),
+        (Class::PartialCharge, 8, vec![(true, 5)]),
+        (
+            Class::RepeatedRejection,
+            8,
+            vec![(true, 5), (true, 4), (true, 4)],
+        ),
+        (Class::BalancedRelease, 8, vec![(true, 8), (false, 8)]),
+    ];
+    for (expected, limit, operations) in cases {
+        assert_eq!(
+            classify(limit, &operations),
+            expected,
+            "sequence {operations:?} should reach {expected:?}"
+        );
+    }
+
+    // The trim class keeps the longest scalar-aligned prefix and charges the
+    // marker, which the text accumulator witnesses directly.
+    let mut trimmed = OutputAccumulator::with_limit(8);
+    trimmed.push_chunk("abcdefghi").expect("overflow truncates");
+    assert_eq!(trimmed.text(), "abcde...");
+    assert_eq!(trimmed.charged(), 8);
+}

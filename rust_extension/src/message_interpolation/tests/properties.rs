@@ -15,10 +15,10 @@
 //!   text that fits alongside the marker, followed by the marker;
 //! - the emitted byte length always equals the recorded charge.
 //!
-//! Witness cases are required, not incidental: the generators are biased so
-//! capacity is reached often, and a `witness cases` property asserts that the
-//! configured case count actually produced complete, truncated, and
-//! rejected-reservation outcomes.
+//! Capacity is reached often because the generators bias chunk lengths around
+//! small limits. The generated transition classes are separately named and
+//! asserted in the fixed classification table in `accounting.rs`, which removes
+//! the dependence on any particular generated case reaching a class.
 
 use proptest::prelude::*;
 
