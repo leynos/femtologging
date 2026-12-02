@@ -249,7 +249,12 @@ def test_multibyte_scalar_then_surrogate_at_the_boundary(logger: FemtoLogger) ->
     errors_before = logger.get_message_format_errors()
     truncations_before = logger.get_message_truncations()
     payload = "a" * (MESSAGE_LIMIT_BYTES - 3) + "\U0001f600" + "\ud800"
+    expected = _scalar_order_expectation(payload, MESSAGE_LIMIT_BYTES)
+    assert expected == "a" * (MESSAGE_LIMIT_BYTES - 3) + MARKER, (
+        "the oracle must report the longest prefix plus the marker"
+    )
     message = record_message(logger.info("%s", payload))
+    assert message == expected, "production must agree with the scalar-order oracle"
     assert message is not None, "the call must succeed with a clipped message"
     assert message.endswith(MARKER), "the overflow must be clipped"
     assert len(message.encode("utf-8")) <= MESSAGE_LIMIT_BYTES, (
