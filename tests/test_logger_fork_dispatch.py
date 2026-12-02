@@ -117,14 +117,8 @@ def _clean_registry() -> cabc.Iterator[None]:
     gc.collect()
 
 
-@pytest.mark.skipif(not hasattr(os, "fork"), reason="fork is only available on POSIX")
-def test_a_child_process_rebinds_inherited_and_new_loggers() -> None:
-    """A child must not reuse its parent's queues after their workers vanish."""
-    # Creating this logger initializes the parent's shared pool before the fork.
-    parent_logger = get_logger("fork.parent")
-    read_fd, write_fd = os.pipe()
-    handler = _PipeHandler(write_fd)
-    parent_logger.add_handler(handler)
+def _fork_with_expected_warning() -> int:
+    """Fork and validate any optional CPython multithreaded-fork warning."""
     # CPython warns only when multiple Python-managed threads are active; its
     # warning condition does not reliably count the dispatcher's Rust workers.
     # Capture the optional warning so a Python-threaded test runner stays quiet,
@@ -138,6 +132,18 @@ def test_a_child_process_rebinds_inherited_and_new_loggers() -> None:
         in str(warning.message)
         for warning in fork_warnings
     ), "any fork warning must be CPython's multi-threaded fork warning"
+    return child_pid
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="fork is only available on POSIX")
+def test_a_child_process_rebinds_inherited_and_new_loggers() -> None:
+    """A child must not reuse its parent's queues after their workers vanish."""
+    # Creating this logger initializes the parent's shared pool before the fork.
+    parent_logger = get_logger("fork.parent")
+    read_fd, write_fd = os.pipe()
+    handler = _PipeHandler(write_fd)
+    parent_logger.add_handler(handler)
+    child_pid = _fork_with_expected_warning()
 
     if child_pid == 0:
         try:
@@ -338,7 +344,7 @@ def test_a_child_progresses_while_a_parent_holds_a_shard_guard() -> None:
         holder.start()
         holder_started = True
         _wait_until_guard_entered()
-        child_pid = os.fork()
+        child_pid = _fork_with_expected_warning()
         if child_pid == 0:
             try:
                 _run_guard_child(logger, write_fd)
