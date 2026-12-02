@@ -14,10 +14,30 @@ acceptance of that RFC. Neither acceptance nor merge is implied by this draft.
 ## Context and evidence
 
 The assessed repository baseline is commit
-`c2e5f6b8e4811cfe875a964a18b711d71571face`. The comparison targets are CPython
+`161cf13973ed256d4a87a069906c383bc48f5ac5`. The comparison targets are CPython
 3.12 `logging` and picologging 0.9.3, rather than an unspecified latest
-release. The migration guide cited by the issue is absent from this baseline;
-the [users' guide][guide] and source provide the local evidence.
+release. The [migration guide][migration] and [users' guide][guide] document
+the local handler and record-shape boundaries.
+
+Reconciliation after the 2026-12-01 rebase retains this proposed scope. The
+newly merged migration guide confirms the stdlib-only bridge and the need to
+rewrite picologging subclasses today. Its isolated baseline runner in
+`tests/picologging_baseline.py` and support module provide version checks,
+explicit interpreter selection and a minimal child environment; the future RFC
+should reuse those facilities for real-library evidence instead of introducing
+another baseline harness or installing picologging in ordinary tests.
+
+The target also replaces unsafe dispatch publication with `ArcSwap` and forbids
+`unsafe_code`, alongside stricter panic-style Clippy rules. This proposal
+continues to reuse that dispatch route; future Rust integration must respect
+those rules rather than restoring pointer-based publication. These upstream
+changes neither implement the proposed adapter nor accept this ADR.
+
+Rebase validation also exposed a free-threaded test-handshake race. The
+file-handler close scenarios now observe the existing in-flight wait diagnostic
+before probing closed behaviour, rather than assuming a GIL hand-off. The fork
+tests capture and check the expected multithreading warning. Both repairs are
+test-only; neither changes handler behaviour or the proposed adapter scope.
 
 Python handlers implement `handle(logger, level, message)` without a required
 base class. Optional `handle_record(record)` receives a dictionary.
@@ -193,6 +213,7 @@ No roadmap number or downstream issue is allocated before RFC acceptance.
 [issue]: https://github.com/leynos/femtologging/issues/733
 [callsite]: https://github.com/leynos/femtologging/issues/728
 [guide]: ../users-guide.md#write-a-custom-handler-in-python
+[migration]: ../picologging-migration-guide.md#4-rewrite-custom-handlers
 [dispatch]: adr-0007-bounded-logger-cardinality-and-shared-dispatch.md
 [adapter]: ../../femtologging/adapter.py
 [record]: ../../femtologging/_adapter_record.py

@@ -14,12 +14,10 @@ shared harness to produce a standalone child-interpreter program;
 :mod:`tests.test_file_handler_gil_release` parametrizes it over the file,
 rotating, and timed-rotating builders.
 
-Each body pins the state it probes with :func:`sys.setswitchinterval` rather
-than a sleep. A one-second switch interval keeps the thread that starts the
-call on the interpreter lock from the moment it signals until its binding
-either blocks or detaches, so the probing thread can only resume once the
-handler is provably in the state under test. That makes the verdict
-independent of how quickly the shared build host schedules either thread.
+The close probes wait for the handler's in-flight wait diagnostic before
+observing the closed state. The earlier enqueue calls have returned, so only
+the closer can own that wait. This handshake also works without the GIL: a
+thread-entry signal alone does not establish that shutdown has started.
 """
 
 from __future__ import annotations
@@ -118,14 +116,10 @@ guard(body)
 """
 
 
-#: Shared prologue for the three "operation during close" bodies. The hand-off
-#: needs no extra signal: with a one-second switch interval, the closing thread
-#: keeps the interpreter lock from ``close_entered.set()`` through
-#: ``handler.close()`` until the binding detaches, and the binding takes the
-#: shutdown state before it detaches. The probing thread therefore cannot
-#: resume before the shutdown state is gone. Each probe then asserts the closer
-#: is still alive, which rules out the other vacuous case: the closer's
-#: one-second deadline expiring while the probing thread was not scheduled.
+#: Shared prologue for the three "operation during close" bodies. The binding
+#: starts its diagnostic wait after taking the shutdown state. Polling that
+#: state, as the close-reentry tests do, avoids relying on GIL scheduling.
+#: The liveness checks reject a closer whose deadline has already expired.
 _CLOSE_PROLOGUE = """
 def body():
     handler = build_handler({path!r}, OverflowPolicy.block())
@@ -140,10 +134,14 @@ def body():
         except Exception as err:
             close_failures.append(err)
 
-    sys.setswitchinterval(1.0)
     blocked = start_blocked(close_handler)
     assert close_entered.wait(CHILD_WAIT), "the close call never started"
     try:
+        deadline = time.monotonic() + CHILD_WAIT
+        while handler.wait_diagnostics()["waits_in_flight"] == 0:
+            assert blocked.is_alive(), "close returned before entering its wait"
+            assert time.monotonic() < deadline, "close never entered its wait"
+            time.sleep(0.001)
 """
 
 #: Shared epilogue for the same bodies: release the worker, wait for the
