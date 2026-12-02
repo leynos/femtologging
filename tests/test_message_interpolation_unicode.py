@@ -71,9 +71,10 @@ def test_lone_surrogate_precedence(
     """
     large_prefix = "a" * (MESSAGE_LIMIT_BYTES + 10)
     if before:
-        # The surrogate appears before the over-budget prefix, so it is encoded
-        # first and fails the conversion.
-        payload = "\ud800" + large_prefix
+        # The generated prefix is read first, then the surrogate, then the
+        # over-budget text: the surrogate is encountered before any overflow, so
+        # the call fails and the generated text genuinely contributes.
+        payload = prefix + "\ud800" + large_prefix
         errors_before = logger.get_message_format_errors()
         result = _call_percent_and_ignore_encoding(logger, payload)
         assert result == "<message formatting failed>", (
@@ -83,9 +84,9 @@ def test_lone_surrogate_precedence(
             "logger.get_message_format_errors() == errors_be... should hold"
         )
     else:
-        # The surrogate sits in the ignored tail after overflow, so truncation
-        # stands and no formatting error is counted.
-        payload = large_prefix + "\ud800" + prefix
+        # The generated prefix comes first; a valid scalar overflows, and the
+        # surrogate after it is in the ignored tail, so truncation stands.
+        payload = prefix + large_prefix + "b" + "\ud800"
         errors_before = logger.get_message_format_errors()
         result = _call_percent_and_ignore_encoding(logger, payload)
         assert result is not None, "result is not None should hold"

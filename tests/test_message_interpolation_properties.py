@@ -116,6 +116,7 @@ def test_percent_output_respects_limit_and_marker(
     filler = "x" * max(0, MESSAGE_LIMIT_BYTES - len(text.encode("utf-8")) + pad)
     payload = filler + text
     truncations_before = logger.get_message_truncations()
+    errors_before = logger.get_message_format_errors()
     rendered = record_message(logger.info("%s", payload))
     assert rendered is not None, "rendered is not None should hold"
     encoded = rendered.encode("utf-8")
@@ -127,6 +128,9 @@ def test_percent_output_respects_limit_and_marker(
     truncated = len(payload.encode("utf-8")) > MESSAGE_LIMIT_BYTES
     delta = logger.get_message_truncations() - truncations_before
     assert delta == int(truncated), "delta == int(truncated) should hold"
+    assert logger.get_message_format_errors() == errors_before, (
+        "percent clipping must not count as a formatting error"
+    )
 
 
 @settings(max_examples=60, deadline=None)
@@ -156,6 +160,7 @@ def test_brace_output_respects_limit_and_marker(
     filler = "x" * max(0, MESSAGE_LIMIT_BYTES - len(text.encode("utf-8")) + pad)
     payload = filler + text
     truncations_before = logger.get_message_truncations()
+    errors_before = logger.get_message_format_errors()
     rendered = record_message(logger.info("{}", payload, message_style="{"))
     assert rendered is not None, "rendered is not None should hold"
     expected = _expected_oracle(payload, MESSAGE_LIMIT_BYTES)
@@ -163,6 +168,9 @@ def test_brace_output_respects_limit_and_marker(
     truncated = len(payload.encode("utf-8")) > MESSAGE_LIMIT_BYTES
     delta = logger.get_message_truncations() - truncations_before
     assert delta == int(truncated), "delta == int(truncated) should hold"
+    assert logger.get_message_format_errors() == errors_before, (
+        "brace clipping must not count as a formatting error"
+    )
 
 
 @settings(max_examples=60, deadline=None)
