@@ -141,6 +141,22 @@ mod tests {
         std::iter::once(None).chain(LEVELS.into_iter().map(Some))
     }
 
+    /// Every optional minimum/maximum pair.
+    fn optional_level_pairs() -> impl Iterator<Item = (Option<FemtoLevel>, Option<FemtoLevel>)> {
+        optional_levels()
+            .flat_map(|min_level| optional_levels().map(move |max_level| (min_level, max_level)))
+    }
+
+    /// Every optional bound pair and record level.
+    fn pair_level_combinations()
+    -> impl Iterator<Item = (Option<FemtoLevel>, Option<FemtoLevel>, FemtoLevel)> {
+        optional_level_pairs().flat_map(|(min_level, max_level)| {
+            LEVELS
+                .into_iter()
+                .map(move |rec_level| (min_level, max_level, rec_level))
+        })
+    }
+
     /// Every severity, for properties that must range over the whole enum.
     fn level_strategy() -> impl Strategy<Value = FemtoLevel> {
         proptest::sample::select(&LEVELS[..])
@@ -190,43 +206,54 @@ mod tests {
         assert_eq!(filter.should_log(&mut record), expected);
     }
 
+    /// Assert the build-success condition for one optional bound pair.
+    fn assert_build_validity(min_level: Option<FemtoLevel>, max_level: Option<FemtoLevel>) {
+        let builder = LevelFilterBuilder {
+            min_level,
+            max_level,
+        };
+        let has_bound = min_level.is_some() || max_level.is_some();
+        let is_ordered = match (min_level, max_level) {
+            (Some(min), Some(max)) => min <= max,
+            _ => true,
+        };
+        assert_eq!(
+            builder.build_inner().is_ok(),
+            has_bound && is_ordered,
+            "build validity for {min_level:?}..{max_level:?}"
+        );
+    }
+
+    /// Assert the accept rule for one record level within an optional band.
+    fn assert_accept_rule(
+        min_level: Option<FemtoLevel>,
+        max_level: Option<FemtoLevel>,
+        rec_level: FemtoLevel,
+    ) {
+        let filter = LevelFilter {
+            min_level,
+            max_level,
+        };
+        let mut record = record(rec_level);
+        let above_min = min_level.is_none_or(|bound| rec_level >= bound);
+        let below_max = max_level.is_none_or(|bound| rec_level <= bound);
+        assert_eq!(
+            filter.should_log(&mut record),
+            above_min && below_max,
+            "accept rule for {min_level:?}..{max_level:?} at {rec_level:?}"
+        );
+    }
+
     /// The properties sample the domain; this test checks all of it.
     ///
     /// There are 49 optional bound pairs and 294 pair/level combinations.
     #[test]
     fn every_optional_bound_pair_matches_the_band_rule() {
-        for min_level in optional_levels() {
-            for max_level in optional_levels() {
-                let builder = LevelFilterBuilder {
-                    min_level,
-                    max_level,
-                };
-                let has_bound = min_level.is_some() || max_level.is_some();
-                let is_ordered = match (min_level, max_level) {
-                    (Some(min), Some(max)) => min <= max,
-                    _ => true,
-                };
-                assert_eq!(
-                    builder.build_inner().is_ok(),
-                    has_bound && is_ordered,
-                    "build validity for {min_level:?}..{max_level:?}"
-                );
-
-                let filter = LevelFilter {
-                    min_level,
-                    max_level,
-                };
-                for rec_level in LEVELS {
-                    let mut record = record(rec_level);
-                    let above_min = min_level.is_none_or(|bound| rec_level >= bound);
-                    let below_max = max_level.is_none_or(|bound| rec_level <= bound);
-                    assert_eq!(
-                        filter.should_log(&mut record),
-                        above_min && below_max,
-                        "accept rule for {min_level:?}..{max_level:?} at {rec_level:?}"
-                    );
-                }
-            }
+        for (min_level, max_level) in optional_level_pairs() {
+            assert_build_validity(min_level, max_level);
+        }
+        for (min_level, max_level, rec_level) in pair_level_combinations() {
+            assert_accept_rule(min_level, max_level, rec_level);
         }
     }
 
@@ -269,11 +296,7 @@ mod tests {
             max in proptest::option::of(level_strategy()),
             rec in level_strategy(),
         ) {
-            let filter = LevelFilter { min_level: min, max_level: max };
-            let mut record = record(rec);
-            let above_min = min.is_none_or(|bound| rec >= bound);
-            let below_max = max.is_none_or(|bound| rec <= bound);
-            prop_assert_eq!(filter.should_log(&mut record), above_min && below_max);
+            assert_accept_rule(min, max, rec);
         }
 
         /// Building succeeds exactly when a bound is set and the band is ordered.
@@ -282,13 +305,7 @@ mod tests {
             min in proptest::option::of(level_strategy()),
             max in proptest::option::of(level_strategy()),
         ) {
-            let builder = LevelFilterBuilder { min_level: min, max_level: max };
-            let has_bound = min.is_some() || max.is_some();
-            let is_ordered = match (min, max) {
-                (Some(min), Some(max)) => min <= max,
-                _ => true,
-            };
-            prop_assert_eq!(builder.build_inner().is_ok(), has_bound && is_ordered);
+            assert_build_validity(min, max);
         }
     }
 }
