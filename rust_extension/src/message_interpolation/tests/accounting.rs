@@ -263,11 +263,11 @@ pub(super) enum SequenceClass {
     Empty,
     /// Charged to the limit with no marker.
     ExactFit,
-    /// Refused, leaving the charge unchanged.
+    /// A single refused reservation, leaving the charge unchanged.
     Rejected,
     /// A charge that fits but is neither empty nor the exact limit.
     PartialCharge,
-    /// The same refusal repeated without state change.
+    /// Two or more refused reservations without state change.
     RepeatedRejection,
     /// Every charge released, leaving a zero balance.
     BalancedRelease,
@@ -294,11 +294,15 @@ fn count_refusal(budget: &mut TemplateBudget, bytes: u64) -> usize {
 
 /// Apply every operation and return the refusal count and whether the balance
 /// returned to zero after a successful release.
+///
+/// A reservation clears the balance flag, so a later charge cannot leave the
+/// sequence classified as a balanced release.
 fn apply_operations(budget: &mut TemplateBudget, operations: &[(bool, u64)]) -> (usize, bool) {
     let mut failures = 0_usize;
     let mut balanced = false;
     for (is_reserve, bytes) in operations {
         if *is_reserve {
+            balanced = false;
             failures += count_refusal(budget, *bytes);
         } else {
             balanced = budget.release(*bytes).is_ok() && budget.charged() == 0;
@@ -308,19 +312,19 @@ fn apply_operations(budget: &mut TemplateBudget, operations: &[(bool, u64)]) -> 
 }
 
 /// Name the class a finished sequence state belongs to.
-fn classify_outcome(
-    balanced: bool,
-    saw_rejection: bool,
-    charged: u64,
-    limit: u64,
-) -> SequenceClass {
-    match (balanced, saw_rejection, charged) {
+///
+/// The refusal count decides between a single rejection and a repeated one, so
+/// one refused attempt with retained charge is not reported as repeated, and a
+/// sequence that ends with a successful release to zero is balanced regardless
+/// of how many refusals preceded it.
+fn classify_outcome(balanced: bool, failures: usize, charged: u64, limit: u64) -> SequenceClass {
+    match (balanced, failures, charged) {
         (true, _, _) => SequenceClass::BalancedRelease,
-        (false, true, 0) => SequenceClass::Rejected,
-        (false, true, _) => SequenceClass::RepeatedRejection,
-        (false, false, 0) => SequenceClass::Empty,
-        (false, false, charged) if charged == limit => SequenceClass::ExactFit,
-        (false, false, _) => SequenceClass::PartialCharge,
+        (false, 2.., _) => SequenceClass::RepeatedRejection,
+        (false, 1, _) => SequenceClass::Rejected,
+        (false, 0, 0) => SequenceClass::Empty,
+        (false, 0, charged) if charged == limit => SequenceClass::ExactFit,
+        (false, 0, _) => SequenceClass::PartialCharge,
     }
 }
 
@@ -331,12 +335,14 @@ fn classify_outcome(
 pub(super) fn classify(limit: u64, operations: &[(bool, u64)]) -> (SequenceClass, usize) {
     let mut budget = TemplateBudget::with_limit(limit);
     let (failures, balanced) = apply_operations(&mut budget, operations);
-    let class = classify_outcome(balanced, failures > 0, budget.charged(), limit);
+    let class = classify_outcome(balanced, failures, budget.charged(), limit);
     (class, failures)
 }
 
-/// The generated-style families the plan enumerates, as concrete sequences.
-fn class_cases() -> [SequenceCase; 6] {
+/// The generated-style families, plus two classifier counterexamples: one
+/// refusal with retained charge is a single rejection, and a charge after a
+/// balanced release ends as a partial charge.
+fn class_cases() -> [SequenceCase; 8] {
     [
         SequenceCase(SequenceClass::Empty, 0, vec![]),
         SequenceCase(SequenceClass::ExactFit, 0, vec![(true, 8)]),
@@ -352,6 +358,12 @@ fn class_cases() -> [SequenceCase; 6] {
             0,
             vec![(true, 8), (false, 8)],
         ),
+        SequenceCase(SequenceClass::Rejected, 1, vec![(true, 5), (true, 4)]),
+        SequenceCase(
+            SequenceClass::PartialCharge,
+            0,
+            vec![(true, 8), (false, 8), (true, 5)],
+        ),
     ]
 }
 
@@ -366,14 +378,10 @@ fn assert_case(case: &SequenceCase) {
     );
 }
 
-/// A table of generated-style sequences, each with its asserted class.
+/// The generated-style families as a fixed table of classified sequences.
 ///
-/// These are the families the plan enumerates — empty, exact fit, rejected,
-/// trim/release/suffix, repeated failure, and balanced release — expressed as
-/// concrete sequences so the class each one reaches is stated rather than
-/// inferred from a generated run. A proptest cannot report which classes it
-/// visited, and a passing assertion inside it cannot show that capacity was
-/// reached; this table does.
+/// A fixed table states the class each family reaches; the generated coverage
+/// itself is witnessed separately in `generated_coverage.rs`.
 #[test]
 fn generated_sequence_class_table() {
     for case in class_cases() {
