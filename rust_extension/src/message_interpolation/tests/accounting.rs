@@ -257,8 +257,8 @@ fn every_transition_class_is_witnessed() {
 const TABLE_LIMIT: u64 = 8;
 
 /// The outcome classes the accounting model distinguishes.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum SequenceClass {
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(super) enum SequenceClass {
     /// Nothing charged, nothing appended.
     Empty,
     /// Charged to the limit with no marker.
@@ -328,7 +328,7 @@ fn classify_outcome(
 ///
 /// Each refused reservation is checked on the spot, and the attempt count lets
 /// the table show that a repeated-rejection sequence really refused twice.
-fn classify(limit: u64, operations: &[(bool, u64)]) -> (SequenceClass, usize) {
+pub(super) fn classify(limit: u64, operations: &[(bool, u64)]) -> (SequenceClass, usize) {
     let mut budget = TemplateBudget::with_limit(limit);
     let (failures, balanced) = apply_operations(&mut budget, operations);
     let class = classify_outcome(balanced, failures > 0, budget.charged(), limit);
