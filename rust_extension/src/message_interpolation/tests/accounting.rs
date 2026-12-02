@@ -282,41 +282,57 @@ fn generated_sequence_class_table() {
         BalancedRelease,
     }
 
-    /// The class a sequence reaches and how many attempts it refused.
-    ///
-    /// Each refused reservation is checked on the spot: the charge after the
-    /// attempt must equal the charge before it, and the attempt count lets the
-    /// table show that a repeated-rejection sequence really refused twice.
-    fn classify(limit: u64, operations: &[(bool, u64)]) -> (Class, usize) {
-        let mut budget = TemplateBudget::with_limit(limit);
+    /// Attempt one reservation, asserting that a refusal leaves the charge
+    /// unchanged; return one when refused and zero when accepted.
+    fn count_refusal(budget: &mut TemplateBudget, bytes: u64) -> usize {
+        let before = budget.charged();
+        let refused = budget.admit(bytes).is_err();
+        if refused {
+            assert_eq!(
+                budget.charged(),
+                before,
+                "a refused reservation must not change the charge"
+            );
+        }
+        usize::from(refused)
+    }
+
+    /// Apply every operation and return the refusal count and whether the
+    /// balance returned to zero after a successful release.
+    fn apply_operations(budget: &mut TemplateBudget, operations: &[(bool, u64)]) -> (usize, bool) {
         let mut failures = 0_usize;
         let mut balanced = false;
         for (is_reserve, bytes) in operations {
-            let before = budget.charged();
             if *is_reserve {
-                if budget.admit(*bytes).is_err() {
-                    assert_eq!(
-                        budget.charged(),
-                        before,
-                        "a refused reservation must not change the charge"
-                    );
-                    failures += 1;
-                }
+                failures += count_refusal(budget, *bytes);
             } else {
                 balanced = budget.release(*bytes).is_ok() && budget.charged() == 0;
             }
         }
-        let class = if balanced {
-            Class::BalancedRelease
-        } else {
-            match (failures > 0, budget.charged()) {
-                (true, 0) => Class::Rejected,
-                (true, _) => Class::RepeatedRejection,
-                (false, 0) => Class::Empty,
-                (false, charged) if charged == limit => Class::ExactFit,
-                (false, _) => Class::PartialCharge,
-            }
-        };
+        (failures, balanced)
+    }
+
+    /// Name the class a finished sequence state belongs to.
+    fn classify_outcome(balanced: bool, saw_rejection: bool, charged: u64, limit: u64) -> Class {
+        match (balanced, saw_rejection, charged) {
+            (true, _, _) => Class::BalancedRelease,
+            (false, true, 0) => Class::Rejected,
+            (false, true, _) => Class::RepeatedRejection,
+            (false, false, 0) => Class::Empty,
+            (false, false, charged) if charged == limit => Class::ExactFit,
+            (false, false, _) => Class::PartialCharge,
+        }
+    }
+
+    /// The class a sequence reaches and how many attempts it refused.
+    ///
+    /// Each refused reservation is checked on the spot, and the attempt count
+    /// lets the table show that a repeated-rejection sequence really refused
+    /// twice.
+    fn classify(limit: u64, operations: &[(bool, u64)]) -> (Class, usize) {
+        let mut budget = TemplateBudget::with_limit(limit);
+        let (failures, balanced) = apply_operations(&mut budget, operations);
+        let class = classify_outcome(balanced, failures > 0, budget.charged(), limit);
         (class, failures)
     }
 
