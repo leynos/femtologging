@@ -27,8 +27,9 @@ python -m pip install "femtologging==0.2.0b1"
 
 The 0.2.0b1 beta predates some changes in this guide, including the
 timed-rotating exception normalization in
-[task 25](#25-catch-runtimeerror-from-the-timed-rotating-handler). That task's
-examples run against the source that contains this guide, not the beta.
+[task 25](#25-catch-runtimeerror-from-the-timed-rotating-handler) and the
+`with_min_level` filter bound in [task 22](#22-adopt-the-new-features). This
+guide's examples run against the source that contains it, not the beta.
 
 The beta has one known issue: close each socket or HTTP handler from a single
 thread, because a second thread's `flush()` or `close()` on the same handler

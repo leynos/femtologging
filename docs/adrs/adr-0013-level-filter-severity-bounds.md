@@ -28,8 +28,8 @@ handler, or to install a callback filter for what is a simple level bound.
 - Preserve the existing at-or-below semantics of `with_max_level`.
 - Reject impossible bounds when the builder is built rather than silently
   accepting no records.
-- Serialize both bounds so `dictConfig()` and `as_dict()` round-trip the
-  configuration.
+- Serialize both bounds through `as_dict()` so a configuration can report
+  which bounds are set.
 
 ## Options considered
 
@@ -87,6 +87,8 @@ the handler itself.
   a callback filter.
 - Impossible configurations fail when the builder is built, not when the first
   record is offered.
+- Declarative `dictConfig()` filter entries are unchanged; this decision does
+  not add bound-key parsing to that schema.
 - Named cases pin the alerts, band, missing-bound and inverted-band examples;
   two `proptest` properties sample the accept rule and build-success condition,
   a deterministic test checks all 49 optional bound pairs and all 294
