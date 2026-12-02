@@ -282,47 +282,65 @@ fn generated_sequence_class_table() {
         BalancedRelease,
     }
 
-    /// Apply one reserve/release sequence and return the class it reaches.
-    fn classify(limit: u64, operations: &[(bool, u64)]) -> Class {
+    /// The class a sequence reaches and how many attempts it refused.
+    ///
+    /// Each refused reservation is checked on the spot: the charge after the
+    /// attempt must equal the charge before it, and the attempt count lets the
+    /// table show that a repeated-rejection sequence really refused twice.
+    fn classify(limit: u64, operations: &[(bool, u64)]) -> (Class, usize) {
         let mut budget = TemplateBudget::with_limit(limit);
-        let mut saw_rejection = false;
+        let mut failures = 0_usize;
         let mut balanced = false;
         for (is_reserve, bytes) in operations {
+            let before = budget.charged();
             if *is_reserve {
-                saw_rejection |= budget.admit(*bytes).is_err();
+                if budget.admit(*bytes).is_err() {
+                    assert_eq!(
+                        budget.charged(),
+                        before,
+                        "a refused reservation must not change the charge"
+                    );
+                    failures += 1;
+                }
             } else {
                 balanced = budget.release(*bytes).is_ok() && budget.charged() == 0;
             }
         }
-        if balanced {
-            return Class::BalancedRelease;
-        }
-        match (saw_rejection, budget.charged()) {
-            (true, 0) => Class::Rejected,
-            (true, _) => Class::RepeatedRejection,
-            (false, 0) => Class::Empty,
-            (false, charged) if charged == limit => Class::ExactFit,
-            (false, _) => Class::PartialCharge,
-        }
+        let class = if balanced {
+            Class::BalancedRelease
+        } else {
+            match (failures > 0, budget.charged()) {
+                (true, 0) => Class::Rejected,
+                (true, _) => Class::RepeatedRejection,
+                (false, 0) => Class::Empty,
+                (false, charged) if charged == limit => Class::ExactFit,
+                (false, _) => Class::PartialCharge,
+            }
+        };
+        (class, failures)
     }
 
     let cases = [
-        (Class::Empty, 8_u64, vec![]),
-        (Class::ExactFit, 8, vec![(true, 8)]),
-        (Class::Rejected, 8, vec![(true, 9)]),
-        (Class::PartialCharge, 8, vec![(true, 5)]),
+        (Class::Empty, 0_usize, 8_u64, vec![]),
+        (Class::ExactFit, 0, 8, vec![(true, 8)]),
+        (Class::Rejected, 1, 8, vec![(true, 9)]),
+        (Class::PartialCharge, 0, 8, vec![(true, 5)]),
         (
             Class::RepeatedRejection,
+            2,
             8,
             vec![(true, 5), (true, 4), (true, 4)],
         ),
-        (Class::BalancedRelease, 8, vec![(true, 8), (false, 8)]),
+        (Class::BalancedRelease, 0, 8, vec![(true, 8), (false, 8)]),
     ];
-    for (expected, limit, operations) in cases {
+    for (expected, expected_failures, limit, operations) in cases {
         assert_eq!(
             classify(limit, &operations),
+            (expected, expected_failures),
+            "sequence {:?} should reach {:?} after {} refusal(s)",
+            operations,
             expected,
-            "sequence {operations:?} should reach {expected:?}"
+            expected_failures
         );
     }
 
