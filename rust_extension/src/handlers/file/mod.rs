@@ -265,10 +265,12 @@ impl FemtoFileHandler {
         let BuilderOptions {
             rotation,
             start_barrier,
+            batch,
             ..
         } = options;
         let mut worker_cfg = WorkerConfig::from(&config);
         worker_cfg.start_barrier = start_barrier;
+        worker_cfg.batch = batch;
         let overflow_policy = config.overflow_policy;
         let (tx, completion, terminal, handle) =
             spawn_worker(writer, formatter, worker_cfg, rotation);
@@ -301,6 +303,7 @@ impl FemtoFileHandler {
             capacity,
             flush_interval,
             overflow_policy,
+            batch,
             start_barrier,
         } = config;
         let handler_config = HandlerConfig {
@@ -308,7 +311,8 @@ impl FemtoFileHandler {
             flush_interval,
             overflow_policy,
         };
-        let options = BuilderOptions::<W>::new(NoRotation, start_barrier);
+        let mut options = BuilderOptions::<W>::new(NoRotation, start_barrier);
+        options.batch = batch;
         Self::build_from_worker(writer, formatter, handler_config, options)
     }
 }

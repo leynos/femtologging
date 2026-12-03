@@ -10,6 +10,8 @@
 use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
+use crate::handlers::batching::BatchConfig;
+
 /// Default bounded channel capacity for `FemtoFileHandler`.
 pub const DEFAULT_CHANNEL_CAPACITY: usize = 1024;
 
@@ -61,6 +63,11 @@ pub struct TestConfig<W, F> {
     pub flush_interval: usize,
     /// Policy applied when the queue is full.
     pub overflow_policy: OverflowPolicy,
+    /// Maximum commands one worker drain collects before dispatching them.
+    ///
+    /// This is the internal throughput bound, distinct from the queue
+    /// `capacity`; zero is impossible because [`BatchConfig`] rejects it.
+    pub batch: BatchConfig,
     /// Optional barrier the worker waits on before processing, so tests control startup order.
     pub start_barrier: Option<Arc<Barrier>>,
 }
@@ -76,6 +83,7 @@ impl<W, F> TestConfig<W, F> {
             capacity: DEFAULT_CHANNEL_CAPACITY,
             flush_interval: 1,
             overflow_policy: OverflowPolicy::Drop,
+            batch: BatchConfig::DEFAULT,
             start_barrier: None,
         }
     }
