@@ -1,0 +1,22 @@
+# Private application project: the benchmark harness is repository tooling, so
+# it is never built or published. `tool.uv.package = false` keeps uv from
+# installing it, and there is deliberately no [build-system] table.
+[project]
+name = "femtobench"
+version = "0.0.0"
+description = "Benchmark harness for comparing Python logging libraries"
+requires-python = ">=3.12"
+dependencies = []
+
+# Competitors are opt-in: `uv sync --group competitors` installs them into this
+# project's own environment. The dependency-free smoke path never selects this
+# group, so a missing wheel cannot break it. Standard library `logging` is
+# tracked through the case matrix and the interpreter, never as a distribution.
+[dependency-groups]
+competitors = [
+    "picologging==0.9.3",
+    "loguru==0.8.0",
+]
+
+[tool.uv]
+package = false

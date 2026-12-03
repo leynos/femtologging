@@ -2332,6 +2332,23 @@ new.
 
 ______________________________________________________________________
 
+## Check the benchmark harness
+
+The repository ships a benchmark harness under `benchmarks/`, kept for
+contributors rather than for applications: it is not part of the installed
+package, and it does not affect an application's runtime. From a checkout,
+after the normal development setup, one command confirms the harness is intact:
+`uv run python -m benchmarks.femtobench.runner --smoke`. It prints
+`femtobench smoke: stub passed (no measurements)` and exits 0, and `--help`
+prints usage. That line is deliberate: this skeleton milestone measures nothing
+and writes no result, so a passing run says the harness is installed and
+dispatched correctly, not that logging performance has been measured. Real
+comparisons, a result schema, and regression campaigns arrive in later roadmap
+milestones. See [benchmarks/README.md](../benchmarks/README.md) for the
+separate competitor environment.
+
+______________________________________________________________________
+
 ## Differences from the standard library
 
 Femtologging keeps the shape of the standard `logging` API, but these
