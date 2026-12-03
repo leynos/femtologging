@@ -364,13 +364,15 @@ Wire `basicConfig(format=..., datefmt=..., style=...)` through the same
 builder, including corresponding optional `BasicConfig` dataclass fields. This
 includes the existing percent style with omitted or explicit `style="%"`, as
 well as the new brace style. With none of these options supplied, preserve
-today's default output. When any is supplied, use the selected style and
-message-only default above unless `format` is explicit. Apply this to handlers
-constructed from `filename`/`stream`. For an explicit `handlers` iterable,
-reject simultaneous formatter options with `ValueError` before changing the
-root; arbitrary already-built handlers need not expose a mutable formatter.
-Preserve existing root configuration semantics: `force=True` clears handlers
-first; configuration and level updates still run without `force`. In
+today's default output. When `format` is supplied, use it as the layout. When
+`datefmt` is supplied without `format`, preserve the shipped standard-library
+layout, `%(levelname)s:%(name)s:%(message)s`, rather than the message-only
+default above; a future style must keep that datefmt-only layout. Apply this to
+handlers constructed from `filename`/`stream`. For an explicit `handlers`
+iterable, reject simultaneous formatter options with `ValueError` before
+changing the root; arbitrary already-built handlers need not expose a mutable
+formatter. Preserve existing root configuration semantics: `force=True` clears
+handlers first; configuration and level updates still run without `force`. In
 particular, supplied `handlers` are added even to an already-configured root.
 Do not introduce stdlib-style no-op semantics in this task. Validate new
 formatter options before changing handlers, including forced replacement;

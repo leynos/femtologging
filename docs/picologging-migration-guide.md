@@ -631,11 +631,15 @@ The same change through `basicConfig()`, which now takes the layout directly:
 
 <!-- tested-example: picologging-after-basic-config -->
 ```python
+from pathlib import Path
+
 from femtologging import basicConfig, get_logger
 
+log_path = Path("configured.log")
+log_path.unlink(missing_ok=True)
 basicConfig(
     level="INFO",
-    filename="configured.log",
+    filename=str(log_path),
     format="%(levelname)s %(name)s: %(message)s",
 )
 
@@ -644,8 +648,7 @@ assert emitted is not None
 flushed = get_logger("root").flush_handlers()
 assert flushed
 
-with open("configured.log", encoding="utf-8") as log_file:
-    assert log_file.read() == "INFO root: configured\n"
+assert log_path.read_text(encoding="utf-8") == "INFO root: configured\n"
 ```
 
 `stream` accepts only `sys.stdout` or `sys.stderr`, not an arbitrary file-like
@@ -824,8 +827,11 @@ or wrap a standard-library handler in `StdlibHandlerAdapter`. See
       threshold; otherwise filter the handler itself, as section 5.1 explains.
 - [ ] Give every logger that relied on inheritance an explicit level, or name
       it in the configuration.
-- [ ] Keep `basicConfig(format=...)` and `datefmt`, or pass a built handler
-      through `handlers` when more control is needed.
+- [ ] Keep `basicConfig(format=...)` and `datefmt` where the layout uses only
+      the supported directives; check
+      [section 7](#7-pass-a-formatted-handler) and rewrite unsupported flags or
+      widths. Pass a built handler through `handlers` when more control is
+      needed.
 - [ ] Move per-record enrichment to `extra=` or `log_context()`.
 - [ ] Add a shutdown routine that flushes each handler-owning logger, checks the
       result, detaches, and closes, and register it with `atexit`.

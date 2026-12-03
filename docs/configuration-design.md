@@ -790,8 +790,11 @@ standard `logging.basicConfig` interface.
   - Passing `force=True` uses the `FemtoLogger.clear_handlers` method to
     remove any existing root handlers before applying the new configuration.
 
-  - Validation runs before the root logger changes, so a rejected
-    configuration leaves existing handlers in place.
+  - Python argument validation runs before the root logger changes, so an
+    argument-validation failure leaves existing handlers in place. The
+    guarantee does not extend to later handler-construction failures: with
+    `force=True`, existing handlers are cleared before the replacement handler
+    is built.
 
   - `ConfigBuilder.build_and_init()` finalizes the setup.
 
