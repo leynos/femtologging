@@ -75,7 +75,9 @@ one concern does not reopen the others.
   budget. An over-budget expansion raises `ValueError` before `dictConfig`
   applies the translation, leaving the live logger state unchanged; the native
   reader separately rejects INI files over 1,048,576 bytes before decoding.
-- `femtologging/_basic_config.py` — `basicConfig` and its `BasicConfig` record.
+- `femtologging/_basic_config.py` — `basicConfig`, its `BasicConfig` record
+  (including the `format` and `datefmt` fields), and the single
+  layout-selection point for built handlers.
 
 ## Where to add things
 

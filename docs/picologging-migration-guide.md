@@ -30,18 +30,18 @@ python -m pip install "femtologging==0.2.0b1"
 
 ## Impact at a glance
 
-| Priority           | Area                                              | Picologging assumption                                            | Femtologging behaviour                                                             | Migration action                                            | Evidence                                  |
-| ------------------ | ------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------- |
-| Required           | [Imports](#1-change-the-import-and-keep-names)    | `import picologging as logging` replaces the stdlib module        | `femtologging` is imported explicitly and owns a separate registry                 | Import `femtologging`; do not rely on the alias             | [§1](#1-change-the-import-and-keep-names) |
-| Required if called | [Message arguments](#2-build-the-message-first)   | `logger.info("%s", x)` interpolates lazily in the handler         | One string message; extra positional arguments raise `TypeError`                   | Interpolate before the call                                 | [§2](#2-build-the-message-first)          |
-| Required if called | [Return values](#3-stop-relying-on-a-none-return) | Level methods return `None`                                       | They return the rendered record, or `None` when rejected                           | Stop using `is None` to mean "logged"                       | [§3](#3-stop-relying-on-a-none-return)    |
-| Required if called | [Handlers](#4-rewrite-custom-handlers)            | Subclass `Handler` and override `emit(record)`                    | Implement `handle(logger, level, message)` or `handle_record(record)`, on a worker | Rewrite custom handlers, or wrap stdlib ones                | [§4](#4-rewrite-custom-handlers)          |
-| Required if called | [Configuration](#5-translate-configuration)       | `dictConfig` accepts any handler class and a handler `level`      | An allow-list of class names; a handler `level` raises `ValueError`                | Translate to the supported subset                           | [§5](#5-translate-configuration)          |
-| Recommended        | [Shutdown](#6-shut-down-before-exit)              | A record is written on the calling thread before the call returns | A record is queued; interpreter exit flushes nothing                               | Flush, check, detach, and close every handler-owning logger | [§6](#6-shut-down-before-exit)            |
-| Recommended        | [`basicConfig`](#7-pass-a-formatted-handler)      | `basicConfig(format=...)` sets the layout                         | `format` and `datefmt` raise `TypeError`                                           | Pass a built handler through `handlers`                     | [§7](#7-pass-a-formatted-handler)         |
-| Review if enabled  | [Levels](#8-set-every-level-you-rely-on)          | A logger inherits its effective level from its parent             | Every logger starts at `INFO` and never inherits                                   | Set a level on each logger, or name it in the configuration | [§8](#8-set-every-level-you-rely-on)      |
-| Review if enabled  | [Drops](#9-expect-drops-instead-of-blocking)      | A full destination slows the caller                               | Bounded queues drop and count; logger admission runs before handler policy         | Choose an overflow policy and watch `get_dropped()`         | [§9](#9-expect-drops-instead-of-blocking) |
-| Review if enabled  | [Records](#10-rebuild-record-dependent-code)      | Handlers read `LogRecord` fields and `%`-style layouts            | A handler gets strings; `record.args`, `pathname`, and `line` are not captured     | Rebuild code that reaches into a record                     | [§10](#10-rebuild-record-dependent-code)  |
+| Priority           | Area                                              | Picologging assumption                                            | Femtologging behaviour                                                                    | Migration action                                               | Evidence                                  |
+| ------------------ | ------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------- |
+| Required           | [Imports](#1-change-the-import-and-keep-names)    | `import picologging as logging` replaces the stdlib module        | `femtologging` is imported explicitly and owns a separate registry                        | Import `femtologging`; do not rely on the alias                | [§1](#1-change-the-import-and-keep-names) |
+| Required if called | [Message arguments](#2-build-the-message-first)   | `logger.info("%s", x)` interpolates lazily in the handler         | One string message; extra positional arguments raise `TypeError`                          | Interpolate before the call                                    | [§2](#2-build-the-message-first)          |
+| Required if called | [Return values](#3-stop-relying-on-a-none-return) | Level methods return `None`                                       | They return the rendered record, or `None` when rejected                                  | Stop using `is None` to mean "logged"                          | [§3](#3-stop-relying-on-a-none-return)    |
+| Required if called | [Handlers](#4-rewrite-custom-handlers)            | Subclass `Handler` and override `emit(record)`                    | Implement `handle(logger, level, message)` or `handle_record(record)`, on a worker        | Rewrite custom handlers, or wrap stdlib ones                   | [§4](#4-rewrite-custom-handlers)          |
+| Required if called | [Configuration](#5-translate-configuration)       | `dictConfig` accepts any handler class and a handler `level`      | An allow-list of class names; a handler `level` raises `ValueError`                       | Translate to the supported subset                              | [§5](#5-translate-configuration)          |
+| Recommended        | [Shutdown](#6-shut-down-before-exit)              | A record is written on the calling thread before the call returns | A record is queued; interpreter exit flushes nothing                                      | Flush, check, detach, and close every handler-owning logger    | [§6](#6-shut-down-before-exit)            |
+| Recommended        | [`basicConfig`](#7-pass-a-formatted-handler)      | `basicConfig(format=...)` sets the layout                         | `format` and `datefmt` are accepted; `style`, `encoding`, `errors` and `filemode` are not | Pass `format`/`datefmt`, or a built handler through `handlers` | [§7](#7-pass-a-formatted-handler)         |
+| Review if enabled  | [Levels](#8-set-every-level-you-rely-on)          | A logger inherits its effective level from its parent             | Every logger starts at `INFO` and never inherits                                          | Set a level on each logger, or name it in the configuration    | [§8](#8-set-every-level-you-rely-on)      |
+| Review if enabled  | [Drops](#9-expect-drops-instead-of-blocking)      | A full destination slows the caller                               | Bounded queues drop and count; logger admission runs before handler policy                | Choose an overflow policy and watch `get_dropped()`            | [§9](#9-expect-drops-instead-of-blocking) |
+| Review if enabled  | [Records](#10-rebuild-record-dependent-code)      | Handlers read `LogRecord` fields and `%`-style layouts            | A handler gets strings; `record.args`, `pathname`, and `line` are not captured            | Rebuild code that reaches into a record                        | [§10](#10-rebuild-record-dependent-code)  |
 
 _Table 1: Obligations when moving from picologging 0.9.3 to femtologging
 0.2.0-beta1. Each row states the picologging assumption, what femtologging does
@@ -550,14 +550,18 @@ crash loses whatever is still queued.
 
 ## 7. Pass a formatted handler
 
-`basicConfig()` accepts `level`, `filename`, `stream`, `force`, and `handlers`,
-and refuses anything else with
-`TypeError: basicConfig() got an unexpected keyword argument 'format'`. That
-refusal is deliberate. Build the handler with a formatter and pass it through
-`handlers`.
+`basicConfig()` accepts `level`, `filename`, `stream`, `force`, `handlers`,
+`format`, and `datefmt`, so a picologging call that sets a layout translates
+directly. It refuses the standard library's remaining formatting keywords —
+`style`, `encoding`, `errors`, and `filemode` — with
+`TypeError: basicConfig() got an unexpected keyword argument '<name>'`.
 
-A custom layout moves from `basicConfig(format=...)` to a `FormatterBuilder` on
-the handler.
+`format` and `datefmt` configure the handler `basicConfig()` builds. Combining
+either with `handlers` raises `ValueError`, because a handler the caller
+supplies already owns its layout.
+
+A custom layout therefore moves from `basicConfig(format=...)` to the same
+argument, or to a `FormatterBuilder` when the handler is built separately.
 
 ### Before
 
@@ -629,32 +633,28 @@ padding, so the migrated line shows `%(levelname)-8s` where the level name
 should appear. Drop the flag, or pad the field in a callable formatter, and
 check the rendered output rather than assuming it survived.
 
-The `basicConfig()` form of the same change:
+The same change through `basicConfig()`, which now takes the layout directly:
 
 <!-- tested-example: picologging-after-basic-config -->
 ```python
-from femtologging import (
-    FormatterBuilder,
-    StreamHandlerBuilder,
-    basicConfig,
-    get_logger,
-)
+from pathlib import Path
 
-handler = (
-    StreamHandlerBuilder
-    .stdout()
-    .with_formatter(
-        FormatterBuilder().with_format("%(levelname)s %(name)s: %(message)s")
-    )
-    .build()
+from femtologging import basicConfig, get_logger
+
+log_path = Path("configured.log")
+log_path.unlink(missing_ok=True)
+basicConfig(
+    level="INFO",
+    filename=str(log_path),
+    format="%(levelname)s %(name)s: %(message)s",
 )
-basicConfig(level="INFO", handlers=[handler])
 
 emitted = get_logger("root").info("configured")
 assert emitted is not None
 flushed = get_logger("root").flush_handlers()
 assert flushed
-handler.close()
+
+assert log_path.read_text(encoding="utf-8") == "INFO root: configured\n"
 ```
 
 `stream` accepts only `sys.stdout` or `sys.stderr`, not an arbitrary file-like
@@ -833,7 +833,11 @@ or wrap a standard-library handler in `StdlibHandlerAdapter`. See
       threshold; otherwise filter the handler itself, as section 5.1 explains.
 - [ ] Give every logger that relied on inheritance an explicit level, or name
       it in the configuration.
-- [ ] Replace `basicConfig(format=...)` with a built handler in `handlers`.
+- [ ] Keep `basicConfig(format=...)` and `datefmt` where the layout uses only
+      the supported directives; check
+      [section 7](#7-pass-a-formatted-handler) and rewrite unsupported flags or
+      widths. Pass a built handler through `handlers` when more control is
+      needed.
 - [ ] Move per-record enrichment to `extra=` or `log_context()`.
 - [ ] Add a shutdown routine that flushes each handler-owning logger, checks the
       result, detaches, and closes, and register it with `atexit`.
@@ -858,9 +862,10 @@ or wrap a standard-library handler in `StdlibHandlerAdapter`. See
   - **Fix:** Use the femtologging class name or a supported alias. See
     [section 5](#5-translate-configuration).
 - **Error:** `TypeError: basicConfig() got an unexpected keyword argument
-  'format'`
-  - **Fix:** Build a formatted handler and pass it through `handlers`. See
-    [section 7](#7-pass-a-formatted-handler).
+  'style'`
+  - **Fix:** `format` and `datefmt` are accepted; the other formatting keywords
+    are not. Build a formatted handler and pass it through `handlers` when more
+    control is needed. See [section 7](#7-pass-a-formatted-handler).
 - **Error:** `ValueError: logger name cannot exceed 255 bytes; got 256 bytes`
   - **Fix:** Keep names to stable components and move identifiers into fields.
     See [Name loggers](users-guide.md#name-loggers).

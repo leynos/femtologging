@@ -771,9 +771,14 @@ standard `logging.basicConfig` interface.
 
 - **Internal Translation:**
 
-  - Only `level`, `filename`, `stream`, `handlers`, and `force` are currently
-    supported. Formatter customization and additional file options are deferred
-    until the formatter system matures.
+  - `level`, `filename`, `stream`, `handlers`, `force`, `format`, and
+    `datefmt` are supported. `format` and `datefmt` configure the handler this
+    function builds: an empty `format` selects message-only output, and
+    `datefmt` without `format` selects the standard library's
+    `%(levelname)s:%(name)s:%(message)s` layout. `filemode`, `style`,
+    `encoding`, and `errors` are not supported, and combining `format` or
+    `datefmt` with `handlers` raises `ValueError` because a caller-supplied
+    handler already owns its layout.
 
   - The function instantiates a `ConfigBuilder` when no pre-constructed
     `handlers` are supplied.
@@ -788,6 +793,12 @@ standard `logging.basicConfig` interface.
   - Passing `force=True` uses the `FemtoLogger.clear_handlers` method to
     remove any existing root handlers before applying the new configuration.
 
+  - Python argument validation runs before the root logger changes, so an
+    argument-validation failure leaves existing handlers in place. The
+    guarantee does not extend to later handler-construction failures: with
+    `force=True`, existing handlers are cleared before the replacement handler
+    is built.
+
   - `ConfigBuilder.build_and_init()` finalizes the setup.
 
 The interaction sequence is illustrated below:
@@ -799,7 +810,8 @@ sequenceDiagram
     participant FemtoLogger
     participant ConfigBuilder
     participant HandlerBuilder
-    User->>basicConfig: Call basicConfig(level, filename, stream, force, handlers)
+    participant FormatterBuilder
+    User->>basicConfig: Call basicConfig(level, filename, stream, force, handlers, format, datefmt)
     alt force is True
         basicConfig->>FemtoLogger: clear_handlers()
     end
@@ -811,6 +823,11 @@ sequenceDiagram
             ConfigBuilder->>HandlerBuilder: FileHandlerBuilder(filename)
         else stream
             ConfigBuilder->>HandlerBuilder: StreamHandlerBuilder(stream)
+        end
+        alt format or datefmt
+            basicConfig->>FormatterBuilder: select layout and date format
+            FormatterBuilder-->>basicConfig: formatter
+            basicConfig->>HandlerBuilder: with_formatter(formatter)
         end
         ConfigBuilder->>FemtoLogger: with_root_logger(logger_cfg)
         ConfigBuilder->>ConfigBuilder: build_and_init()
