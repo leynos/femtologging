@@ -1,13 +1,14 @@
 # 2.3.4. Implement file and stream worker batching
 
-Status: DRAFT — awaiting explicit approval before implementation.
+Status: IN PROGRESS — rebased checkpoint validated; implementation milestones
+remain incomplete. Approval was recorded on 2026-11-30 at
+`fde6952c21e4d07366b1bc15b09cdce72b530642`.
 
 Branch: `2-3-4-drain-loop-batching-and-vectored-io-for-file-handlers`.
 
 This execution plan is a living document. Constraints, tolerances, risks,
 progress, discoveries, decisions, conformance, verification, and outcomes must
-remain current at each milestone. This planning pull request changes no runtime
-code and does not mark roadmap item 2.3.4 complete.
+remain current at each milestone.
 
 ## Purpose / big picture
 
@@ -69,11 +70,11 @@ matching macro crate, with compatible caret requirements and lockfile updates.
 Choose versions compatible with the pinned toolchain and rstest during EP-M1;
 record the resolved versions. No production dependency is authorized.
 
-The toolchain is pinned to Rust 1.99.1 with Linux `mold` flags. Borrow-checker
-posture is presently unknown: no Polonius option was observed, and a future
-stable compiler must not be classified by its channel alone. Run the
-rust-router posture canary before any borrow-sensitive workaround. This design
-requires no unsafe code or special borrow-checker mode.
+After the 2026-12-03 rebase, the toolchain is pinned to Rust 1.100.1 with Linux
+`mold` flags. Borrow-checker posture is presently unknown: no Polonius option
+was observed, and a future stable compiler must not be classified by its
+channel alone. Run the rust-router posture canary before any borrow-sensitive
+workaround. This design requires no unsafe code or special borrow-checker mode.
 
 Wyvern reconnaissance inspected worker, test, configuration, and guide
 surfaces. CodeGraph was unavailable; Leta reported no attached workspace.
@@ -562,8 +563,19 @@ measure actual OS-backed sinks separately.
   results are recorded in the draft PR before publication.
 - [x] (2026-11-30) Plan prepared for draft PR publication; delivery metadata
   and terminal validation results will be recorded in the PR.
-- [ ] Explicit implementation approval recorded.
-- [ ] EP-M1 baseline and shared receive contract complete.
+- [x] (2026-11-30) Explicit implementation approval recorded; approved commit
+  `fde6952c21e4d07366b1bc15b09cdce72b530642`.
+- [ ] (2026-12-03) EP-M1 partially implemented: shared receive contract
+      extracted to
+  `handlers/batching.rs` and wired into both workers. `BatchConfig` and
+  `recv_batch` are generalized over `crate::sync::Receiver<T>`; the per-record
+  file write path remains per-record, but the restored stream work groups bytes
+  into contiguous segments. Vectored submission is not integrated. Baseline
+  focused suites passed before the change (commit `fde6952c2`). Shared-helper
+  and stream-segmentation tests now pass in the full feature matrix, and both
+  Criterion targets pass lint compilation. Post-rebase formatting, lint, type,
+  and test gates pass after the repairs below. This validated checkpoint does
+  not satisfy the remaining milestone acceptance criteria.
 - [ ] EP-M2 vectored file batching complete.
 - [ ] EP-M3 stream and cross-language workflows complete.
 - [ ] EP-M4 measured improvement, documentation, and roadmap closure complete.
@@ -613,3 +625,51 @@ approval from planning publication.
 Revision note (2026-11-30, expert review): Applied the six-perspective review
 corrections to progress/error contracts, memory bounds, production-equivalent
 benchmarks, and executable gates. Implementation remains unapproved.
+
+Revision note (2026-12-03, rebase): Replayed the planning commit unchanged onto
+`0d5ea37eba885ab3fdce724e6999acf477cf1bb6` from `origin/main`, preserving the
+uncommitted implementation in recovery refs and a verified stash. The only
+restore conflict was in the stream worker: retain batching and incorporate the
+target's borrowed acknowledgement parameter. The target's lockfile is retained.
+The original inspected base remains historical; the current toolchain is
+1.100.1. The rebased planning commit is
+`2f3cb9f19a78cdbb034a99d629243982acaae54c`; range-diff confirms its patch is
+unchanged. No throughput or feature-completion claim follows from the rebase.
+
+Initial post-rebase validation (2026-12-03): `make check-fmt` and
+`make typecheck` passed. `make lint` and `make test` exited 2. The test target
+stopped at its Clippy prerequisite before executing the test suites. The
+unintegrated `handlers/batch_io.rs` helper has seven unused-code diagnostics
+and five indexing/slicing diagnostics under the target branch's stricter lint
+policy. Logs are `/tmp/femto234-rebase-{check-fmt,typecheck,lint,test}.out`.
+
+The restored stream implementation already groups contiguous bytes, crossing
+the EP-M1 boundary that retains per-record I/O. The vectored helper has no
+production caller. The requested rebase and gate repair preserve that existing
+work as an incomplete checkpoint. Before advancing implementation, reconcile
+the stream work with the approved EP-M3 error and memory bounds; do not treat
+this checkpoint as EP-M1 completion or a substitute for EP-M2 integration.
+Recovery refs under `refs/recovery/234-20261203/` and verified stash
+`c5abecc9e2c5495dc70f509f47c363437b6dc199` remain available.
+
+Revision note (2026-12-03, hook remediation): The follow-up request authorizes
+fixing the failed checks. Keep the unintegrated vectored helper under
+`cfg(test)` as a tested prototype, matching its actual callers until EP-M2
+integrates it. Replace unchecked indexing with checked access and iteration; do
+not suppress diagnostics or add a production call solely to remove dead code.
+Correct the scripted-write oracle for zero progress and script exhaustion, and
+add empty-record error-position coverage. These repairs do not complete
+vectored file or stream integration, nor authorize a performance claim.
+Benchmark setup now uses one contextual Criterion error boundary and an owned
+`NamedTempFile` write capability, following the target's panic and filesystem
+policies without lint suppressions.
+
+Final code validation (2026-12-03): `make fmt`, `make check-fmt`, `make lint`,
+`make typecheck`, and `make test` all passed. Logs are
+`/tmp/femto234-hookfix4-{fmt,check-fmt,lint,typecheck,test}.out`. The test
+target passed baseline, Python, log-compatibility, and tracing-compatibility
+Rust configurations, including unit, integration, compile-contract, and
+doctests. All 21 vectored-prototype cases passed, including the property test.
+Python reported 2,588 passed, 17 skipped, and 72 snapshots passed, with one
+multi-threaded `fork()` deprecation warning in the existing fork-dispatch test.
+Performance acceptance and roadmap completion remain open.
