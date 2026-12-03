@@ -609,20 +609,21 @@ test gates.
 
 **Measured breach (2026-12-01, re-measured 2026-12-02).** Against the live
 target `0d5ea37eba885ab3fdce724e6999acf477cf1bb6`, excluding ExecPlans, the
-candidate changes 54 code files with 6,660 lines of code churn, against the
+candidate changes 54 code files with 6,672 lines of code churn, against the
 allowed 40 files and 3,500 lines. Configuration (851 lines of 900) and
 documentation (209 lines of 500) are within budget. Measurements taken during
 the review rounds were 49 files/5,557 lines, 51 files/6,010 lines, 53
 files/6,227 lines, 53 files/6,274 lines, 53 files/6,289 lines, and 53
 files/6,397 lines against successive pre-rebase heads, then 53 files/6,413, 53
-files/6,530, 54 files/6,614, and 54 files/6,660 lines on the rebased heads;
-each increase is a repair round's own witnesses. A comparison taken against the
-plan's original `f77b4c2b` baseline instead of the live target inflates every
-figure with the target's own commits and must not be attributed to this PR.
+files/6,530, 54 files/6,614, 54 files/6,660, and 54 files/6,672 lines on the
+rebased heads; each increase is a repair round's own witnesses. A comparison
+taken against the plan's original `f77b4c2b` baseline instead of the live
+target inflates every figure with the target's own commits and must not be
+attributed to this PR.
 
 The overrun is concentrated in test evidence, not production code. Production
 sources account for 2,025 of those lines, below the survey's ~2,800 production
-projection; the remaining 4,635 lines are tests, fixtures, feature files,
+projection; the remaining 4,647 lines are tests, fixtures, feature files,
 snapshots, and the benchmark script. Two causes are in scope by design: the
 plan's own V1–V5 evidence matrix, and the hosted completeness assessment, which
 required further witnesses (mapping-truthiness order, a non-string boundary, a
@@ -866,6 +867,16 @@ contract, property generator, or gate to stay inside a tolerance.
   substitute. The status line was corrected to say the current assessment finds
   no outstanding defect and that earlier rounds did find production defects.
   The churn was re-measured at 54 code files and 6,660 lines.
+- [x] (2026-12-03) Thirteenth assessment repair round. CodeRabbit observed that
+  the width recording generated short strings without passing them through the
+  boundary, and that its assertion depended on a preceding test's module
+  global, so it failed when run alone or in a separate worker. Each generated
+  case now draws a permutation of one representative scalar per UTF-8 width
+  plus generated padding, renders it through the message boundary, and requires
+  the rendered text to contain all four widths. The claim holds for every
+  generated case, within the same test and process, and is checked against the
+  boundary output rather than the input. The churn was re-measured at 54 code
+  files and 6,672 lines.
 - [x] (2026-12-02) Pre-change comparison reconstructed. The plan required the
   baseline before editing, which did not happen; the baseline runtime is
   nevertheless reproducible from git history, so `f77b4c2b` was built in a
