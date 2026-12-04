@@ -12,11 +12,12 @@ name: Coverage (main)
 # a baseline for it is added here.
 #
 # The measurement runs on a GitHub-hosted runner because it blocks nobody's
-# work; each baseline is published from an Ubicloud job because the pull
-# request lanes run there and a cache written on one runner provider is not
-# read by the other. `publish-baseline: never` keeps the measuring job out of
-# the cache store entirely and hands its figures to the publisher through a
-# workflow artefact.
+# work. Baselines are also published from an Ubicloud job because the
+# same-repository 3.12 pull-request lane runs there and a cache written on one
+# runner provider is not read by the other; the other lanes run on hosted
+# runners and read the hosted publication. `publish-baseline: never` keeps the
+# measuring job out of the cache store entirely and hands its figures to the
+# publisher through a workflow artefact.
 #
 # A fork or Dependabot pull request cannot obtain an Ubicloud runner, so
 # `ci.yml` falls back to the hosted pool for it, and that lane restores from
