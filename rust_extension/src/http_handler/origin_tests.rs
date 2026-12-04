@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, bounded};
 use rstest::rstest;
+use serial_test::serial;
 
 use crate::handler::{FemtoHandlerTrait, HandlerError};
 use crate::http_handler::FemtoHTTPHandler;
@@ -123,7 +124,11 @@ fn unmarked_records_are_enqueued() {
 }
 
 /// Closing works normally after a marked record was suppressed.
+///
+/// Stays serial because the refusal warns through the process-wide `log` sink,
+/// which the serial `drop_reporting` tests read and count.
 #[rstest]
+#[serial]
 fn a_closed_handler_rejects_marked_records() {
     let (mut handler, records) = handler_with_fake_worker();
     handler.close();

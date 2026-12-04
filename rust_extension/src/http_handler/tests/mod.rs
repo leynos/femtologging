@@ -18,6 +18,7 @@ use std::thread;
 use std::time::Duration;
 
 use rstest::{fixture, rstest};
+use serial_test::serial;
 
 use crate::handler::{FemtoHandlerTrait, HandlerError};
 use crate::handlers::{HTTPHandlerBuilder, HandlerBuilderTrait};
@@ -281,7 +282,11 @@ fn sends_bearer_token(tcp_listener: io::Result<TcpListener>) {
     .expect("bearer token test must complete");
 }
 
+/// Stays serial because the refused record after the close warns through the
+/// process-wide `log` sink, which the serial `drop_reporting` tests read and
+/// count; an overlapping warning would join their tally.
 #[rstest]
+#[serial]
 fn handler_closes_gracefully(tcp_listener: io::Result<TcpListener>) {
     let tcp_listener = tcp_listener.expect("bind ephemeral listener");
     let (addr, rx) = spawn_mock_server(tcp_listener, 200).expect("spawn mock server");
