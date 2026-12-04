@@ -23,6 +23,7 @@ from tests.make_contract_helpers import repo_root
 from tests.runner_placement_judgement import (
     FORK_CONDITION,
     HOSTED_CONDITION,
+    PINNED_LANE,
     PLACEMENTS,
     Origin,
     estate_expression,
@@ -317,7 +318,33 @@ def test_every_ubicloud_lane_is_placed_by_the_expression_and_states_a_ceiling() 
     for (name, job, runs_on, _), (_, _, label, _) in zip(
         placed, PLACEMENTS, strict=True
     ):
-        assert not placement_faults(runs_on, label), f"{name}: {job} is misplaced"
+        faults = placement_faults(runs_on, label, PINNED_LANE)
+        assert not faults, f"{name}: {job} is misplaced"
+
+
+def test_only_the_coverage_lane_of_build_test_is_placed_on_ubicloud() -> None:
+    """Keep 3.12 on Ubicloud and every other interpreter lane on the hosted pool."""
+    runs_on = _build_test_runs_on()
+    pinned = placement_faults(runs_on, "ubicloud-standard-4", PINNED_LANE)
+    assert not pinned, f"coverage lane misplaced: {pinned}"
+    for lane in ("3.13", "3.14", "3.15"):
+        faults = placement_faults(runs_on, "ubicloud-standard-4", lane)
+        assert not faults, f"lane {lane}: {faults}"
+        selected = selected_runner(runs_on, "same-repository", lane)
+        assert selected == "ubuntu-latest", f"lane {lane} selects {selected}"
+
+
+def test_an_unpinned_expression_is_refused_for_a_non_coverage_lane() -> None:
+    """Refuse an expression that would keep 3.13 on Ubicloud."""
+    unpinned = estate_expression("ubicloud-standard-4")
+    faults = placement_faults(unpinned, "ubicloud-standard-4", "3.13")
+    assert faults, "an expression that keeps 3.13 on Ubicloud was accepted"
+
+
+def _build_test_runs_on() -> object:
+    """Return the `runs-on` value of the `ci.yml` `build-test` job."""
+    jobs = load_documents()["ci.yml"]["jobs"]
+    return jobs["build-test"]["runs-on"]
 
 
 def test_an_indirect_ubicloud_runner_is_inventoried_and_rejected() -> None:

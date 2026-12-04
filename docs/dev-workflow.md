@@ -58,16 +58,18 @@ across Python and Rust code.
 
 Pull-request CI uses a Python-version matrix in `.github/workflows/ci.yml`:
 
-- Required lanes: Python `3.12`, `3.13`, and `3.14`.
-- Early warning lane: Python `3.15` pre-release as an allowed failure.
+- Required lane: Python `3.12`, on Ubicloud. It owns the required coverage run.
+- Further lanes: Python `3.13`, `3.14` and `3.15`, on GitHub-hosted
+  `ubuntu-latest`. They are not required checks, and 3.15 is a general
+  availability release like the others.
 
 All lanes run the same gates: `make check-fmt`, `make lint`, `make spelling`,
 `make typecheck`, the default and `log-compat` Cargo test lanes, and pytest
 with coverage. The Python `3.12` lane also runs `make check-api-boundary`,
 because that target builds and inspects its own release wheel.
 
-Every lane installs from the same universal `uv.lock`. The 3.15 lane enables
-interpreter prereleases only and does not enable dependency prereleases. See
+Every lane installs from the same universal `uv.lock`, and no lane enables
+prereleases. See
 [Python lockfile policy](developers-guide.md#python-lockfile-policy) for the
 lock update and prerelease procedure.
 

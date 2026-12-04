@@ -86,16 +86,14 @@ is a pin, a bound, or a deliberate fresh resolution:
 - The isolated build backend resolves `maturin>=1.13.3,<2.0.0` from
   `[build-system]`, separately from the project environment.
 
-The Python 3.15 lane is an allowed-failure early-warning lane. It enables
-interpreter prereleases only (`allow-prereleases` in `setup-python`) and uses
-the same universal `uv.lock` as every other lane; it does not enable
-prereleases for dependencies. Do not fix a 3.15 failure by turning on global
-dependency prereleases. When a dependency has no 3.15-compatible release, keep
-the lane experimental and record the failure; when a specific dependency
-prerelease is genuinely required, name that package explicitly and regenerate
-the lock so the exception is visible in review. See the
+Python 3.15 is a general availability release, so its lane is an ordinary lane:
+it enables no prereleases, interpreter or dependency, and uses the same
+universal `uv.lock` as every other lane. Do not fix a 3.15 failure by turning
+on global dependency prereleases. When a specific dependency prerelease is
+genuinely required, name that package explicitly and regenerate the lock so the
+exception is visible in review. See the
 [CI compatibility matrix](dev-workflow.md#ci-compatibility-matrix) for the lane
-list.
+list and which lanes are required.
 
 ## Python test toolchain
 
@@ -3846,12 +3844,13 @@ packaging and lock invariants, and the isolation evidence.
 
 ## Runner placement
 
-`ci.yml`'s `build-test` runs on `ubicloud-standard-4`. `runs-on` selects it
-with the runner-selection expression:
+`ci.yml`'s `build-test` runs its `3.12` lane on `ubicloud-standard-4`.
+`runs-on` selects it with the runner-selection expression:
 
 ```yaml
 runs-on: >-
-  ${{ (github.event.pull_request.head.repo.fork
+  ${{ (matrix.python-version != '3.12'
+  || github.event.pull_request.head.repo.fork
   || github.event.pull_request.user.login == 'dependabot[bot]')
   && 'ubuntu-latest' || 'ubicloud-standard-4' }}
 ```
@@ -3861,18 +3860,23 @@ shortfall: the first run on two vCPUs spent 23 minutes in lint, 9 in typecheck
 and over 17 in the Rust tests, and was cancelled at its 55-minute ceiling (run
 36596547457), against a hosted median of 23.5 minutes.
 
-A pull request from a fork cannot obtain an Ubicloud runner, so it falls back to
-`ubuntu-latest`. So does a pull request Dependabot opened: hosted minutes cost
-nothing on a public repository, and Dependabot opens many pull requests. The
-expression tests the pull request's author, not `github.actor`, because the
-actor is whoever triggered the run, so a person pushing to a Dependabot branch
-would flip the runner. A push and a dispatch have no pull request, so both
-values are empty strings (falsy) and the expression selects Ubicloud; a
-Dependabot pull request therefore builds cold on the hosted pool. `ci.yml` runs
-on pull requests only, and Ubicloud's cache proxy is scoped by ref, so each
-pull request warms its own scope. The one main-branch writer whose cache the
-pull-request lanes read is `coverage-main.yml`'s baseline publisher, described
-under [Coverage publication](#coverage-publication).
+Only the `3.12` lane, which carries the required coverage run, is placed on
+Ubicloud. The `3.13`, `3.14` and `3.15` lanes are not required and run on
+`ubuntu-latest` for every pull request. The `runs-on` expression tests
+`matrix.python-version != '3.12'` ahead of the fork and Dependabot conditions.
+
+A pull request from a fork cannot obtain an Ubicloud runner, so its `3.12` lane
+falls back to `ubuntu-latest`. So does a pull request Dependabot opened: hosted
+minutes cost nothing on a public repository, and Dependabot opens many pull
+requests. The expression tests the pull request's author, not `github.actor`,
+because the actor is whoever triggered the run, so a person pushing to a
+Dependabot branch would flip the runner. A push and a dispatch have no pull
+request, so both values are empty strings (falsy) and the expression selects
+Ubicloud; a Dependabot pull request therefore builds cold on the hosted pool.
+`ci.yml` runs on pull requests only, and Ubicloud's cache proxy is scoped by
+ref, so each pull request warms its own scope. The one main-branch writer whose
+cache the pull-request lanes read is `coverage-main.yml`'s baseline publisher,
+described under [Coverage publication](#coverage-publication).
 
 An Ubicloud runner is a self-hosted just-in-time runner, so GitHub's six-hour
 cap for hosted jobs does not bound it and a hung job would hold a billable
@@ -3918,16 +3922,20 @@ drivers and the alternatives it rejected are recorded in
 [ADR-0009](adrs/adr-0009-main-branch-coverage-publication.md).
 
 That publisher has four jobs. `coverage-measure` runs on a hosted runner once
-per required Python lane (`3.12`, `3.13` and `3.14`, the non-experimental lanes
-of `ci.yml`), installs `makeutil` because the measured suite parses the
-Makefile through it, and hands each lane's figures to its publisher through a
-`coverage-baseline-handover-<python>` artefact. `publish-baseline: never` keeps
-the measuring runner out of the cache store entirely, because that store is not
-the one the pull-request lanes read: a ratchet there could never fail and a
-baseline saved there would never be restored. The baseline cache key carries
-the interpreter's major.minor, so every required lane needs its own published
-entry: a lane whose entry was never written restores nothing, compares against
-zero and can never fail.
+per Python lane that has a published baseline (`3.12`, `3.13` and `3.14`; the
+`3.15` lane of `ci.yml` has none yet), installs `makeutil` because the measured
+suite parses the Makefile through it, and hands each lane's figures to its
+publisher through a `coverage-baseline-handover-<python>` artefact.
+`publish-baseline: never` keeps the measuring runner out of the cache store
+entirely: it neither restores nor saves a baseline, so its figures reach a
+publisher only through the artefact. Each publisher then ratchets those figures
+and saves the baseline to the store its own provider's lanes read, so a lane
+measuring on one provider never depends on a baseline saved on the other. The
+`3.15` lane has no published baseline yet, so it restores nothing and its
+ratchet cannot fail. The baseline cache key carries the interpreter's
+major.minor, so every lane with a ratchet needs its own published entry: a lane
+whose entry was never written restores nothing, compares against zero and can
+never fail.
 
 A cache miss still fails open. `generate-coverage` writes `0` into a baseline
 file its restore did not supply
@@ -3948,12 +3956,12 @@ so a zero is no longer observable once the step has finished.
 Two publishers then ratchet each lane's handed-over figures, because a cache
 entry written on one runner provider is not read by the other.
 `coverage-baseline` runs on an Ubicloud runner, where the same-repository
-pull-request lanes run. `coverage-baseline-hosted` runs on `ubuntu-latest` and
-writes GitHub's cache store, which is what a fork or Dependabot pull request
-restores from: `ci.yml` places those lanes on the hosted pool, so without the
-second publisher that lane would restore nothing, start its baseline at zero
-and never fail. Each publisher ratchets the same figure and writes only its own
-provider's store.
+`3.12` pull-request lane runs. `coverage-baseline-hosted` runs on
+`ubuntu-latest` and writes GitHub's cache store, which every hosted lane
+restores from: the `3.13`, `3.14` and `3.15` lanes, and the `3.12` lane of a
+fork or Dependabot pull request. Without the second publisher those lanes would
+restore nothing, start their baselines at zero and never fail. Each publisher
+ratchets the same figure and writes only its own provider's store.
 
 A failed lane must not withdraw a successful sibling's publication. Measurement
 uses `fail-fast: false`, so every other lane still finishes, and each publisher
@@ -4007,12 +4015,12 @@ token rather than passed as safe.
 
 Both lanes must measure the same population, so every input that defines it
 (`output-path`, `format`, `cargo-manifest`, `with-default-features`, `features`,
-`pytest-workers`) is identical. The pull-request lanes run on Ubicloud and
-restore from that provider's cache store, so `coverage-baseline` runs there
-too; a push has no pull request, so both arms of the placement expression are
-empty and it selects Ubicloud. The expression is kept because the placement
-contract reads exactly that shape as the estate's fallback rule, and
-`coverage-baseline-hosted` states `ubuntu-latest` literally.
+`pytest-workers`) is identical. The same-repository `3.12` pull-request lane
+runs on Ubicloud and restores from that provider's cache store, so
+`coverage-baseline` runs there too; a push has no pull request, so both arms of
+the placement expression are empty and it selects Ubicloud. The expression is
+kept because the placement contract reads exactly that shape as the estate's
+fallback rule, and `coverage-baseline-hosted` states `ubuntu-latest` literally.
 
 Known exception: a Dependabot pull request merged by `dependabot-automerge` with
 `GITHUB_TOKEN` fires no push event, so that merge publishes nothing until the
