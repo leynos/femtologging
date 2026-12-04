@@ -33,11 +33,13 @@ schema ancestry, not a promise to reproduce all CPython rendering or execution
 semantics.
 
 The source assessment below was verified against main commit
-`161cf13973ed256d4a87a069906c383bc48f5ac5` before this proposal entered a PR
-stack. This layer is based on PR #747 at
-`ff4964d37a70e28d0a3d1e417a847317b9154931`. Both histories share ancestor
-`c2e5f6b8e4811cfe875a964a18b711d71571face`; the PR #747 tree predates later
-main changes, so links to those changes below use the checked main snapshot.
+`161cf13973ed256d4a87a069906c383bc48f5ac5`, the base of PR #744 at the bottom
+of this stack. PR #747 is based on PR #743 head
+`1ab1961581be47df85ef33920430139f39c94eec`; this layer uses PR #747 head
+`fa9bdf785c6d7a9a665ea138bc62a1b5946a7955`. The ancestry therefore includes the
+lower stack and its pinned main base. Main has since advanced to
+`85d258dba5bfd2269161c22ddc3adacc032be7ce`; findings here remain tied to the
+pinned source snapshot and the explicitly referenced upstream PRs.
 
 - [`file_config.py`](../../femtologging/file_config.py) delegates bounded file
   reading and INI parsing to
@@ -70,12 +72,13 @@ ownership for either capability.
 
 ## Reconciliation with the current stack base
 
-The main snapshot used for this source assessment includes the Rust safety and
-lint baseline from [PR #710](https://github.com/leynos/femtologging/pull/710)
-and picologging migration guidance from
-[PR #718](https://github.com/leynos/femtologging/pull/718). Those changes are
-not ancestors of the current PR #747 stack base. The INI parser's borrowed
-error arguments and string conversions preserve its parsing and resource-limit
+The Rust safety and lint baseline from
+[PR #710](https://github.com/leynos/femtologging/pull/710) and picologging
+migration guidance from
+[PR #718](https://github.com/leynos/femtologging/pull/718) are ancestors of
+this stack through PR #744's base at main commit
+`161cf13973ed256d4a87a069906c383bc48f5ac5`. The INI parser's borrowed error
+arguments and string conversions preserve its parsing and resource-limit
 contracts; no competing parser or compatibility wrapper is needed. Future Rust
 changes must retain the manifest's `unsafe_code` ban and panic-style Clippy
 checks recorded in PR #710.
