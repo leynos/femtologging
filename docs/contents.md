@@ -68,6 +68,8 @@ libraries. Use the links below to explore each topic.
   - Assesses explicit brace layouts against CPython and picologging and
     records the acceptance sequence for the layout RFC and phase 3 roadmap
     work.
+- [adrs/adr-0017-fileconfig-filters-and-formatters.md][adr0017]
+  - Assesses INI formatter parity and whether filters belong in fileConfig.
 
 - [adrs/adr-0001-python-exception-logging.md](./adrs/adr-0001-python-exception-logging.md)
   - Proposes support for `exc_info` and `stack_info` in the Python logging API.
@@ -164,3 +166,4 @@ libraries. Use the links below to explore each topic.
 [adr0014]: ./adrs/adr-0014-python-call-site-fields.md
 [adr0015]: ./adrs/adr-0015-opt-in-level-inheritance.md
 [adr0016]: ./adrs/adr-0016-explicit-brace-formatter-layouts.md
+[adr0017]: ./adrs/adr-0017-fileconfig-filters-and-formatters.md

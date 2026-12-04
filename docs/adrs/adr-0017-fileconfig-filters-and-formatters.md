@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0013: fileConfig filters and formatters
+# Architectural decision record (ADR) 0017: fileConfig filters and formatters
 
 ## Status
 
@@ -32,7 +32,12 @@ checked on 2026-12-01; it retains the filter limitation.[^1] This establishes
 schema ancestry, not a promise to reproduce all CPython rendering or execution
 semantics.
 
-The repository baseline is commit `161cf13973ed256d4a87a069906c383bc48f5ac5`:
+The source assessment below was verified against main commit
+`161cf13973ed256d4a87a069906c383bc48f5ac5` before this proposal entered a PR
+stack. This layer is based on PR #747 at
+`ff4964d37a70e28d0a3d1e417a847317b9154931`. Both histories share ancestor
+`c2e5f6b8e4811cfe875a964a18b711d71571face`; the PR #747 tree predates later
+main changes, so links to those changes below use the checked main snapshot.
 
 - [`file_config.py`](../../femtologging/file_config.py) delegates bounded file
   reading and INI parsing to
@@ -63,29 +68,29 @@ Existing [roadmap task 3.5.7][layout-task] owns that wiring, and task 3.5.9
 owns network handler layout rejection. This decision must not create competing
 ownership for either capability.
 
-## Baseline reconciliation after rebase
+## Reconciliation with the current stack base
 
-The 2026-12-01 rebase incorporates the Rust safety and lint baseline from
-[PR #710](https://github.com/leynos/femtologging/pull/710) and the picologging
-migration guidance from
-[PR #718](https://github.com/leynos/femtologging/pull/718). The INI parser's
-borrowed error arguments and string conversions preserve its parsing and
-resource-limit contracts; no competing parser or compatibility wrapper is
-needed. Future Rust changes must retain the manifest's `unsafe_code` ban and
-panic-style Clippy checks, as described in the
-[developer guide](../developers-guide.md).
+The main snapshot used for this source assessment includes the Rust safety and
+lint baseline from [PR #710](https://github.com/leynos/femtologging/pull/710)
+and picologging migration guidance from
+[PR #718](https://github.com/leynos/femtologging/pull/718). Those changes are
+not ancestors of the current PR #747 stack base. The INI parser's borrowed
+error arguments and string conversions preserve its parsing and resource-limit
+contracts; no competing parser or compatibility wrapper is needed. Future Rust
+changes must retain the manifest's `unsafe_code` ban and panic-style Clippy
+checks recorded in PR #710.
 
-Reuse
-[Translate configuration](../picologging-migration-guide.md#5-translate-configuration)
-for the dictionary migration route and factory trust boundary. Extend that
-guide when formatter support lands, so its current INI limitation does not
-become stale. Its handler-level migration caveat is also applicable:
+Reuse the migration guide's “Translate configuration” section in
+[PR #718](https://github.com/leynos/femtologging/pull/718) for the dictionary
+migration route and factory trust boundary. Extend that guide when formatter
+support lands, so its current INI limitation does not become stale. Its
+handler-level migration caveat is also applicable:
 `LevelFilterBuilder.with_max_level()` accepts records at or below its threshold
 and must not be presented as a replacement for a minimum handler level. Future
 migration examples must use the existing documentation-example harness;
 Before/After examples require both source and target checks. No source-side
-example changes in this ADR. These upstream requirements refine the RFC handoff
-without changing the proposed narrower INI scope or acceptance gates.
+example changes in this ADR. These constraints refine the RFC handoff without
+changing the proposed narrower INI scope or acceptance gates.
 
 ## Decision drivers
 
