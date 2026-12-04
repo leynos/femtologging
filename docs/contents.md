@@ -99,6 +99,9 @@ libraries. Use the links below to explore each topic.
 - [ADR 0014: Python call-site fields][adr0014]
   - Proposes bounded per-logger source capture, the raw-argument boundary, and
     the approval sequence for an implementation RFC and phase 3 roadmap work.
+- [ADR 0015: opt-in level inheritance][adr0015]
+  - Proposes explicit level inheritance and defines the acceptance sequence
+    for the RFC and phase 3 implementation tasks.
 
 ## Logging Architecture
 
@@ -149,3 +152,4 @@ libraries. Use the links below to explore each topic.
 
 [adr0013]: ./adrs/adr-0013-per-handler-level-thresholds.md
 [adr0014]: ./adrs/adr-0014-python-call-site-fields.md
+[adr0015]: ./adrs/adr-0015-opt-in-level-inheritance.md
