@@ -112,7 +112,7 @@ jobs:
         # build itself does not use the linker: the RUSTFLAGS assignment above
         # displaces the repository's rustflags, so no `-fuse-ld=mold` reaches
         # the compiler.
-        uses: leynos/shared-actions/.github/actions/setup-rust@ff1dd759dfffc0db3459e30e833f52437ee62b57
+        uses: leynos/shared-actions/.github/actions/setup-rust@51c817c24f20cd5e15376aaabeabd62a54bfc902
         with:
           install-mold: 'true'
           # One cache lane per interpreter. On a push to main the action saves
@@ -131,7 +131,7 @@ jobs:
         # Makefile through `makeutil`. Without it those tests fail with a
         # missing executable instead of a contract complaint, so the lane is
         # measured at all only once the parser is there.
-        uses: leynos/shared-actions/.github/actions/install-makeutil@8e6a325765ba382691d1b1c65fcccf1fc1d1b00c
+        uses: leynos/shared-actions/.github/actions/install-makeutil@51c817c24f20cd5e15376aaabeabd62a54bfc902
       - name: Verify makeutil
         # Prove the installed binary runs, matches the release the action
         # reports, and reads this repository's Makefile completely.
@@ -147,7 +147,7 @@ jobs:
       # step field for field, or the baseline this job writes describes a
       # different population from the one pull requests ratchet against.
       - name: Generate coverage
-        uses: leynos/shared-actions/.github/actions/generate-coverage@203eedc136c14c28041e92c06a929383807b3a3f
+        uses: leynos/shared-actions/.github/actions/generate-coverage@51c817c24f20cd5e15376aaabeabd62a54bfc902
         with:
           output-path: coverage.xml
           format: cobertura
@@ -242,7 +242,7 @@ jobs:
       # baseline still publishes: a token cannot hide a coverage regression.
       - name: Upload coverage data to CodeScene
         if: ${{ steps.codescene-token.outputs.available == 'true' && github.ref == 'refs/heads/main' }}
-        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@203eedc136c14c28041e92c06a929383807b3a3f
+        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@51c817c24f20cd5e15376aaabeabd62a54bfc902
         with:
           path: ${{ runner.temp }}/coverage-report/coverage.xml
           format: cobertura
@@ -297,7 +297,7 @@ jobs:
           path: ${{ runner.temp }}/coverage-handover-probe
       - name: Publish the ratchet baseline
         if: ${{ needs.coverage-measure.result == 'success' || steps.handover.outcome == 'success' }}
-        uses: leynos/shared-actions/.github/actions/publish-coverage-baseline@203eedc136c14c28041e92c06a929383807b3a3f
+        uses: leynos/shared-actions/.github/actions/publish-coverage-baseline@51c817c24f20cd5e15376aaabeabd62a54bfc902
         with:
           artefact-name: coverage-baseline-handover-${{ matrix.python-version }}
 
@@ -330,6 +330,6 @@ jobs:
           path: ${{ runner.temp }}/coverage-handover-probe
       - name: Publish the ratchet baseline
         if: ${{ needs.coverage-measure.result == 'success' || steps.handover.outcome == 'success' }}
-        uses: leynos/shared-actions/.github/actions/publish-coverage-baseline@203eedc136c14c28041e92c06a929383807b3a3f
+        uses: leynos/shared-actions/.github/actions/publish-coverage-baseline@51c817c24f20cd5e15376aaabeabd62a54bfc902
         with:
           artefact-name: coverage-baseline-handover-${{ matrix.python-version }}
