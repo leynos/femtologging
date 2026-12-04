@@ -3844,12 +3844,13 @@ packaging and lock invariants, and the isolation evidence.
 
 ## Runner placement
 
-`ci.yml`'s `build-test` runs on `ubicloud-standard-4`. `runs-on` selects it
-with the runner-selection expression:
+`ci.yml`'s `build-test` runs its `3.12` lane on `ubicloud-standard-4`.
+`runs-on` selects it with the runner-selection expression:
 
 ```yaml
 runs-on: >-
-  ${{ (github.event.pull_request.head.repo.fork
+  ${{ (matrix.python-version != '3.12'
+  || github.event.pull_request.head.repo.fork
   || github.event.pull_request.user.login == 'dependabot[bot]')
   && 'ubuntu-latest' || 'ubicloud-standard-4' }}
 ```
@@ -3926,13 +3927,15 @@ per Python lane that has a published baseline (`3.12`, `3.13` and `3.14`; the
 suite parses the Makefile through it, and hands each lane's figures to its
 publisher through a `coverage-baseline-handover-<python>` artefact.
 `publish-baseline: never` keeps the measuring runner out of the cache store
-entirely. The measuring runner is hosted, so it writes GitHub's cache store,
-which the hosted `3.13`, `3.14` and `3.15` lanes read; a ratchet run there
-could never fail, and a baseline saved there would never reach the Ubicloud
-`3.12` lane, which reads its own provider's store. The baseline cache key
-carries the interpreter's major.minor, so every required lane needs its own
-published entry: a lane whose entry was never written restores nothing,
-compares against zero and can never fail.
+entirely: it neither restores nor saves a baseline, so its figures reach a
+publisher only through the artefact. Each publisher then ratchets those figures
+and saves the baseline to the store its own provider's lanes read, so a lane
+measuring on one provider never depends on a baseline saved on the other. The
+`3.15` lane has no published baseline yet, so it restores nothing and its
+ratchet cannot fail. The baseline cache key carries the interpreter's
+major.minor, so every lane with a ratchet needs its own published entry: a lane
+whose entry was never written restores nothing, compares against zero and can
+never fail.
 
 A cache miss still fails open. `generate-coverage` writes `0` into a baseline
 file its restore did not supply

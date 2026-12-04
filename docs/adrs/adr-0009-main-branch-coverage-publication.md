@@ -21,11 +21,13 @@ read it.
 
 The ratchet baseline is stored in the Actions cache, and its key carries the
 operating system and the measured interpreter's major.minor. Two runner
-providers serve this repository: Ubicloud runs same-repository pull requests,
-and GitHub-hosted runners serve forks, Dependabot pull requests and the
-main-branch measurement. Each provider reads its own cache store. A baseline
-written on one store is invisible to a lane running on the other, and a lane
-that restores nothing compares against zero and can never fail.
+providers serve this repository: Ubicloud runs the same-repository `3.12` pull
+request lane, and GitHub-hosted runners serve every other lane, forks,
+Dependabot pull requests and the main-branch measurement (4 December 2026
+placement: only `3.12` is on Ubicloud). Each provider reads its own cache
+store. A baseline written on one store is invisible to a lane running on the
+other, and a lane that restores nothing compares against zero and can never
+fail.
 
 CodeScene attributes a report to a branch and commit by reading the clone it
 runs in. The upload therefore needs the measured revision, not whichever ref
@@ -75,7 +77,7 @@ declares no environment. It neither uploads a report nor contacts CodeScene.
   neither restores nor saves a cache, and hands each lane's figures to its
   publisher through a `coverage-baseline-handover-<python>` artefact.
 - `coverage-baseline` ratchets those figures and saves them to the cache store
-  the Ubicloud pull-request lanes read.
+  the Ubicloud `3.12` pull-request lane reads.
 - `coverage-baseline-hosted` ratchets the same figures and saves them to
   GitHub's cache store, which is what a fork or Dependabot pull request
   restores.
