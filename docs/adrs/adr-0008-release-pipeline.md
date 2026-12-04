@@ -81,13 +81,13 @@ builder. Python 3.15, free-threaded and Windows arm64 wheels are not in this
 matrix.
 
 Linux builds and wheel verification use the existing `ubicloud-standard-4` lane
-for pushes and release tags. Every pull request, including those from forks and
-Dependabot, uses `ubuntu-latest` instead: neither job is on the critical path,
-so a pull request gains nothing from the larger runner, and untrusted
-pull-request code never executes on Ubicloud. The release build
-therefore trusts that runner service to produce the uploaded files; the hosted
-attestation job records the artefact digests but does not independently prove
-the build runner's integrity.
+for release tags only. Every pull request, including those from forks and
+Dependabot, and every other trigger use `ubuntu-latest` instead: neither job is
+on the critical path and neither writes a cache, so the larger runner buys
+nothing, and untrusted pull-request code never executes on Ubicloud. The
+release build therefore trusts that runner service to produce the uploaded
+files; the hosted attestation job records the artefact digests but does not
+independently prove the build runner's integrity.
 
 The workflow phases are:
 
