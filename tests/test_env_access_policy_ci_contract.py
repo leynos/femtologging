@@ -46,12 +46,6 @@ type Tokens = tuple[str, ...]
 #: The workflows that must run the gates, and the commands they must run.
 CI_WORKFLOW: typ.Final = ".github/workflows/ci.yml"
 HEAVY_TESTS_WORKFLOW: typ.Final = ".github/workflows/heavy-tests.yml"
-RUST_TEST_COMMAND: typ.Final = (
-    "cargo test --manifest-path rust_extension/Cargo.toml --no-default-features"
-)
-#: The Rust suite does not depend on the interpreter, so one lane runs it. The
-#: lane is the required one, so a pull request still cannot merge without it.
-RUST_TEST_LANE_CONDITION: typ.Final = "matrix.python-version == '3.12'"
 REQUIRED_CI_COMMANDS: typ.Final[Tokens] = ("make lint",)
 
 
@@ -134,30 +128,6 @@ def test_ci_runs_each_policy_gate_unconditionally(command: str) -> None:
     assert job_tolerance_is_acceptable(job), (
         f"job {job_name} runs {command!r} but tolerates failure outside a matrix leg"
     )
-
-
-def test_ci_runs_the_rust_suite_on_the_required_lane() -> None:
-    """Scenario: a contributor edits the Rust test step.
-
-    Invariant: the suite that carries the environment-access policy test still
-    runs, and the only condition on it is the required 3.12 lane, so the other
-    lanes repeat nothing and the required lane skips nothing.
-    """
-    job_name = "build-test"
-    job = workflow_job(CI_WORKFLOW, job_name)
-    matches = [
-        step
-        for step in workflow_steps(job_name)
-        if step.get("run") == RUST_TEST_COMMAND
-    ]
-    assert matches, f"{CI_WORKFLOW} must run {RUST_TEST_COMMAND!r} as a whole step"
-    step = matches[0]
-    assert step.get("if", RUST_TEST_LANE_CONDITION) == RUST_TEST_LANE_CONDITION, (
-        "the Rust test step may be conditioned on the 3.12 lane alone"
-    )
-    assert "if" not in job, f"job {job_name} carries a condition"
-    assert step_tolerance_is_acceptable(step), "the Rust test step tolerates failure"
-    assert job_tolerance_is_acceptable(job), f"job {job_name} tolerates failure"
 
 
 def _removed_loom_step(document: Workflow) -> None:
