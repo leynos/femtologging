@@ -19,7 +19,7 @@ is a property worth keeping rather than an accident worth leaving unguarded.
 The property matters most for the test suite. A test that mutates the parent
 process environment mutates it for every other test in the same process, so a
 suite containing one such test has to serialize around it. `make test` already
-runs Cargo with four test threads by default (`TEST_THREADS` overrides it), and
+runs Cargo with `--test-threads=$(TEST_THREADS)`, defaulting to one thread, and
 the crate carries `serial_test` for the tests that coordinate the global
 logging manager and the Python interpreter. Adding environment mutation to that
 list would add a second, unrelated reason to serialize and would make restoring
@@ -405,3 +405,11 @@ when this ADR was accepted, and is left as written. With #698 merged, the last
 criterion of issue #421 — that the Netsuke-aligned policy applies to the
 complete Rust surface — becomes satisfiable; the other #421 criteria remain its
 own work.
+
+## Addendum: tests run on four threads (2026-12-04)
+
+The context section says `make test` defaults to one test thread. It now
+defaults to four (`TEST_THREADS` overrides it), and the CI Rust test steps use
+Cargo's default threads on the 3.12 lane alone. A test that shares process-wide
+state stays `#[serial]` and says which state in a comment; the decision above,
+that serialization never compensates for environment mutation, is unchanged.
