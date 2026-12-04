@@ -43,9 +43,12 @@ The baseline has these relevant contracts:
   other existing names, and clears their attachments. A level change must not
   silently re-enable a disabled logger.
 
-The issue cites `docs/picologging-migration-guide.md` section 8, but that file
-is absent at this revision. The user guide and source above establish the local
-baseline; the missing guide is not treated as verified evidence.
+The issue cites
+[section 8 of the picologging migration guide](../picologging-migration-guide.md#8-set-every-level-you-rely-on),
+which confirms the comparison: picologging inherits a logger's effective level
+from its parent, while femtologging starts each logger at `INFO` and requires a
+configuration to name an existing logger to change its level. The source paths
+above ground the local configuration and registry details needed for the RFC.
 
 [CPython 3.12.0][cpython] walks the logger and its parents until the first
 non-zero level in `getEffectiveLevel()`. Its `isEnabledFor()` separately caches
@@ -206,7 +209,7 @@ Issue #729 remains incomplete until the ADR and RFC are merged and those tasks
 are filed with dependencies. Documentation gates and automated review establish
 document quality; neither constitutes architectural acceptance. Before the RFC
 uses this baseline, refresh source references after any rebase or upstream
-change, including the missing migration guide if it has since landed.
+change, including rechecking section 8 of the migration guide.
 
 ## Consequences
 
