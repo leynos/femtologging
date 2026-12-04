@@ -23,16 +23,42 @@ Message interpolation produces that message earlier. Selecting a layout must
 never change message interpolation, call signatures, or argument ownership.
 
 The implementation baseline is commit
-`c2e5f6b8e4811cfe875a964a18b711d71571face`. [`FormatterBuilder`][builder] stores
+`161cf13973ed256d4a87a069906c383bc48f5ac5`. [`FormatterBuilder`][builder] stores
 `format` and `datefmt`; its Python-gated build operation constructs a
 [`PercentFormatter`][percent]. That formatter compiles segments once. It
 supports `s`, `d`, and `f` conversions and `%%` and renders absent fields
 empty. On unsupported directive syntax, it preserves the leading `%` and
 resumes scanning immediately after it. Later escapes and valid directives still
 take effect: `%(bad%%)q` renders as `%(bad%)q`, rather than preserving the
-entire malformed input literally. The [users' guide][guide] documents
-percent-only layouts. The migration-guide path cited in issue #730 is absent at
-this baseline.
+entire malformed input literally. The [users' guide][guide] and
+[picologging migration guide, section 7][migration] document percent-only
+layouts and the need to rewrite brace layouts when migrating today.
+
+### Rebase reconciliation
+
+The PR #743 stack is based on `161cf139`, which adds the migration guide and
+its executable documentation examples. Future migration guidance must extend
+those examples and the source-baseline runner in
+`tests/picologging_baseline.py`, not create a separate example registry. This
+ADR's upstream comparison remains source inspection; the rebase does not turn
+it into an executed differential result.
+
+The target also adds the [Rust panic-style lint policy][rust-lints] and checked
+string access in the existing percent compiler's `text` and `suffix` helpers.
+The future brace parser must follow that boundary discipline: validate offsets,
+use checked string access, and return typed syntax errors without production
+`unwrap`, `expect`, unchecked indexing, or unsafe code. These private helpers
+remain local to the percent compiler; their pattern is reusable without making
+them a new public parsing abstraction. Percent recovery semantics and the
+proposed brace grammar remain unchanged. ADR acceptance, RFC authoring, and
+roadmap reconciliation retain their existing prerequisites.
+
+Rebase validation also exposed CPython's expected multithreaded-fork warning in
+the inherited shard-guard test. That test now reuses the existing fork warning
+capture and checks its category and message in the parent. The child keeps its
+explicit exit path. This test-only repair preserves the adversarial fork
+scenario without adding a blanket warning suppression or changing production
+dispatch behaviour.
 
 ### External baselines
 
@@ -136,8 +162,9 @@ This decision covers layout selection, grammar, error categories, compilation,
 and the obligations of a later implementation RFC. It excludes message
 interpolation, dollar layouts, full `str.format` parity, arbitrary object
 traversal, formatter factories, and changes to network payload serialization.
-No runtime code, dependency manifest, or test implementation changes belong to
-this issue.
+No runtime code or dependency manifest changes belong to this issue. New layout
+test implementations remain follow-up work; the inherited fork-test warning
+repair above only reconciles the rebased branch with the validation policy.
 
 The project is pre-1.0; this proposal requires no compatibility wrappers or
 parallel obsolete APIs. Preserving percent output is an explicit product
@@ -239,5 +266,7 @@ documentation gate satisfies those acceptance events.
 [builder]: ../../rust_extension/src/config/formatter_builder.rs
 [percent]: ../../rust_extension/src/formatter/percent.rs
 [guide]: ../users-guide.md#format-output
+[migration]: ../picologging-migration-guide.md#7-pass-a-formatted-handler
+[rust-lints]: ../developers-guide.md#rust-extension-build-toolchain
 [field-contract]: ../message-interpolation-and-layout-design.md#existing-percent-layout-contract
 [performance]: ../message-interpolation-and-layout-design.md#validation-and-performance-acceptance
