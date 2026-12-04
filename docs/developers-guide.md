@@ -86,16 +86,14 @@ is a pin, a bound, or a deliberate fresh resolution:
 - The isolated build backend resolves `maturin>=1.13.3,<2.0.0` from
   `[build-system]`, separately from the project environment.
 
-The Python 3.15 lane is an allowed-failure early-warning lane. It enables
-interpreter prereleases only (`allow-prereleases` in `setup-python`) and uses
-the same universal `uv.lock` as every other lane; it does not enable
-prereleases for dependencies. Do not fix a 3.15 failure by turning on global
-dependency prereleases. When a dependency has no 3.15-compatible release, keep
-the lane experimental and record the failure; when a specific dependency
-prerelease is genuinely required, name that package explicitly and regenerate
-the lock so the exception is visible in review. See the
+Python 3.15 is a general availability release, so its lane is an ordinary lane:
+it enables no prereleases, interpreter or dependency, and uses the same
+universal `uv.lock` as every other lane. Do not fix a 3.15 failure by turning
+on global dependency prereleases. When a specific dependency prerelease is
+genuinely required, name that package explicitly and regenerate the lock so the
+exception is visible in review. See the
 [CI compatibility matrix](dev-workflow.md#ci-compatibility-matrix) for the lane
-list.
+list and which lanes are required.
 
 ## Python test toolchain
 
@@ -3918,16 +3916,16 @@ drivers and the alternatives it rejected are recorded in
 [ADR-0009](adrs/adr-0009-main-branch-coverage-publication.md).
 
 That publisher has four jobs. `coverage-measure` runs on a hosted runner once
-per required Python lane (`3.12`, `3.13` and `3.14`, the non-experimental lanes
-of `ci.yml`), installs `makeutil` because the measured suite parses the
-Makefile through it, and hands each lane's figures to its publisher through a
-`coverage-baseline-handover-<python>` artefact. `publish-baseline: never` keeps
-the measuring runner out of the cache store entirely, because that store is not
-the one the pull-request lanes read: a ratchet there could never fail and a
-baseline saved there would never be restored. The baseline cache key carries
-the interpreter's major.minor, so every required lane needs its own published
-entry: a lane whose entry was never written restores nothing, compares against
-zero and can never fail.
+per Python lane that has a published baseline (`3.12`, `3.13` and `3.14`; the
+`3.15` lane of `ci.yml` has none yet), installs `makeutil` because the measured
+suite parses the Makefile through it, and hands each lane's figures to its
+publisher through a `coverage-baseline-handover-<python>` artefact.
+`publish-baseline: never` keeps the measuring runner out of the cache store
+entirely, because that store is not the one the pull-request lanes read: a
+ratchet there could never fail and a baseline saved there would never be
+restored. The baseline cache key carries the interpreter's major.minor, so
+every required lane needs its own published entry: a lane whose entry was never
+written restores nothing, compares against zero and can never fail.
 
 A cache miss still fails open. `generate-coverage` writes `0` into a baseline
 file its restore did not supply

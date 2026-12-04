@@ -8,8 +8,8 @@ name: Coverage (main)
 # key carries the interpreter's major.minor. A lane whose baseline was never
 # published restores nothing and compares against zero, so its ratchet can
 # never fail; publishing all three is what makes each of them a real gate. The
-# experimental lane in ci.yml publishes nothing, because a failure there must
-# not gate the trunk.
+# 3.15 lane in ci.yml publishes nothing yet, so its ratchet does not fail until
+# a baseline for it is added here.
 #
 # The measurement runs on a GitHub-hosted runner because it blocks nobody's
 # work; each baseline is published from an Ubicloud job because the pull
@@ -76,9 +76,8 @@ jobs:
       # failure must not withdraw the other two.
       fail-fast: false
       matrix:
-        # The required lanes of ci.yml, in that order. 3.15 is experimental
-        # there, so a baseline for it would gate the trunk on an allowed
-        # failure.
+        # The lanes of ci.yml, in that order, except 3.15, which has no
+        # published baseline yet.
         python-version: ["3.12", "3.13", "3.14"]
     env:
       CARGO_TERM_COLOR: always

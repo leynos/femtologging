@@ -21,8 +21,12 @@ jobs:
     # Dependabot pull requests run on the hosted pool too (free on a public
     # repository). The author is tested, not the actor, which changes when
     # someone else pushes to the branch.
+    # Only the 3.12 lane, which carries the required coverage run, is placed on
+    # Ubicloud. The 3.13, 3.14 and 3.15 lanes are not required and run on the
+    # hosted pool, which is free on a public repository.
     runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
+      ${{ (matrix.python-version != '3.12'
+      || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
       && 'ubuntu-latest' || 'ubicloud-standard-4' }}
     # An Ubicloud runner is a self-hosted just-in-time runner with no
@@ -34,23 +38,18 @@ jobs:
     # the old 40-minute ceiling on every leg (run 45275965962). Sixty minutes
     # leaves room for the cold Loom build and its first cache fill.
     timeout-minutes: 60
-    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - python-version: "3.12"
-            experimental: false
             lane-name: "3.12"
           - python-version: "3.13"
-            experimental: false
             lane-name: "3.13"
           - python-version: "3.14"
-            experimental: false
             lane-name: "3.14"
           - python-version: "3.15"
-            experimental: true
-            lane-name: "3.15, allowed failure"
+            lane-name: "3.15"
     permissions:
       contents: read
     env:
@@ -68,7 +67,6 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-          allow-prereleases: ${{ matrix.experimental }}
       - name: Install rust
         # restate the development standard: an exported RUSTFLAGS replaces the
         # repository's rustflags, so `-D warnings` alone would silently drop
@@ -117,11 +115,6 @@ jobs:
           test "$(makeutil --version)" = "makeutil ${INSTALLED_VERSION}"
           makeutil parse Makefile | python3 -c \
             'import json, sys; assert json.load(sys.stdin)["parse"]["status"] == "complete"'
-      - name: Install lxml build dependencies (experimental)
-        if: matrix.experimental
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes libxml2-dev libxslt1-dev
       - name: Install mdtablefix
         # `make check-fmt` runs `mdtablefix --check --git`; 0.6.0 is the
         # first release with `--check` and `--git`.
