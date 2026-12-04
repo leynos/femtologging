@@ -18,10 +18,10 @@ env:
 
 jobs:
   build-linux:
-    runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
-      || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-latest' || 'ubicloud-standard-4' }}
+    # Pull requests build and verify the wheels on the hosted pool: neither job
+    # is on the critical path, and the Ubicloud cache is not worth a standard-4
+    # runner here. A release or a push to the trunk keeps Ubicloud.
+    runs-on: ${{ (github.event_name == 'pull_request') && 'ubuntu-latest' || 'ubicloud-standard-4' }}
     timeout-minutes: 40
     permissions:
       contents: read
@@ -240,10 +240,10 @@ jobs:
     needs:
       - build-linux
       - build-other
-    runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
-      || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-latest' || 'ubicloud-standard-4' }}
+    # Pull requests build and verify the wheels on the hosted pool: neither job
+    # is on the critical path, and the Ubicloud cache is not worth a standard-4
+    # runner here. A release or a push to the trunk keeps Ubicloud.
+    runs-on: ${{ (github.event_name == 'pull_request') && 'ubuntu-latest' || 'ubicloud-standard-4' }}
     timeout-minutes: 40
     permissions:
       contents: read

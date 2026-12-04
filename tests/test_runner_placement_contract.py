@@ -25,6 +25,8 @@ from tests.runner_placement_judgement import (
     HOSTED_CONDITION,
     PINNED_LANE,
     PLACEMENTS,
+    PULL_REQUEST_CONDITION,
+    PULL_REQUEST_HOSTED,
     Origin,
     estate_expression,
     placement_faults,
@@ -198,7 +200,7 @@ def test_the_expression_places_each_run(origin: Origin, wanted: str) -> None:
         (estate_expression("ubicloud-standard-4"), 2),
         (
             (
-                "${{ (github.event_name == 'pull_request') && 'ubuntu-latest' "
+                "${{ (github.event_name == 'schedule') && 'ubuntu-latest' "
                 "|| 'ubicloud-standard-2' }}"
             ),
             4,
@@ -318,7 +320,12 @@ def test_every_ubicloud_lane_is_placed_by_the_expression_and_states_a_ceiling() 
     for (name, job, runs_on, _), (_, _, label, _) in zip(
         placed, PLACEMENTS, strict=True
     ):
-        faults = placement_faults(runs_on, label, PINNED_LANE)
+        faults = placement_faults(
+            runs_on,
+            label,
+            PINNED_LANE,
+            is_pull_request_hosted=(name, job) in PULL_REQUEST_HOSTED,
+        )
         assert not faults, f"{name}: {job} is misplaced"
 
 
@@ -332,6 +339,34 @@ def test_only_the_coverage_lane_of_build_test_is_placed_on_ubicloud() -> None:
         assert not faults, f"lane {lane}: {faults}"
         selected = selected_runner(runs_on, "same-repository", lane)
         assert selected == "ubuntu-latest", f"lane {lane} selects {selected}"
+
+
+@pytest.mark.parametrize(
+    ("origin", "wanted"),
+    [
+        ("push", "ubicloud-standard-4"),
+        ("same-repository", "ubuntu-latest"),
+        ("fork", "ubuntu-latest"),
+        ("dependabot", "ubuntu-latest"),
+    ],
+)
+def test_the_pull_request_expression_keeps_only_a_push_on_ubicloud(
+    origin: Origin, wanted: str
+) -> None:
+    """Host every pull request and leave a push or a release on Ubicloud.
+
+    Parameters
+    ----------
+    origin
+        The kind of run.
+    wanted
+        The label the run must select.
+    """
+    expression = (
+        f"${{{{ {PULL_REQUEST_CONDITION} && 'ubuntu-latest' "
+        "|| 'ubicloud-standard-4' }}"
+    )
+    assert selected_runner(expression, origin) == wanted, f"{origin} misplaced"
 
 
 def test_an_unpinned_expression_is_refused_for_a_non_coverage_lane() -> None:

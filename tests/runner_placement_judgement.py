@@ -20,6 +20,14 @@ DEPENDABOT_CONDITION: typ.Final = (
     "github.event.pull_request.user.login == 'dependabot[bot]'"
 )
 HOSTED_CONDITION: typ.Final = f"({FORK_CONDITION} || {DEPENDABOT_CONDITION})"
+#: A lane that is off the critical path is hosted for every pull request, and
+#: keeps Ubicloud only for a push, a dispatch or a release.
+PULL_REQUEST_CONDITION: typ.Final = "(github.event_name == 'pull_request')"
+#: The lanes placed by `PULL_REQUEST_CONDITION`: the release wheel builds.
+PULL_REQUEST_HOSTED: typ.Final = frozenset({
+    ("build-wheels.yml", "build-linux"),
+    ("build-wheels.yml", "verify-wheel-install"),
+})
 #: The one interpreter lane that stays on Ubicloud when a job pins its lanes:
 #: the required coverage lane. Every other lane is hosted for every origin.
 PINNED_LANE: typ.Final = "3.12"
@@ -110,12 +118,20 @@ def selected_runner(
     is_hosted = origin in HOSTED_ORIGINS
     if shape["condition"] == LANE_PINNED_CONDITION:
         is_hosted = is_hosted or lane is None or lane != PINNED_LANE
+    elif shape["condition"] == PULL_REQUEST_CONDITION:
+        is_hosted = origin != "push"
     elif shape["condition"] != HOSTED_CONDITION:
         return None
     return shape["hosted" if is_hosted else "other"]
 
 
-def placement_faults(runs_on: object, label: str, lane: str | None = None) -> list[str]:
+def placement_faults(
+    runs_on: object,
+    label: str,
+    lane: str | None = None,
+    *,
+    is_pull_request_hosted: bool = False,
+) -> list[str]:
     """Return one entry per kind of run the expression places wrongly.
 
     Parameters
@@ -127,6 +143,9 @@ def placement_faults(runs_on: object, label: str, lane: str | None = None) -> li
     lane
         The matrix interpreter lane being judged. A lane other than the pinned
         one must select the hosted pool for every origin.
+    is_pull_request_hosted
+        Whether the lane is hosted for every pull request, including one from
+        this repository, and keeps `label` only for a push or a release.
 
     Returns
     -------
@@ -137,7 +156,9 @@ def placement_faults(runs_on: object, label: str, lane: str | None = None) -> li
     is_off_pinned_lane = lane is not None and lane != PINNED_LANE
     wanted = {
         "push": HOSTED_LABEL if is_off_pinned_lane else label,
-        "same-repository": HOSTED_LABEL if is_off_pinned_lane else label,
+        "same-repository": (
+            HOSTED_LABEL if is_off_pinned_lane or is_pull_request_hosted else label
+        ),
         "fork": HOSTED_LABEL,
         "dependabot": HOSTED_LABEL,
     }
