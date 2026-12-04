@@ -49,7 +49,11 @@ TYPOS_CONFIG_BUILDER ?= uvx --python 3.14 --from "git+https://github.com/leynos/
 TYPOS ?= uvx --quiet --python 3.14 --from "git+https://github.com/leynos/typos-config-builder.git@v0.1.3" typos
 WHITAKER ?= whitaker
 CARGO_BUILD_ENV ?= PYO3_USE_ABI3_FORWARD_COMPATIBILITY=0
-TEST_THREADS ?= 1
+# Four threads, the size of a CI runner. Several tests wait one second for a
+# worker thread, so one thread per CPU on a large host oversubscribes the
+# scheduler and times them out. A test that shares process-wide state is
+# `#[serial]`; set `TEST_THREADS=1` only to debug a flake.
+TEST_THREADS ?= 4
 
 # Pylint runs as a uv tool on managed PyPy 3.12. Both the interpreter's minor
 # version and pylint itself are pinned: a bare `pypy` or a floating pylint
@@ -387,10 +391,10 @@ test: check-build-tools build makeutil lint-rust-clippy loom-runner-test ## Run 
 	$(CARGO) fetch --locked --manifest-path $(RUST_MANIFEST)
 	$(CARGO) fmt --manifest-path $(RUST_MANIFEST) -- --check
 	# Test baseline without optional features, then with python, then with Rust compatibility bridges.
-	$(CARGO_BUILD_ENV) $(CARGO) test --manifest-path $(RUST_MANIFEST) --no-default-features -- --test-threads=$(TEST_THREADS)
-	$(CARGO_BUILD_ENV) $(CARGO) test --manifest-path $(RUST_MANIFEST) --no-default-features --features python -- --test-threads=$(TEST_THREADS)
-	$(CARGO_BUILD_ENV) $(CARGO) test --manifest-path $(RUST_MANIFEST) --no-default-features --features log-compat -- --test-threads=$(TEST_THREADS)
-	$(CARGO_BUILD_ENV) $(CARGO) test --manifest-path $(RUST_MANIFEST) --no-default-features --features tracing-compat -- --test-threads=$(TEST_THREADS)
+	$(CARGO_BUILD_ENV) $(CARGO) test --manifest-path $(RUST_MANIFEST) --no-default-features $(if $(TEST_THREADS),-- --test-threads=$(TEST_THREADS))
+	$(CARGO_BUILD_ENV) $(CARGO) test --manifest-path $(RUST_MANIFEST) --no-default-features --features python $(if $(TEST_THREADS),-- --test-threads=$(TEST_THREADS))
+	$(CARGO_BUILD_ENV) $(CARGO) test --manifest-path $(RUST_MANIFEST) --no-default-features --features log-compat $(if $(TEST_THREADS),-- --test-threads=$(TEST_THREADS))
+	$(CARGO_BUILD_ENV) $(CARGO) test --manifest-path $(RUST_MANIFEST) --no-default-features --features tracing-compat $(if $(TEST_THREADS),-- --test-threads=$(TEST_THREADS))
 	# `--doctest-modules` is what makes the documented examples load-bearing.
 	# Nothing executed them before, and three test-helper examples named
 	# variables that were never bound. An example nobody runs is a comment

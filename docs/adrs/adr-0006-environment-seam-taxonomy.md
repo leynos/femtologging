@@ -19,7 +19,7 @@ is a property worth keeping rather than an accident worth leaving unguarded.
 The property matters most for the test suite. A test that mutates the parent
 process environment mutates it for every other test in the same process, so a
 suite containing one such test has to serialize around it. `make test` already
-runs Cargo with `--test-threads=$(TEST_THREADS)`, defaulting to one thread, and
+runs Cargo with four test threads by default (`TEST_THREADS` overrides it), and
 the crate carries `serial_test` for the tests that coordinate the global
 logging manager and the Python interpreter. Adding environment mutation to that
 list would add a second, unrelated reason to serialize and would make restoring
