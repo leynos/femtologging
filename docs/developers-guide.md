@@ -3914,15 +3914,8 @@ environment and the lane's Python version and leaves `environments-v2` out of
 the cached path, and `tests/test_uv_cache_contract.py` holds all three to the
 file.
 
-`tests/test_runner_placement_contract.py` holds this to the files. It evaluates
-the expression for a push or dispatch, a same-repository pull request, a fork
-and a Dependabot pull request, rejects a literal label, inverted arms, another
-label, another condition, a missing Dependabot arm and an actor test, refuses a
-workflow it cannot read by name, inventories and refuses a runner named through
-the matrix (`runs-on: ${{ matrix.runner }}` over an Ubicloud value), and
-asserts an exact inventory of the jobs that can land on Ubicloud with their
-runner class and ceiling. A change that adds, removes or re-times such a job
-fails it until the inventory is updated in the same commit.
+Runner labels are not pinned by a test: a label-only contract restated the
+workflow and failed on every deliberate placement change.
 
 ## Coverage publication
 
@@ -4033,9 +4026,8 @@ Both lanes must measure the same population, so every input that defines it
 `pytest-workers`) is identical. The same-repository `3.12` pull-request lane
 runs on Ubicloud and restores from that provider's cache store, so
 `coverage-baseline` runs there too; a push has no pull request, so both arms of
-the placement expression are empty and it selects Ubicloud. The expression is
-kept because the placement contract reads exactly that shape as the estate's
-fallback rule, and `coverage-baseline-hosted` states `ubuntu-latest` literally.
+the placement expression are empty and it selects Ubicloud.
+`coverage-baseline-hosted` states `ubuntu-latest` literally.
 
 Known exception: a Dependabot pull request merged by `dependabot-automerge` with
 `GITHUB_TOKEN` fires no push event, so that merge publishes nothing until the
