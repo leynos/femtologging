@@ -57,6 +57,10 @@ libraries. Use the links below to explore each topic.
 
 ## Architecture decision records
 
+- [adrs/adr-0013-decline-dollar-layouts.md](./adrs/adr-0013-decline-dollar-layouts.md)
+  - Assesses dollar layouts against CPython and picologging, recommending
+    declining implementation alongside the existing brace layout proposal.
+
 - [adrs/adr-0012-message-interpolation-and-layout-styles.md][adr0012]
   - Proposes caller-side interpolation after level admission and independent
     brace record layouts, with explicit compatibility boundaries.
