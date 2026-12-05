@@ -9,7 +9,7 @@ therefore owns the cache, and these contracts hold it to that shape.
 
 from __future__ import annotations
 
-from tests.test_runner_placement_contract import Document, load_documents
+from tests.workflow_documents import Document, load_documents
 
 
 def _build_test_steps() -> list[Document]:

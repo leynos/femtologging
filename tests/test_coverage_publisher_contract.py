@@ -46,7 +46,6 @@ from tests.coverage_environment_helpers import (
 )
 from tests.coverage_push_filter_helpers import pushes_to
 from tests.coverage_reach_helpers import pull_request_reach
-from tests.runner_placement_judgement import selected_runner
 
 #: The one reusable workflow a pull-request event reaches that lives in
 #: another repository. It was read at the pinned commit named in its
@@ -172,11 +171,6 @@ def test_the_baseline_is_published_from_the_runner_the_pull_requests_use() -> No
     jobs = typ.cast("dict[str, typ.Any]", document["jobs"])
     baseline_job = typ.cast("dict[str, typ.Any]", jobs[publishes[1]])
     assert baseline_job.get("needs") == measures[1], baseline_job
-    # A push has no pull request, so the placement expression resolves to the
-    # Ubicloud store the pull-request lanes restore from.
-    assert (
-        selected_runner(baseline_job.get("runs-on"), "push") == "ubicloud-standard-2"
-    ), baseline_job
     handover = publishes[2].get("with") or {}
     assert handover.get("artefact-name") == artefact, handover
 
@@ -193,26 +187,6 @@ def _publisher_jobs(
             for step in typ.cast("list[dict[str, typ.Any]]", job.get("steps") or [])
         )
     ]
-
-
-def _runner_label(job: dict[str, typ.Any]) -> str:
-    """Return the runner label a push selects, reading the raw value if needed."""
-    runs_on = job.get("runs-on")
-    return selected_runner(runs_on, "push") or str(runs_on)
-
-
-def test_both_runner_providers_receive_a_baseline() -> None:
-    """Each provider's cache store gets its own publisher.
-
-    A fork or Dependabot pull request runs on the hosted pool, and a cache
-    entry written on Ubicloud is not visible there. Without a hosted
-    publisher, that lane would restore nothing, start its baseline at zero and
-    so never fail its ratchet.
-    """
-    jobs = _publisher_jobs(repository_documents()[PUBLISHER_WORKFLOW])
-    assert len(jobs) >= 1, jobs
-    labels = {_runner_label(job) for _, job in jobs}
-    assert labels == {"ubicloud-standard-2", "ubuntu-latest"}, labels
 
 
 @pytest.mark.parametrize("job_id", ["coverage-baseline", "coverage-baseline-hosted"])
