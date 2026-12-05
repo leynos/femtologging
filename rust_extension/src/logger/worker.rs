@@ -69,10 +69,9 @@ pub(super) struct DispatchState {
     starting_process: std::sync::atomic::AtomicU32,
     /// Shard assigned to this logger in `process_id`.
     ///
-    /// The reference borrows a pool that is leaked for process lifetime, so a
-    /// rebind replaces the reference rather than reclaiming the old shard: a
-    /// shard inherited from the parent may still be in use by another
-    /// inherited logger.
+    /// The reference borrows a pool leaked for process lifetime, so a rebind
+    /// replaces the reference rather than reclaiming the old shard: a shard
+    /// inherited from the parent may still be in use by another logger.
     shard: ArcSwap<&'static Shard>,
     /// This logger's admission budget on `shard`.
     budget: std::sync::Arc<LoggerBudget>,
@@ -374,6 +373,8 @@ impl FemtoLogger {
             dropped_records: std::sync::atomic::AtomicU64::new(0),
             context_dropped_records: std::sync::atomic::AtomicU64::new(0),
             disabled_dropped_records: std::sync::atomic::AtomicU64::new(0),
+            message_format_errors: std::sync::atomic::AtomicU64::new(0),
+            message_truncations: std::sync::atomic::AtomicU64::new(0),
             flush_diagnostics: super::flush_diagnostics::FlushDiagnostics::default(),
             drop_warner: RateLimitedWarner::default(),
             #[cfg(feature = "python")]

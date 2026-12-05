@@ -40,11 +40,16 @@ if typ.TYPE_CHECKING:
 _MISSING = typ.cast("ExcInfo", object())
 
 
-def _exception_wrapper(
+# The wrapper deliberately mirrors the public ``exception()`` signature: the
+# message, its positional arguments, the style selector, the exc_info sentinel,
+# and stack_info all have to reach the native method. Grouping them into a
+# struct would change the drop-in call shape the stdlib parity promises.
+def _exception_wrapper(  # ruff: ignore[too-many-arguments] mirrors exception()'s public signature  # pylint: disable=too-many-arguments
     self: FemtoLogger,
-    message: str,
+    message: object,
     /,
-    *,
+    *args: object,
+    message_style: typ.Literal["%", "{"] = "%",
     exc_info: ExcInfo = _MISSING,
     stack_info: bool = False,
 ) -> str | None:
@@ -54,6 +59,10 @@ def _exception_wrapper(
     from explicit ``None``), this wrapper respects an explicit
     ``exc_info=None`` as falsy — matching stdlib ``logging`` semantics.
 
+    ``message``, ``args``, and ``message_style`` are forwarded unchanged so
+    the native boundary materializes the message once, exactly as the level
+    methods do.
+
     Returns
     -------
     str or None
@@ -62,12 +71,24 @@ def _exception_wrapper(
 
     """
     if exc_info is _MISSING:
-        return self._exception_impl(message, exc_info=True, stack_info=stack_info)
+        return self._exception_impl(
+            message,
+            *args,
+            message_style=message_style,
+            exc_info=True,
+            stack_info=stack_info,
+        )
     # Normalize falsy exc_info (None, False, 0, …) to Python False so that
     # PyO3 receives a concrete PyBool rather than Python None (which PyO3
     # maps to Rust Option::None and would trigger the auto-capture default).
     resolved = exc_info or False
-    return self._exception_impl(message, exc_info=resolved, stack_info=stack_info)
+    return self._exception_impl(
+        message,
+        *args,
+        message_style=message_style,
+        exc_info=resolved,
+        stack_info=stack_info,
+    )
 
 
 _logger_type = typ.cast("type[typ.Any]", FemtoLogger)
