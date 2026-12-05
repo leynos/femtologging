@@ -256,7 +256,7 @@ def test_each_hand_over_is_keyed_by_the_interpreter_that_measured_it() -> None:
     lanes = matrix_versions(measure_job, "python-version")
     for job_id, job in _publisher_jobs(document):
         published = matrix_versions(job, "python-version")
-        if _runner_label(job) == "ubuntu-latest":
+        if job.get("runs-on") == "ubuntu-latest":
             assert published == lanes, job_id
         else:
             # Only the Ubicloud 3.12 pull-request lane reads that store.
