@@ -246,7 +246,9 @@ impl FemtoStreamHandler {
         let (tx, rx) = bounded(config.capacity);
         let completion = ShutdownCompletion::new();
         let worker_completion = Arc::clone(&completion);
-        let handle = spawn(move || run_stream_worker(rx, writer, formatter, worker_completion));
+        let batch = config.batch;
+        let handle =
+            spawn(move || run_stream_worker(rx, writer, formatter, worker_completion, batch));
 
         Self {
             tx: Mutex::new(Some(tx)),

@@ -11,6 +11,7 @@ use std::{
 };
 
 use super::{NoRotation, RotationStrategy};
+use crate::handlers::batching::BatchConfig;
 
 /// Builder-only state needed to start a file-handler worker.
 ///
@@ -26,6 +27,8 @@ where
     pub(crate) rotation: R,
     /// Holds an optional test barrier released by the worker after startup; production construction leaves it unset.
     pub(crate) start_barrier: Option<Arc<Barrier>>,
+    /// Maximum commands one worker drain collects before dispatching them.
+    pub(crate) batch: BatchConfig,
     /// Retains the writer type at compile time without storing a second writer value.
     _phantom: PhantomData<W>,
 }
@@ -38,6 +41,7 @@ where
         Self {
             rotation: NoRotation,
             start_barrier: None,
+            batch: BatchConfig::DEFAULT,
             _phantom: PhantomData,
         }
     }
@@ -54,6 +58,7 @@ where
         Self {
             rotation,
             start_barrier,
+            batch: BatchConfig::DEFAULT,
             _phantom: PhantomData,
         }
     }

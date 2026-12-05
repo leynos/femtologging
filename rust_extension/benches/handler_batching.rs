@@ -1,0 +1,34 @@
+//! Criterion entrypoint for handler batching at the default capacity.
+//!
+//! This passes the default drain capacity of 64 to the shared routines in
+//! `support/handler_batching.rs`. The companion `handler_batching_single`
+//! entrypoint registers the same benchmark IDs with capacity 1, so a saved
+//! baseline from one can be compared against the other without reading the
+//! environment at runtime.
+//!
+//! Run with:
+//!
+//! ```text
+//! cargo bench --manifest-path rust_extension/Cargo.toml \
+//!   --no-default-features --features python,test-util \
+//!   --bench handler_batching
+//! ```
+
+#![cfg(feature = "test-util")]
+
+#[path = "support/handler_batching.rs"]
+mod support;
+
+use criterion::{Criterion, criterion_group, criterion_main};
+
+/// Drain capacity under measurement for this entrypoint.
+const BATCH_CAPACITY: usize = 64;
+
+/// Register the file and stream workloads at capacity 64.
+fn benchmark_handler_batching(c: &mut Criterion) {
+    support::file_workloads(c, BATCH_CAPACITY);
+    support::stream_workloads(c, BATCH_CAPACITY);
+}
+
+criterion_group!(benches, benchmark_handler_batching);
+criterion_main!(benches);
