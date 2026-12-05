@@ -20,8 +20,8 @@ jobs:
   build-linux:
     # Only a release tag, the one trigger of release.yml, keeps Ubicloud. A pull
     # request is the other caller (ci.yml); neither job is on its critical path
-    # and neither writes a cache, so it builds on the hosted pool. A called
-    # workflow sees its caller's `github.ref`.
+    # and neither feeds a cache the pull-request lanes restore, so it builds
+    # on the hosted pool. A called workflow sees its caller's `github.ref`.
     runs-on: ${{ startsWith(github.ref, 'refs/tags/') && 'ubicloud-standard-4' || 'ubuntu-latest' }}
     timeout-minutes: 40
     permissions:
@@ -243,8 +243,8 @@ jobs:
       - build-other
     # Only a release tag, the one trigger of release.yml, keeps Ubicloud. A pull
     # request is the other caller (ci.yml); neither job is on its critical path
-    # and neither writes a cache, so it builds on the hosted pool. A called
-    # workflow sees its caller's `github.ref`.
+    # and neither feeds a cache the pull-request lanes restore, so it builds
+    # on the hosted pool. A called workflow sees its caller's `github.ref`.
     runs-on: ${{ startsWith(github.ref, 'refs/tags/') && 'ubicloud-standard-4' || 'ubuntu-latest' }}
     timeout-minutes: 40
     permissions:

@@ -4026,9 +4026,8 @@ Both lanes must measure the same population, so every input that defines it
 `pytest-workers`) is identical. The same-repository `3.12` pull-request lane
 runs on Ubicloud and restores from that provider's cache store, so
 `coverage-baseline` runs there too; a push has no pull request, so both arms of
-the placement expression are empty and it selects Ubicloud. The expression is
-kept because the placement contract reads exactly that shape as the estate's
-fallback rule, and `coverage-baseline-hosted` states `ubuntu-latest` literally.
+the placement expression are empty and it selects Ubicloud.
+`coverage-baseline-hosted` states `ubuntu-latest` literally.
 
 Known exception: a Dependabot pull request merged by `dependabot-automerge` with
 `GITHUB_TOKEN` fires no push event, so that merge publishes nothing until the
