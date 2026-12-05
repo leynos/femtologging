@@ -69,7 +69,6 @@ WORKER_PARK_SECONDS = 6.0
 #: Harness shared by every scenario. A blocking formatter parks the file
 #: worker so that the queue stays full and a blocking policy really waits.
 _HARNESS = """
-import sys
 import threading
 import time
 
