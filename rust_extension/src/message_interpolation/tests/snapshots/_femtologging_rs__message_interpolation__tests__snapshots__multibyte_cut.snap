@@ -1,0 +1,8 @@
+---
+source: src/message_interpolation/tests/snapshots.rs
+expression: describe(&accumulator)
+---
+text="€..."
+charge=6
+disposition=Truncated
+truncated=true

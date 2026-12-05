@@ -67,8 +67,18 @@ fn log_dispatches_at_specified_level(
             logger.borrow(py).set_level(FemtoLevel::Debug);
         }
 
-        let result = log_at_level(py, level, message, Some(unique_logger_name.as_str()))
-            .expect("should not error");
+        let message_obj = pyo3::types::PyString::new(py, message);
+        let result = log_at_level(
+            py,
+            level,
+            &MessageRequest {
+                message: message_obj.as_any(),
+                args: &pyo3::types::PyTuple::empty(py),
+                style: crate::message_interpolation::python::MessageStyle::Percent,
+            },
+            Some(unique_logger_name.as_str()),
+        )
+        .expect("should not error");
         assert!(result.is_some());
         assert!(logger.borrow(py).flush_handlers());
 
@@ -89,8 +99,17 @@ fn default_logger_is_root() {
         let (root, handler) =
             logger_with_collecting_handler(py, "root").expect("root logger should exist");
 
-        let result =
-            log_at_level(py, FemtoLevel::Info, "root msg", None).expect("should not error");
+        let result = log_at_level(
+            py,
+            FemtoLevel::Info,
+            &MessageRequest {
+                message: pyo3::types::PyString::new(py, "root msg").as_any(),
+                args: &pyo3::types::PyTuple::empty(py),
+                style: crate::message_interpolation::python::MessageStyle::Percent,
+            },
+            None,
+        )
+        .expect("should not error");
         assert!(result.is_some());
         assert!(root.borrow(py).flush_handlers());
 
@@ -119,7 +138,11 @@ fn below_threshold_returns_none(unique_logger_name: LoggerName) {
         let result = log_at_level(
             py,
             FemtoLevel::Debug,
-            "filtered",
+            &MessageRequest {
+                message: pyo3::types::PyString::new(py, "filtered").as_any(),
+                args: &pyo3::types::PyTuple::empty(py),
+                style: crate::message_interpolation::python::MessageStyle::Percent,
+            },
             Some(unique_logger_name.as_str()),
         )
         .expect("should not error");
@@ -140,7 +163,11 @@ fn source_location_falls_back_gracefully(unique_logger_name: LoggerName) {
         let _result = log_at_level(
             py,
             FemtoLevel::Info,
-            "located",
+            &MessageRequest {
+                message: pyo3::types::PyString::new(py, "located").as_any(),
+                args: &pyo3::types::PyTuple::empty(py),
+                style: crate::message_interpolation::python::MessageStyle::Percent,
+            },
             Some(unique_logger_name.as_str()),
         )
         .expect("should not error");
@@ -166,7 +193,11 @@ fn module_function_does_not_merge_rust_scoped_context(unique_logger_name: Logger
         let result = log_at_level(
             py,
             FemtoLevel::Info,
-            "module function",
+            &MessageRequest {
+                message: pyo3::types::PyString::new(py, "module function").as_any(),
+                args: &pyo3::types::PyTuple::empty(py),
+                style: crate::message_interpolation::python::MessageStyle::Percent,
+            },
             Some(unique_logger_name.as_str()),
         )
         .expect("module logging should not fail");

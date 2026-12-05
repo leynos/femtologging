@@ -17,6 +17,9 @@ use crate::manager;
 mod admission;
 
 #[cfg(feature = "python")]
+pub(crate) mod boundary;
+
+#[cfg(feature = "python")]
 mod context_capture;
 
 mod drop_diagnostic;
