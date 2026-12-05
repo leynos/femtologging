@@ -40,7 +40,7 @@ jobs:
         # setup-rust installs the toolchain rust-toolchain.toml pins and the
         # mold linker the build standard selects. `rustflags: ''` exports no
         # RUSTFLAGS: the Loom steps below assign their own, with the linker flag.
-        uses: leynos/shared-actions/.github/actions/setup-rust@ff1dd759dfffc0db3459e30e833f52437ee62b57 # shared-actions revision ff1dd759
+        uses: leynos/shared-actions/.github/actions/setup-rust@51c817c24f20cd5e15376aaabeabd62a54bfc902 # shared-actions revision ff1dd759
         with:
           install-mold: 'true'
           rustflags: ''
@@ -49,7 +49,7 @@ jobs:
       - name: Install makeutil
         id: makeutil
         # A digest-verified prebuilt release rather than a from-source build.
-        uses: leynos/shared-actions/.github/actions/install-makeutil@8e6a325765ba382691d1b1c65fcccf1fc1d1b00c # shared-actions revision 8e6a3257
+        uses: leynos/shared-actions/.github/actions/install-makeutil@51c817c24f20cd5e15376aaabeabd62a54bfc902 # shared-actions revision 8e6a3257
 
       - name: Verify makeutil
         # Prove the installed binary runs, matches the release the action
