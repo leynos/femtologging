@@ -1356,6 +1356,14 @@ installation without editing the Makefile. The `fmt`, `check-fmt`, `clean`,
 drivers (`lint-rust-clippy`, `lint-env-policy`) select Cargo themselves, so
 `CARGO` does not redirect them.
 
+`TEST_THREADS` sets the number of threads the four Cargo test commands in
+`make test` use. It defaults to `4`, the size of a CI runner, and the recipe
+passes `--test-threads=$(TEST_THREADS)` to each command. An empty value
+(`make test TEST_THREADS=`) omits the flag, so Cargo uses its own default of
+one thread per CPU, which times out several one-second worker waits on a large
+host. `TEST_THREADS=1` is the way to debug a suspected flake. See the
+[addendum to ADR-0006](adrs/adr-0006-environment-seam-taxonomy.md#addendum-tests-run-on-four-threads-2026-12-04).
+
 An assigned `RUSTFLAGS` replaces every `rustflags` source, so the file has no
 `[build] rustflags` and each build that assigns `RUSTFLAGS` decides about the
 linker itself:
@@ -3865,6 +3873,14 @@ Ubicloud. The `3.13`, `3.14` and `3.15` lanes are not required and run on
 `ubuntu-latest` for every pull request. The `runs-on` expression tests
 `matrix.python-version != '3.12'` ahead of the fork and Dependabot conditions.
 
+The two Rust test steps (`--no-default-features`, and with `log-compat`) run on
+the `3.12` lane alone, because neither depends on the interpreter. They run
+with Cargo's default test threads. A test that shares process-wide state, such
+as the global logger manager's registry or the `log` capture buffer, carries
+`#[serial]` and a comment saying which resource it stays serial for; that
+includes a test that emits a warning an overlapping `#[serial]` test would
+count. `--test-threads=1` is not the remedy for such a test.
+
 A pull request from a fork cannot obtain an Ubicloud runner, so its `3.12` lane
 falls back to `ubuntu-latest`. So does a pull request Dependabot opened: hosted
 minutes cost nothing on a public repository, and Dependabot opens many pull
@@ -3915,20 +3931,18 @@ drivers and the alternatives it rejected are recorded in
 [ADR-0009](adrs/adr-0009-main-branch-coverage-publication.md).
 
 That publisher has four jobs. `coverage-measure` runs on a hosted runner once
-per Python lane that has a published baseline (`3.12`, `3.13` and `3.14`; the
-`3.15` lane of `ci.yml` has none yet), installs `makeutil` because the measured
-suite parses the Makefile through it, and hands each lane's figures to its
-publisher through a `coverage-baseline-handover-<python>` artefact.
-`publish-baseline: never` keeps the measuring runner out of the cache store
-entirely: it neither restores nor saves a baseline, so its figures reach a
-publisher only through the artefact. Each publisher then ratchets those figures
-and saves the baseline to the store its own provider's lanes read, so a lane
-measuring on one provider never depends on a baseline saved on the other. The
-`3.15` lane has no published baseline yet, so it restores nothing and its
-ratchet cannot fail. The baseline cache key carries the interpreter's
-major.minor, so every lane with a ratchet needs its own published entry: a lane
-whose entry was never written restores nothing, compares against zero and can
-never fail.
+per Python lane of `ci.yml` (`3.12`, `3.13`, `3.14` and `3.15`), installs
+`makeutil` because the measured suite parses the Makefile through it, and hands
+each lane's figures to its publisher through a
+`coverage-baseline-handover-<python>` artefact. `publish-baseline: never` keeps
+the measuring runner out of the cache store entirely: it neither restores nor
+saves a baseline, so its figures reach a publisher only through the artefact.
+Each publisher then ratchets those figures and saves the baseline to the store
+its own provider's lanes read, so a lane measuring on one provider never
+depends on a baseline saved on the other. The baseline cache key carries the
+interpreter's major.minor, so every lane with a ratchet needs its own published
+entry: a lane whose entry was never written restores nothing, compares against
+zero and can never fail.
 
 A cache miss still fails open. `generate-coverage` writes `0` into a baseline
 file its restore did not supply
@@ -3946,15 +3960,16 @@ ratchet input, because the baseline file cannot answer the question afterwards:
 `ratchet_coverage.py` rewrites the file to the measured figure on the same run,
 so a zero is no longer observable once the step has finished.
 
-Two publishers then ratchet each lane's handed-over figures, because a cache
-entry written on one runner provider is not read by the other.
-`coverage-baseline` runs on an Ubicloud runner, where the same-repository
-`3.12` pull-request lane runs. `coverage-baseline-hosted` runs on
-`ubuntu-latest` and writes GitHub's cache store, which every hosted lane
-restores from: the `3.13`, `3.14` and `3.15` lanes, and the `3.12` lane of a
-fork or Dependabot pull request. Without the second publisher those lanes would
-restore nothing, start their baselines at zero and never fail. Each publisher
-ratchets the same figure and writes only its own provider's store.
+Two publishers then ratchet the handed-over figures, because a cache entry
+written on one runner provider is not read by the other. `coverage-baseline`
+runs on an Ubicloud runner, where the same-repository `3.12` pull-request lane
+runs, and publishes the `3.12` baseline alone: no other lane reads that store.
+`coverage-baseline-hosted` runs on `ubuntu-latest`, publishes every lane and
+writes GitHub's cache store, which every hosted lane restores from: the `3.13`,
+`3.14` and `3.15` lanes, and the `3.12` lane of a fork or Dependabot pull
+request. Without the second publisher those lanes would restore nothing, start
+their baselines at zero and never fail. Each publisher ratchets the same figure
+and writes only its own provider's store.
 
 A failed lane must not withdraw a successful sibling's publication. Measurement
 uses `fail-fast: false`, so every other lane still finishes, and each publisher

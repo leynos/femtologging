@@ -171,9 +171,15 @@ jobs:
         if: matrix.python-version == '3.12'
         run: make check-api-boundary
       - name: Test Rust (no default features)
-        run: cargo test --manifest-path rust_extension/Cargo.toml --no-default-features -- --test-threads=1
+        # Neither Rust step depends on the interpreter, so one lane runs them;
+        # the same suite on the other lanes would repeat the result. Tests run
+        # in parallel: a test that shares process-wide state with others is
+        # marked `#[serial]` with the resource named beside it.
+        if: matrix.python-version == '3.12'
+        run: cargo test --manifest-path rust_extension/Cargo.toml --no-default-features
       - name: Test Rust (log-compat feature)
-        run: cargo test --manifest-path rust_extension/Cargo.toml --no-default-features --features log-compat -- --test-threads=1
+        if: matrix.python-version == '3.12'
+        run: cargo test --manifest-path rust_extension/Cargo.toml --no-default-features --features log-compat
       - name: Cache uv
         # The caller owns this cache (generate-coverage is given
         # `cache-provider: external` below), because the action's own uv cache

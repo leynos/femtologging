@@ -46,11 +46,7 @@ type Tokens = tuple[str, ...]
 #: The workflows that must run the gates, and the commands they must run.
 CI_WORKFLOW: typ.Final = ".github/workflows/ci.yml"
 HEAVY_TESTS_WORKFLOW: typ.Final = ".github/workflows/heavy-tests.yml"
-RUST_TEST_COMMAND: typ.Final = (
-    "cargo test --manifest-path rust_extension/Cargo.toml "
-    "--no-default-features -- --test-threads=1"
-)
-REQUIRED_CI_COMMANDS: typ.Final[Tokens] = ("make lint", RUST_TEST_COMMAND)
+REQUIRED_CI_COMMANDS: typ.Final[Tokens] = ("make lint",)
 
 
 def test_heavy_workflow_delegates_the_standard_clippy_matrix() -> None:

@@ -239,8 +239,8 @@ def test_each_hand_over_is_keyed_by_the_interpreter_that_measured_it() -> None:
     The baseline cache key carries the interpreter's major.minor, so an
     artefact named after one lane while the action measured another would
     publish a figure under the wrong key. Both sides are bound to
-    `matrix.python-version`, and every publisher measures the same lane list as
-    the measurement matrix.
+    `matrix.python-version`. The hosted publisher publishes every measured lane;
+    the Ubicloud publisher publishes 3.12 alone, the only lane that reads it.
     """
     document = repository_documents()[PUBLISHER_WORKFLOW]
     measure_job = typ.cast("dict[str, typ.Any]", document["jobs"]["coverage-measure"])
@@ -254,9 +254,13 @@ def test_each_hand_over_is_keyed_by_the_interpreter_that_measured_it() -> None:
     env = typ.cast("dict[str, typ.Any]", measure_job.get("env") or {})
     assert env.get("UV_PYTHON") == bound, env
     lanes = matrix_versions(measure_job, "python-version")
-    assert lanes == ["3.12", "3.13", "3.14"], lanes
     for job_id, job in _publisher_jobs(document):
-        assert matrix_versions(job, "python-version") == lanes, job_id
+        published = matrix_versions(job, "python-version")
+        if _runner_label(job) == "ubuntu-latest":
+            assert published == lanes, job_id
+        else:
+            # Only the Ubicloud 3.12 pull-request lane reads that store.
+            assert published == ["3.12"], job_id
 
 
 def test_a_failed_sibling_lane_does_not_withdraw_the_upload() -> None:

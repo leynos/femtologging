@@ -9,6 +9,7 @@ use crate::test_utils::collecting_handler::CollectingHandler;
 use crate::test_utils::logging_test_helpers::unique_logger_name as next_logger_name;
 use pyo3::types::PyDict;
 use rstest::rstest;
+use serial_test::serial;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -78,7 +79,11 @@ fn log_dispatches_at_specified_level(
     });
 }
 
+/// Stays serial because it names the process-wide `root` logger in the global
+/// manager's registry, and serial tests call `manager::reset_manager`, which
+/// replaces that registry and would drop the handler between attach and log.
 #[rstest]
+#[serial]
 fn default_logger_is_root() {
     Python::attach(|py| {
         let (root, handler) =
@@ -89,7 +94,14 @@ fn default_logger_is_root() {
         assert!(result.is_some());
         assert!(root.borrow(py).flush_handlers());
 
-        let records = handler.collected();
+        // Every other test's logger propagates to `root`, so the handler also
+        // collects their records while they run in parallel. Count only this
+        // test's message, which no other test logs.
+        let records: Vec<_> = handler
+            .collected()
+            .into_iter()
+            .filter(|record| record.message() == "root msg")
+            .collect();
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].logger(), "root");
 

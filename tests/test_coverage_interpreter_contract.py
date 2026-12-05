@@ -34,34 +34,29 @@ def _job(document: dict[str, typ.Any], job_id: str) -> dict[str, typ.Any]:
     return typ.cast("dict[str, typ.Any]", jobs[job_id])
 
 
-#: Interpreters `ci.yml` tests that the publisher has no baseline for yet.
-UNPUBLISHED_LANES: typ.Final[frozenset[str]] = frozenset({"3.15"})
-
-
 def _measured_ci_lanes(documents: dict[str, dict[str, typ.Any]]) -> list[str]:
-    """Return the `ci.yml` interpreters whose baseline the publisher keeps."""
+    """Return the `ci.yml` interpreters, each of which has a baseline."""
     build = _job(documents[CI_WORKFLOW], "build-test")
-    return [
-        lane
-        for entry in matrix_includes(build)
-        if (lane := str(entry.get("python-version"))) not in UNPUBLISHED_LANES
-    ]
+    return [str(entry.get("python-version")) for entry in matrix_includes(build)]
 
 
 def test_the_publisher_measures_every_required_interpreter() -> None:
-    """The baseline lanes are exactly the `ci.yml` interpreters with a baseline.
+    """The baseline lanes are exactly the `ci.yml` interpreters.
 
-    A lane the pull request requires but the publisher skips would ratchet
-    against a baseline nobody advances, and a lane the pull request allows to
-    fail must not gate the trunk.
+    A lane the pull request measures but the publisher skips would ratchet
+    against a baseline nobody advances and so never fail. The hosted publisher
+    keeps every lane; the Ubicloud one keeps 3.12, the only lane it serves.
     """
     documents = repository_documents()
     publisher = documents[PUBLISHER]
     required = matrix_versions(_job(publisher, "coverage-measure"), "python-version")
-    assert required == ["3.12", "3.13", "3.14"], required
-    published = matrix_versions(_job(publisher, "coverage-baseline"), "python-version")
-    assert published == required, published
-    assert _measured_ci_lanes(documents) == required, documents
+    assert required == _measured_ci_lanes(documents), required
+    hosted = matrix_versions(
+        _job(publisher, "coverage-baseline-hosted"), "python-version"
+    )
+    assert hosted == required, hosted
+    ubicloud = matrix_versions(_job(publisher, "coverage-baseline"), "python-version")
+    assert ubicloud == ["3.12"], ubicloud
 
 
 def test_each_lane_keys_its_baseline_by_the_matrix_interpreter() -> None:
