@@ -64,9 +64,10 @@ Pull-request CI uses a Python-version matrix in `.github/workflows/ci.yml`:
   availability release like the others.
 
 All lanes run the same gates: `make check-fmt`, `make lint`, `make spelling`,
-`make typecheck`, the default and `log-compat` Cargo test lanes, and pytest
-with coverage. The Python `3.12` lane also runs `make check-api-boundary`,
-because that target builds and inspects its own release wheel.
+`make typecheck`, and pytest with coverage. The Python `3.12` lane alone also
+runs the default and `log-compat` Cargo test lanes, because they do not depend
+on the interpreter, and `make check-api-boundary`, because that target builds
+and inspects its own release wheel.
 
 Every lane installs from the same universal `uv.lock`, and no lane enables
 prereleases. See

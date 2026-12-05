@@ -140,3 +140,17 @@ publication rather than a lane that measured nothing.
 - [leynos/shared-actions#699](https://github.com/leynos/shared-actions/issues/699)
   — zero-baseline fail-open exposure in `generate-coverage`.
 - `docs/developers-guide.md`, section "Coverage publication".
+
+## Addendum: 3.15 measurement and per-publisher lanes (2026-12-04)
+
+Python 3.15 is a general availability release, so its lane is an ordinary lane
+and needs a published baseline like the others. This addendum amends the
+"Decision outcome" jobs list above; the rest of the decision stands.
+
+- `coverage-measure` now measures every Python lane of `ci.yml`: 3.12, 3.13,
+  3.14 and 3.15.
+- `coverage-baseline` (Ubicloud) publishes the 3.12 figures alone, because the
+  3.12 pull-request lane is the only lane that runs on Ubicloud and reads that
+  cache store.
+- `coverage-baseline-hosted` publishes every lane, which is what the hosted
+  3.13, 3.14 and 3.15 lanes and a fork or Dependabot 3.12 lane restore.
