@@ -1,0 +1,675 @@
+# 2.3.4. Implement file and stream worker batching
+
+Status: IN PROGRESS — rebased checkpoint validated; implementation milestones
+remain incomplete. Approval was recorded on 2026-11-30 at
+`fde6952c21e4d07366b1bc15b09cdce72b530642`.
+
+Branch: `2-3-4-drain-loop-batching-and-vectored-io-for-file-handlers`.
+
+This execution plan is a living document. Constraints, tolerances, risks,
+progress, discoveries, decisions, conformance, verification, and outcomes must
+remain current at each milestone.
+
+## Purpose / big picture
+
+Femtologging moves logging work onto consumer threads. Under sustained load,
+those threads currently write individual lines even when several records are
+ready. This work groups immediately available records and submits their bytes
+through vectored I/O: one writer operation accepts several byte slices. For
+example, logging `first` and `second`, then flushing, must still produce exactly
+`first\nsecond\n` with a message-only formatter, in that order. A successful
+explicit flush remains an ordered writer-flush acknowledgement, not a promise
+of durable storage or successful delivery of every earlier record.
+
+Completion requires measured throughput improvements for both file and stream
+workers against capacity-one baselines, alongside unchanged output and
+lifecycle contracts. No time-based waiting is introduced to fill a batch. HTTP,
+sockets, logger dispatch batching, queue overflow redesign, new Python
+configuration knobs, and broader benchmark-roadmap work are excluded.
+
+## Context and orientation
+
+The inspected base is `f77b4c2bc3ef947f0c7fccaac5211ca521582bb7`. Paths below
+are relative to the repository root. Recheck them after any rebase.
+
+`rust_extension/src/handlers/file/worker.rs` already defines `BatchConfig`,
+`WorkerConfig`, `recv_batch`, `FlushTracker`, `RotationStrategy`, `NoRotation`,
+and `WorkerState::process_batch`. The file worker drains at most 64 commands,
+but each record still calls `WorkerState::handle_record`, then
+`rust_extension/src/handlers/file/io_utils.rs::write_record`. The latter writes
+a line and increments the periodic-flush counter. `HandlerConfig` in
+`rust_extension/src/handlers/file/config.rs` exposes queue capacity, flush
+interval, and overflow policy, but no batch capacity. The default flush
+interval is one; preserving it limits file batching gains with default settings.
+
+`rust_extension/src/stream_handler/worker.rs::run_stream_worker` still receives
+one command at a time. `handle_record_command` formats, writes, and flushes
+each record. `handle_flush_command` flushes and reports deferred drop warnings
+before sending its acknowledgement. `rust_extension/src/stream_handler/mod.rs`
+owns construction and detached Python flush/close methods. Its guarded worker
+drops resources before announcing completion. File workers similarly use
+`CompleteOnDrop` and `TerminalStatus`. Neither path may acquire an
+unconditional join during this work. Timed-out callers can return while workers
+keep writing.
+
+Reuse `rust_extension/src/sync` channel abstractions, including the Loom test
+configuration, rather than importing a second channel implementation.
+`rust_extension/src/handlers/file/worker_batch_tests.rs` already covers bounded
+receives and ordered flushes. Integration suites include
+`rust_extension/tests/file_handler_tests.rs`,
+`rust_extension/tests/stream_handler_flush_tests.rs`, and
+`rust_extension/tests/stream_handler_shutdown_tests.rs`. Python coverage lives
+in `tests/test_file_handler.py`, `tests/features`, and `tests/steps`; extend
+those conventions rather than inventing another runner.
+
+Criterion 0.8, rstest 0.28, and proptest are already Rust development
+dependencies. Pytest, pytest-bdd, and syrupy are available to Python tests.
+Rust rstest-bdd and insta require explicit development-dependency additions.
+The approved implementation may add those two frameworks and rstest-bdd's
+matching macro crate, with compatible caret requirements and lockfile updates.
+Choose versions compatible with the pinned toolchain and rstest during EP-M1;
+record the resolved versions. No production dependency is authorized.
+
+After the 2026-12-03 rebase, the toolchain is pinned to Rust 1.100.1 with Linux
+`mold` flags. Borrow-checker posture is presently unknown: no Polonius option
+was observed, and a future stable compiler must not be classified by its
+channel alone. Run the rust-router posture canary before any borrow-sensitive
+workaround. This design requires no unsafe code or special borrow-checker mode.
+
+Wyvern reconnaissance inspected worker, test, configuration, and guide
+surfaces. CodeGraph was unavailable; Leta reported no attached workspace.
+Targeted source inspection supplied the evidence, exchanged through context pack
+`pk_ju4kbcef`. The historical issue-436 shutdown ExecPlan exceeded its 20-file
+limit with 25 Rust source files plus three Python tests as cross-cutting
+lifecycle work expanded. That was explicitly authorized scope growth, not a
+reusable waiver. The smaller 2.1.2 and issue-435 plans' five-file/300-line
+budgets do not describe this two-worker, multi-framework task. The budgets
+below account for shared helpers, worker splits, lifecycle fixtures,
+benchmarks, and documentation.
+
+## Conformance basis
+
+There is no separate terms-of-reference document for this task. The following
+sources were inspected at the base revision:
+
+- `docs/roadmap.md`, item 2.3.4: real file/stream batching and measurable gains.
+- `docs/adrs/adr-0004-batching-optimizations-in-consumer-threads.md`, phase 1:
+  receive plumbing is shipped; write batching and benchmarks remain open.
+- `docs/rust-multithreaded-logging-framework-for-python-design.md`, sections
+  3.4, 3.5, and 5.4: worker ownership, flush boundaries, and batching.
+- `docs/configuration-design.md`: existing handler construction conventions.
+- `docs/users-guide.md` and `docs/developers-guide.md`: observable contracts
+  and development practices.
+- `docs/rust-testing-with-rstest-fixtures.md`,
+  `docs/rust-doctest-dry-guide.md`, and `docs/multithreading-in-pyo3.md`:
+  fixtures, executable examples, and interpreter/thread ownership. The last
+  document contains historical PyO3 guidance; current source uses `py.detach`.
+- `docs/documentation-style-guide.md` and `AGENTS.md`: document structure,
+  Oxford spelling, source size, and sequential gates.
+
+REQ-ORDER means identical ordered line bytes and flush barriers; EP-M2 and
+EP-M3 discharge it through scripted writers and end-to-end output tests.
+REQ-BOUND means bounded non-blocking drain and preserved close/deadline/drop
+behaviour; EP-M1 and EP-M3 discharge it through receive and lifecycle tests.
+REQ-IO means real vectored writes with safe partial-progress handling; EP-M2
+and EP-M3 discharge it through fault injection and writer call evidence.
+REQ-PERF means measurable gains in both workers; EP-M4 discharges it with
+completed-output Criterion measurements. REQ-DOC means accurate architecture,
+configuration, user, and developer guidance; EP-M4 reconciles every source.
+
+ADR 0004 currently selects contiguous `Vec<u8>` plus `write_all` and defers
+vectored writes until `write_all_vectored` stabilizes. The explicit task asks
+for vectored I/O. D1 proposes an amendment, requiring approval of this plan;
+implementation must not silently substitute contiguous writes and claim REQ-IO
+complete. The linked phase anchor in the request differs from the local ADR
+heading; use its actual phase 1 heading when adding document links.
+
+## Constraints
+
+Implementation starts only after explicit user approval. Preserve formatted
+bytes, trailing newline behaviour, accepted-record order, overflow policy,
+queue capacity, flush result shape, and bounded caller waits. Batching adds no
+promise of atomic multi-record writes, disk synchronization, or delivery on
+worker panic. Keep Python formatting on the worker and blocking Python waits
+outside the global interpreter lock.
+
+Preserve file periodic flushing by record count, including zero (disabled),
+one, and intervals crossing receive-batch boundaries. Preserve rotation's
+before-each-record contract. Stream automatic flushing may occur once per
+nonempty record segment rather than once per record; document this intentional
+visibility change. An explicit flush divides segments and precedes later work.
+
+Use safe stable `Write::write_vectored`; do not require unstable
+`write_all_vectored`, swap channels, bypass compiler admission, or introduce
+runtime dependencies. Source files must stay within 400 lines; move coherent
+helpers and tests when needed. No compatibility facade is needed for moved
+internal helpers: update all callers together. Existing public batching names
+must be surveyed for actual consumers before changing exported paths.
+
+## Tolerances (exception triggers)
+
+Compare implementation changes against the approved plan commit, recorded at
+execution start. Count additions plus deletions (churn), excluding every
+`docs/execplans/**` file. Use `git diff --numstat <approved-plan-commit>` and
+`git diff --name-only <approved-plan-commit>` at every milestone. Classify each
+whole file exactly once: Rust/Python source, tests, feature specifications,
+benchmarks, Makefile, and executable scripts are code; manifests, lockfiles,
+and declarative settings are configuration; other prose is documentation. There
+are no generated-file exclusions apart from ExecPlans.
+
+Allow up to 30 code files/2,400 lines, five configuration files/500 lines, and
+seven documentation files/700 lines. These independent budgets include roughly
+one-third contingency for worker extraction and multi-framework fixtures. Spare
+capacity in one category cannot offset another. Escalate on exceeding any
+budget, adding a runtime dependency or public Python option, changing lifecycle
+or rotation semantics, or needing to weaken performance acceptance. There is no
+wall-clock limit. After three failed attempts at the same design obligation,
+record the evidence and proposed alternatives before further redesign. A
+material deviation sets status BLOCKED until explicitly accepted.
+
+## Proposed design and decision log
+
+D1 (2026-11-30, proposed): implement a small stable-Rust write-completion
+helper using `write_vectored`, rather than waiting for the convenience method
+to stabilize. Amend ADR 0004's proposed direction and design section 5.4 during
+EP-M1, preserving the history of its contiguous-buffer choice. This is the
+substantive decision record; no unrelated ADR renumbering is authorized. The
+official Write contract confirms that vectored writes can be short and that the
+default implementation writes only the first nonempty slice.[^1]
+
+D2 (2026-11-30, proposed): extract the existing receive helper and checked
+configuration into `rust_extension/src/handlers/batching.rs`, registered in
+`handlers/mod.rs`. Generalize `recv_batch<T>` over `crate::sync::Receiver<T>`
+and accept `BatchConfig`, eliminating the redundant raw-zero-capacity branch.
+It blocks for the first command, then only uses `try_recv` until empty,
+disconnected, or capacity reached. Capacity counts commands, including flushes.
+Retain default 64 and capacity-one operation. Wire both worker configurations
+internally; no Python knob or configuration-file grammar change is required.
+
+D3 (2026-11-30, proposed): place shared byte submission in
+`rust_extension/src/handlers/batch_io.rs`. Own formatted strings with exactly
+the existing appended newline and borrow them as `IoSlice`s for each
+submission. Track the consumed prefix as slice index plus byte offset. Retry
+`Interrupted` without advancing; turn zero progress with remaining bytes into
+`WriteZero`; return other errors, including `WouldBlock`, without spinning.
+Split calls into at most 64 nonempty slices so a caller-supplied huge batch
+capacity does not become an unbounded operating-system vector array. Reuse
+bounded scratch storage; do not reserve directly from an unchecked large
+allocation request. Formatting segments contain at most 64 records and 256 KiB
+of completed formatted bytes. Format the next record once; if it would exceed
+the byte ceiling, submit the current segment before retaining it in the next
+segment. One oversized record remains valid and is submitted alone. Peak
+formatted storage is thus one bounded segment plus one record of unrestricted
+size. The receive vector remains bounded by configured command capacity, not
+this byte ceiling; grow it from received items rather than eagerly reserving an
+arbitrarily large configured capacity.
+
+On a terminal write error, return the accepted-byte prefix, completed-record
+count, and first unfinished record index. Never replay accepted bytes. Discard
+the remainder of exactly that unfinished record, even when its accepted offset
+is zero, warn through the existing handler path, and resume strictly at its
+successor. This includes errors before the first byte and exactly after a
+previous record newline, and prevents infinite retries of a failing record.
+This matches best-effort per-record processing. Count only completely written
+records for file periodic flushing. Explicit flush reports its own flush result
+as today; do not quietly introduce sticky delivery-error semantics.
+
+D4 (2026-11-30, proposed): split each command batch at explicit flushes and
+file periodic-flush boundaries. Submit preceding bytes before flushing, reset
+the file tracker only as current explicit-success semantics require, and
+acknowledge before processing later commands. Preserve pending-drop warning
+ordering on the stream. A stream segment gets one automatic flush attempt if
+any records completed, including a completed prefix followed by a terminal
+write error. Failed-record prefix bytes remain best-effort output and are not
+rolled back; terminal disconnection drains queued commands and makes the
+existing final flush attempt inside the existing completion guard.
+
+D5 (2026-11-30, proposed): preserve rotation without predicting future file
+positions. Give the rotation strategy an explicit batching permission whose
+conservative default is one record, with only `NoRotation` permitting grouped
+submission. Permission certifies that the callback has no record-dependent side
+effects and authorizes omitting its no-op calls for grouped records.
+Rotation-capable strategies retain their before-write call followed by the
+corresponding record write; update implementations and tests together. This
+capability expresses a real semantic distinction, not a temporary dual
+implementation. File throughput acceptance targets `NoRotation`; rotating-file
+correctness remains required. No default flush-interval change is proposed.
+
+D6 (2026-11-30, proposed): use generated properties for byte-prefix accounting
+and command ordering, plus real writer/channel integration. No new business
+axioms or unbounded mathematical guarantee are introduced. Verus would not
+prove operating-system I/O or thread scheduling, so this plan has no Verus
+milestone. If a later design introduces a pure contractual kernel requiring
+proof, seek approval for a revised milestone with its exact verification
+command, executable bridge, satisfiable premises, and negative control.
+
+## Verification plan
+
+The abstract input is a FIFO sequence of record and flush commands, a positive
+command capacity, formatted byte strings, and a scripted writer response
+sequence. A successful writer call accepts a prefix of the offered bytes. A
+terminal error can leave a partial record; no rollback of external bytes is
+possible. Successful completion means the concatenation of completed records is
+byte-identical to sequential formatting, in FIFO order.
+
+AXIOM-CHANNEL trusts crossbeam and the repository's Loom seam to deliver queued
+commands in channel order and disconnect only after senders disappear.
+AXIOM-WRITE trusts `Write` to report the actual accepted prefix and not consume
+bytes on an error. AXIOM-RUNTIME assumes eventual scheduling and returning
+formatter/writer calls for worker completion; caller timeout tests must also
+cover violations of that progress assumption. These external contracts are
+trusted boundaries, not claims to have verified third-party internals.
+
+INV-COLLECT: each successful receive returns 1..capacity commands, preserves
+order, and adds no dwell after the first. Extend existing rstest cases with
+capacities 1, 2, and 64, exact/overfull queues, empty connected queue, and
+nonempty disconnected queue. Use synchronization barriers, not sleeps, to show
+a single available record proceeds while the sender stays alive. Generalized
+helper tests must exercise both command types and the Loom feature lane.
+
+INV-PREFIX and lemma L-ADVANCE: advancing the cursor by the accepted byte count
+removes exactly that prefix, including progress inside a slice and across empty
+slices. Use proptest over 0..128 slices, 0..256 bytes per slice, and positive
+short-write schedules interspersed with interruptions and terminal errors.
+Compare the actual production helper against a simple flattened-byte oracle for
+error-free completion. For terminal errors, the oracle concatenates accepted
+prefixes and skips failed-record suffixes, then resumes after the failed
+record; it must not require delivery of discarded bytes. Test persistent errors
+at zero progress and exact record boundaries, zero writes, all-empty input,
+scalar-only `Write` fallback, and errors at record/newline boundaries
+explicitly with rstest. Require an event log proving no call follows a terminal
+error within that attempt. A seeded cursor reset must duplicate bytes and fail;
+an advance-by-one mutation must fail the oracle. Record seed, case classes, and
+failure evidence; do not filter away errors.
+
+INV-BARRIER: a flush acknowledgement follows all preceding submission attempts,
+the flush, and any deferred warning; no later record is written before that
+acknowledgement. Generate bounded command sequences with proptest and compare
+writer/flush/ack event traces to a sequential model. Include consecutive,
+leading, and trailing flushes; dropped acknowledgement receivers; failing
+flushes; and channel disconnection mid-batch. A mutation acknowledging before
+submission must fail a gated writer test. This is sampled ordering evidence,
+not an exhaustive proof of all schedules.
+
+INV-FILE: periodic counts and rotation boundaries preserve current semantics.
+Use rstest tables for intervals 0, 1, 2, and 64; partial writes; failed
+flushes; and explicit resets. Compare rotating output files at size thresholds
+and across batch boundaries against capacity-one output. Add stream traces for
+A complete, B partial/error, no later records; and A complete, B
+zero-progress/error, C complete. Assert flushing of the completed prefix and
+bounded progress. A mutation counting one batch as one record must fail. Reuse
+the existing lifecycle/Loom tests to check completion and owned-resource
+destruction; add deterministic worker tests for records followed by close while
+a write is blocked.
+
+INV-OUTPUT: line bytes, Unicode, empty messages, embedded newlines, and
+formatter output remain identical. Add insta snapshots of deterministic
+message-only Rust output and syrupy snapshots of the equivalent Python
+workflow. Exclude volatile timestamps by choosing a deterministic formatter,
+not by removing meaningful content from assertions. Pytest and pytest-bdd
+exercise public file persistence and captured stream output after flush and
+close. Subprocess end-to-end tests cover real stdout/stderr and reopened files;
+construct child environments explicitly and assert accepted-record counts, not
+just substrings.
+
+Run focused Rust tests with
+`cargo test --manifest-path
+rust_extension/Cargo.toml --no-default-features --features python,test-util
+batch`
+and Python tests with the repository test-util environment described under
+Concrete steps. Select matching names for all newly added tests. Use rstest-bdd
+for the new Rust scenarios, adding compatible development requirements in
+EP-M1, and pytest-bdd for Python scenarios. No Python-owned algorithm changes,
+so Hypothesis duplicates no independent invariant here; proptest exercises the
+Rust algorithm used by Python.
+
+Suggested specification for
+`rust_extension/tests/features/handler_batching.feature` and matching public
+scenarios in `tests/features/handler_batching.feature`:
+
+```gherkin
+Feature: Ordered batched handler output
+  Scenario: Flush separates two groups of records
+    Given a worker with two records followed by a flush and a third record
+    When the worker drains the ready commands
+    Then the first two records are submitted before the flush acknowledgement
+    And the third record is submitted after that acknowledgement
+
+  Scenario: A short write retains the unwritten suffix
+    Given a writer that accepts only part of each submitted byte sequence
+    When a batch containing Unicode and empty messages is written
+    Then every expected byte appears exactly once in order
+
+  Scenario: Close drains a queued tail
+    Given a handler with accepted records waiting in its queue
+    When the last sender closes and the writer makes progress
+    Then all queued records are attempted before worker completion
+```
+
+The short-write scenario is Rust-specific; Python scenarios use externally
+observable output, successful flush, close, and overflow behaviour rather than
+exposing private worker controls. Each invariant needs a named failing test
+before implementation and passing evidence afterwards.
+
+## Milestones
+
+### EP-M1: Establish the baseline and shared receive contract
+
+After approval, record the approved commit and run existing focused handler
+unit and behavioural tests before changes. Add Criterion `handler_batching` and
+`handler_batching_single` targets sharing support and capacity-one baseline
+coverage, plus deterministic fixtures for writer calls and received commands.
+Introduce the authorized test-only frameworks. First demonstrate the new
+shared-helper/stream-drain tests failing for the missing behaviour, then
+extract the existing helper and wire both workers while retaining per-record
+I/O. Update every internal caller together. Amend ADR 0004 and design section
+5.4 to distinguish approved intent from completed work. Do not check off its
+remaining implementation entries yet.
+
+Acceptance: REQ-BOUND tests pass, existing lifecycle/output tests pass,
+baseline benchmark completes with verified output counts, and all milestone
+gates pass. Commit this coherent plateau. REQ-IO and REQ-PERF remain open.
+Recovery is a revert of this commit; no persisted format or migration is
+introduced.
+
+### EP-M2: Complete vectored writes and integrate file batching
+
+Add failing rstest/proptest cursor and scripted-error tests, implement the
+shared helper, then integrate `NoRotation` segments with record-count periodic
+flushes. Preserve conservative rotation dispatch. Split oversized worker/test
+modules rather than suppressing size or complexity checks. Add Rust BDD and
+insta evidence. Validate the real file writer as well as scalar fallback
+writers.
+
+Acceptance: INV-PREFIX, INV-FILE, and file INV-BARRIER pass; partial writes
+never replay accepted bytes; rotation and default interval-one behaviour remain
+unchanged. Full gates pass before the file-batching commit. Stream vectored I/O
+and performance closure remain open. Recovery reverts this milestone while
+retaining the shared receive plateau.
+
+### EP-M3: Integrate stream batching and cross-language workflows
+
+Add failing stream segment and deferred-warning ordering tests. Use the shared
+helper in `run_stream_worker`, flushing each nonempty segment. Preserve guards,
+formatter ownership, detached waits, and terminal flush. Add Python pytest,
+pytest-bdd, syrupy, and subprocess workflow tests for both handlers. Exercise
+capacity-one, burst, isolated record, flush error, and concurrent close cases.
+
+Acceptance: REQ-ORDER, REQ-BOUND, and REQ-IO pass across both handlers and the
+existing feature matrix. The writer call fixture observes actual multi-slice
+calls on queued bursts. The capacity-one case remains a valid baseline. All
+gates pass before committing. Recovery reverts stream integration and its
+contract documentation together; performance acceptance remains open.
+
+### EP-M4: Demonstrate improvement and reconcile documentation
+
+Use `rust_extension/benches/handler_batching.rs`, Criterion's `Throughput`, and
+`iter_custom` where needed to time completed work across threads. Keep worker
+startup, record generation, file creation, and cleanup outside timed regions.
+Time submission through acknowledged flush, including worker formatting and
+writes. Preload a gated worker for the saturated-consumer case; start timing
+before releasing that gate and include completion. Report this separately from
+an end-to-end producer case. Never time enqueue-only success.
+
+Compare capacities 1 and 64 with identical formatter, payload corpus, queue,
+writer, flush interval, and sample counts. Use file intervals 0 and 64 for
+throughput, and interval 1 as a documented conservative control. Stream
+capacity-one flushes each record; batch mode flushes each segment as designed.
+Include 32-byte, 256-byte, and 4-KiB messages, Unicode, isolated-record
+latency, explicit-flush-heavy traffic, and sustained bursts. Count
+accepted/completed records and require no drops in measured throughput
+workloads.
+
+The acceptance workload is declared in advance: sustained 256-byte records,
+capacity 64 versus 1, file interval 64, and the stream segment-flush policy.
+Use the production `BufWriter<File>` stack and buffer capacity over a real
+temporary file on the normal filesystem, with the same worker construction in
+both arms, and a non-terminal OS-backed stream sink with a draining reader;
+in-memory counting writers are diagnostic controls, not the sole performance
+evidence. A bare `File` is also diagnostic only. Count wrapper calls and
+underlying writes separately where practical: `BufWriter` already coalesces
+writes, so fewer trait calls do not establish fewer system calls. Verify output
+outside timing and bound files per sample with cleanup. Keep build output out of
+`/tmp`.
+
+Run three paired comparisons, alternating baseline/candidate order on the same
+host and filesystem. Retain Criterion's 95% confidence intervals and raw sample
+artefacts. Require the lower bound of the throughput improvement to exceed zero
+for both declared workloads in each pair; report the effect size rather than
+inventing a universal percentage. Capacity variants need an explicit paired
+comparison using identical benchmark IDs with saved baselines; Criterion does
+not automatically compare differently named benchmarks.[^2] Define two small
+bench entrypoints with `harness = false`: `handler_batching` passes capacity 64
+and `handler_batching_single` passes capacity 1 to shared
+`rust_extension/benches/support/handler_batching.rs` routines. Both produce
+identical benchmark IDs and use the same Cargo target directory, so Criterion
+can compare saved baseline samples without runtime environment access. Keep raw
+logs and each pair's Criterion output before the next run overwrites it. For
+reverse-order pairs save the batched baseline and compare single mode; require
+a strictly positive time-change interval there, versus a strictly negative
+time-change interval for batched versus single. Convert each time interval to a
+throughput-ratio interval with reciprocal endpoints. Record CPU, OS, toolchain,
+revision, sink, filesystem, concurrency, commands, and samples. If contention
+makes evidence inconclusive, repeat under comparable load; do not mark success
+or relax acceptance. A persistent failure requires a design review.
+
+Update `docs/users-guide.md` with stream flush timing, unchanged file
+intervals, explicit flush guarantees, timeout caveats, and output preservation.
+Update `docs/configuration-design.md` to distinguish internal batch capacity
+from public queue capacity; update architecture section 5.4 and ADR 0004 with
+actual implementation and measured results. Update `docs/developers-guide.md`
+with partial-write conventions, test seams, and reproducible benchmark
+commands. Only then mark roadmap 2.3.4 `[x]` (done), and mark corresponding ADR
+phase 1 items complete. Use the mapsplice skill for the roadmap edit. All gates
+pass before the final milestone commit. Restore the open roadmap status if
+delivery is reverted. Network and logger batching remain separate work.
+
+## Concrete steps and validation
+
+Run from the repository root. Load `codegraph-mcp`, `python-router`,
+`rust-router`, and `execplans`; route performance work to
+`rust-performance-and-layout`, tests to `rust-unit-testing` and
+`python-testing`, and generated invariants to `proptest`. Use `firecrawl-mcp`
+for upstream API research, `commit-message` for commits, `pr-creation` for
+publication, and `pr-babysitting` only when implementation review/delivery is
+requested. Use Wyvern for read-only reconnaissance, context_pack for shared
+source evidence, and scrutineer for sequential gates.
+
+For every code milestone, run formatting, format checks, lint, type checks,
+tests, and document checks sequentially. Capture terminal exit codes with
+`pipefail`; queued, interrupted, or truncated runs are not passes. For example:
+
+```bash
+set -euo pipefail
+make fmt 2>&1 | tee /tmp/femtologging-234-fmt.out
+make check-fmt 2>&1 | tee /tmp/femtologging-234-check-fmt.out
+make lint 2>&1 | tee /tmp/femtologging-234-lint.out
+make typecheck 2>&1 | tee /tmp/femtologging-234-typecheck.out
+make test 2>&1 | tee /tmp/femtologging-234-test.out
+make markdownlint 2>&1 | tee /tmp/femtologging-234-markdownlint.out
+make nixie 2>&1 | tee /tmp/femtologging-234-nixie.out
+```
+
+Stop the sequence at a failed gate, fix the cause, and rerun affected gates on
+the resulting candidate. Use distinct milestone log suffixes to retain
+evidence. Use the clean Git environment prescribed by AGENTS.md for dependency
+fetches; use the shared Cargo cache and compiler admission. Check disk space
+before benchmarks and stop on exhaustion. Do not manage host compiler services.
+
+The new benchmark targets will support this first paired comparison. Criterion
+prints the time-change confidence interval and significance verdict; retain
+those results for each identical workload ID rather than averaging unlike
+sinks. Repeat with distinct saved baseline names and reversed order as above:
+
+```bash
+cargo bench --manifest-path rust_extension/Cargo.toml \
+  --no-default-features --features python,test-util \
+  --bench handler_batching_single -- --save-baseline single-pair-1
+cargo bench --manifest-path rust_extension/Cargo.toml \
+  --no-default-features --features python,test-util \
+  --bench handler_batching -- --baseline single-pair-1
+FEMTOLOGGING_EXPECT_TEST_UTIL=1 \
+  UV_CONFIG_FILE="$PWD/.github/uv-test-util.toml" \
+  uv run --locked pytest -v tests/test_handler_batching.py
+```
+
+At EP-M1 through EP-M3, execute the existing Loom models separately from
+ordinary tests, using the checked runner below. Every expected model must
+actually pass; compiling models or passing runner unit tests is insufficient.
+The three-preemption bound is schedule exploration, not an unbounded proof.
+
+```bash
+RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold" LOOM_MAX_PREEMPTIONS=3 uv run --script \
+  scripts/run_loom_models.py --expected rust_extension/tests/heavy/loom-models.txt -- \
+  cargo test --release --manifest-path rust_extension/Cargo.toml \
+  --no-default-features --test heavy loom_ -- --include-ignored
+```
+
+`make test` must discover the new Rust BDD integration target and Python step
+module as well as unit/property/snapshot tests. Snapshot updates require
+inspection of the exact line bytes; blanket acceptance is not evidence. During
+red-green-refactor, capture the expected missing-behaviour failure, implement
+minimally, rerun focused tests, then run all gates. Do not commit failing tests
+or expected-failure markers. At each plateau, check requirement traceability,
+budgets, and upstream assumptions before committing.
+
+Planning-only validation uses formatting, format checks, Markdown/spelling,
+Mermaid validation, and `git diff --check`; no feature or benchmark results are
+claimed by this document. Publish a draft PR with `Plan:` and `(2.3.4)` in the
+title, a branch-wise link to this plan, and the Lody session in References.
+Implementation approval remains outstanding after that PR is created.
+
+## Risks
+
+Partial writes can corrupt output if cursor progress is wrong (high impact,
+medium likelihood); counter with production-helper properties and seeded
+faults. File flush interval one can erase most throughput gains (high
+likelihood); retain it and publish its control result instead of changing
+defaults. Rotation can observe stale positions with pending buffers (high
+impact); permit batching only for explicit non-rotating strategies. Formatting
+all records in a segment before submission can delay the first record and lose
+pending formatted records on panic (medium impact); bound the segment, preserve
+panic completion signalling, and make no zero-latency or panic-delivery claim.
+Large individual records remain potentially expensive. Generic writers may
+implement only scalar fallback (high likelihood); require correctness there and
+measure actual OS-backed sinks separately.
+
+## Progress
+
+- [x] (2026-11-30) Branch/session setup and Wyvern source survey completed.
+- [x] (2026-11-30) Initial approval-gated design and verification plan drafted.
+- [x] (2026-11-30) Six expert perspectives reviewed; corrections applied.
+- [x] (2026-11-30) Planning validation sequence established; terminal gate
+  results are recorded in the draft PR before publication.
+- [x] (2026-11-30) Plan prepared for draft PR publication; delivery metadata
+  and terminal validation results will be recorded in the PR.
+- [x] (2026-11-30) Explicit implementation approval recorded; approved commit
+  `fde6952c21e4d07366b1bc15b09cdce72b530642`.
+- [ ] (2026-12-03) EP-M1 partially implemented: shared receive contract
+      extracted to
+  `handlers/batching.rs` and wired into both workers. `BatchConfig` and
+  `recv_batch` are generalized over `crate::sync::Receiver<T>`; the per-record
+  file write path remains per-record, but the restored stream work groups bytes
+  into contiguous segments. Vectored submission is not integrated. Baseline
+  focused suites passed before the change (commit `fde6952c2`). Shared-helper
+  and stream-segmentation tests now pass in the full feature matrix, and both
+  Criterion targets pass lint compilation. Post-rebase formatting, lint, type,
+  and test gates pass after the repairs below. This validated checkpoint does
+  not satisfy the remaining milestone acceptance criteria.
+- [ ] EP-M2 vectored file batching complete.
+- [ ] EP-M3 stream and cross-language workflows complete.
+- [ ] EP-M4 measured improvement, documentation, and roadmap closure complete.
+
+## Surprises & discoveries
+
+The file receive helper and configuration already exist, but stream receive
+batching does not. ADR 0004 accurately leaves real batch writes open while some
+of its prose describes shared plumbing more broadly than the current source.
+The implementation must reuse and generalize existing code rather than add a
+second batching abstraction. Upstream stable `write_vectored` supports the
+requested design even though its all-buffers convenience method is unstable.
+
+## Outcomes & retrospective
+
+The community review covered Pandalump (architecture), Wafflecat
+(alternatives), Telefono (contracts), Doggylump (reliability), Buzzy Bee
+(performance), and Dinolump (maintainability). The review clarified
+error-boundary progress and prefix flushing, constrained rotation permission
+and formatting storage, bound benchmarks to production buffering, selected
+paired baseline commands, and added actual Loom execution. All identified
+design findings were incorporated. The retained trade-off is unchanged default
+file flushing versus larger gains at explicitly configured intervals.
+
+Planning has identified the implementation gap, explicit ADR amendment,
+verification obligations, and measurable completion criteria. No
+implementation, performance gain, or feature completion has been claimed.
+Record review resolutions, validation evidence, and milestone outcomes here as
+they occur.
+
+## References
+
+[^1]: Rust standard library,
+      [Write contract](https://doc.rust-lang.org/std/io/trait.Write.html),
+    consulted through Firecrawl on 2026-11-30. Stable vectored writes allow
+    partial progress and scalar fallback; the convenience method remains gated.
+
+[^2]: Criterion,
+      [command-line output](https://bheisler.github.io/criterion.rs/book/user_guide/command_line_output.html),
+    consulted through Firecrawl on 2026-11-30. Reports confidence intervals,
+    throughput, and changes against previous measurements.
+
+Revision note (2026-11-30): Initial draft records existing receive plumbing,
+proposes the stable vectored-write amendment, and separates implementation
+approval from planning publication.
+
+Revision note (2026-11-30, expert review): Applied the six-perspective review
+corrections to progress/error contracts, memory bounds, production-equivalent
+benchmarks, and executable gates. Implementation remains unapproved.
+
+Revision note (2026-12-03, rebase): Replayed the planning commit unchanged onto
+`0d5ea37eba885ab3fdce724e6999acf477cf1bb6` from `origin/main`, preserving the
+uncommitted implementation in recovery refs and a verified stash. The only
+restore conflict was in the stream worker: retain batching and incorporate the
+target's borrowed acknowledgement parameter. The target's lockfile is retained.
+The original inspected base remains historical; the current toolchain is
+1.100.1. The rebased planning commit is
+`2f3cb9f19a78cdbb034a99d629243982acaae54c`; range-diff confirms its patch is
+unchanged. No throughput or feature-completion claim follows from the rebase.
+
+Initial post-rebase validation (2026-12-03): `make check-fmt` and
+`make typecheck` passed. `make lint` and `make test` exited 2. The test target
+stopped at its Clippy prerequisite before executing the test suites. The
+unintegrated `handlers/batch_io.rs` helper has seven unused-code diagnostics
+and five indexing/slicing diagnostics under the target branch's stricter lint
+policy. Logs are `/tmp/femto234-rebase-{check-fmt,typecheck,lint,test}.out`.
+
+The restored stream implementation already groups contiguous bytes, crossing
+the EP-M1 boundary that retains per-record I/O. The vectored helper has no
+production caller. The requested rebase and gate repair preserve that existing
+work as an incomplete checkpoint. Before advancing implementation, reconcile
+the stream work with the approved EP-M3 error and memory bounds; do not treat
+this checkpoint as EP-M1 completion or a substitute for EP-M2 integration.
+Recovery refs under `refs/recovery/234-20261203/` and verified stash
+`c5abecc9e2c5495dc70f509f47c363437b6dc199` remain available.
+
+Revision note (2026-12-03, hook remediation): The follow-up request authorizes
+fixing the failed checks. Keep the unintegrated vectored helper under
+`cfg(test)` as a tested prototype, matching its actual callers until EP-M2
+integrates it. Replace unchecked indexing with checked access and iteration; do
+not suppress diagnostics or add a production call solely to remove dead code.
+Correct the scripted-write oracle for zero progress and script exhaustion, and
+add empty-record error-position coverage. These repairs do not complete
+vectored file or stream integration, nor authorize a performance claim.
+Benchmark setup now uses one contextual Criterion error boundary and an owned
+`NamedTempFile` write capability, following the target's panic and filesystem
+policies without lint suppressions.
+
+Final code validation (2026-12-03): `make fmt`, `make check-fmt`, `make lint`,
+`make typecheck`, and `make test` all passed. Logs are
+`/tmp/femto234-hookfix4-{fmt,check-fmt,lint,typecheck,test}.out`. The test
+target passed baseline, Python, log-compatibility, and tracing-compatibility
+Rust configurations, including unit, integration, compile-contract, and
+doctests. All 21 vectored-prototype cases passed, including the property test.
+Python reported 2,588 passed, 17 skipped, and 72 snapshots passed, with one
+multi-threaded `fork()` deprecation warning in the existing fork-dispatch test.
+Performance acceptance and roadmap completion remain open.

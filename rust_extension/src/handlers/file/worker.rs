@@ -14,12 +14,10 @@ use std::{
 use log::{error, warn};
 
 use super::config::HandlerConfig;
+use crate::handlers::batching::{BatchConfig, BatchStartError, recv_batch};
 use crate::shutdown::{CompleteOnDrop, ShutdownCompletion, TerminalStatus};
-use crate::sync::{JoinHandle, Receiver, RecvError, Sender, bounded, spawn};
+use crate::sync::{JoinHandle, Sender, bounded, spawn};
 use crate::{formatter::FemtoFormatter, log_record::FemtoLogRecord};
-
-/// Bounds the non-blocking drain after the worker receives its first command.
-pub(crate) const DEFAULT_BATCH_CAPACITY: usize = 64;
 
 /// Commands sent to the worker thread.
 ///
@@ -63,46 +61,6 @@ impl<W: Write + Seek> RotationStrategy<W> for NoRotation {
     }
 }
 
-/// Configuration for batch draining in the worker loop.
-///
-/// `capacity` is the maximum number of commands processed in one blocking
-/// receive plus non-blocking drain cycle.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct BatchConfig {
-    /// Limits the number of commands handled in one receive-and-drain cycle.
-    capacity: usize,
-}
-
-/// Reports why a worker batch could not be assembled.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BatchConfigError {
-    /// The requested batch capacity was zero.
-    ZeroCapacity,
-}
-
-impl BatchConfig {
-    /// Create a batch configuration with a non-zero drain capacity.
-    pub const fn new(capacity: usize) -> Result<Self, BatchConfigError> {
-        if capacity == 0 {
-            return Err(BatchConfigError::ZeroCapacity);
-        }
-        Ok(Self { capacity })
-    }
-
-    /// Return the maximum number of commands drained in one batch.
-    pub const fn capacity(self) -> usize {
-        self.capacity
-    }
-}
-
-impl Default for BatchConfig {
-    fn default() -> Self {
-        Self {
-            capacity: DEFAULT_BATCH_CAPACITY,
-        }
-    }
-}
-
 /// Configuration for the background worker thread.
 ///
 /// Specifies the channel `capacity`, batch-drain configuration, `flush_interval`,
@@ -122,7 +80,7 @@ impl Default for WorkerConfig {
     fn default() -> Self {
         Self {
             capacity: super::config::DEFAULT_CHANNEL_CAPACITY,
-            batch: BatchConfig::new(DEFAULT_BATCH_CAPACITY).unwrap_or_default(),
+            batch: BatchConfig::DEFAULT,
             flush_interval: 1,
             start_barrier: None,
         }
@@ -133,44 +91,11 @@ impl From<&HandlerConfig> for WorkerConfig {
     fn from(cfg: &HandlerConfig) -> Self {
         Self {
             capacity: cfg.capacity,
-            batch: BatchConfig::new(DEFAULT_BATCH_CAPACITY).unwrap_or_default(),
+            batch: BatchConfig::DEFAULT,
             flush_interval: cfg.flush_interval,
             start_barrier: None,
         }
     }
-}
-
-/// Errors returned when a batch cannot start because its channel is closed or
-/// its requested drain capacity is zero.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum RecvBatchError {
-    /// The command channel closed before a first command arrived.
-    Disconnected,
-    /// A caller supplied an invalid zero drain capacity.
-    ZeroCapacity,
-}
-
-/// Receives one command and drains at most `batch_capacity - 1` additional
-/// commands without blocking.
-fn recv_batch(
-    rx: &Receiver<FileCommand>,
-    batch_capacity: usize,
-) -> Result<Vec<FileCommand>, RecvBatchError> {
-    if batch_capacity == 0 {
-        return Err(RecvBatchError::ZeroCapacity);
-    }
-    let first = rx
-        .recv()
-        .map_err(|_: RecvError| RecvBatchError::Disconnected)?;
-    let mut batch = Vec::with_capacity(batch_capacity);
-    batch.push(first);
-    while batch.len() < batch_capacity {
-        match rx.try_recv() {
-            Ok(command) => batch.push(command),
-            Err(_) => break,
-        }
-    }
-    Ok(batch)
 }
 
 /// Tracks how many writes occurred and triggers periodic flushes.
@@ -374,10 +299,10 @@ where
         // Keep receive, record, flush, and terminal-shutdown work on the same
         // worker-owned writer so their I/O stays in channel order.
         loop {
-            match recv_batch(&worker_rx, batch.capacity()) {
+            match recv_batch(&worker_rx, batch) {
                 Ok(commands) => state.process_batch(&worker_formatter, commands),
-                Err(RecvBatchError::Disconnected) => break,
-                Err(RecvBatchError::ZeroCapacity) => {
+                Err(BatchStartError::Disconnected) => break,
+                Err(BatchStartError::ZeroCapacity) => {
                     error!("FemtoFileHandler batch capacity must be greater than zero");
                     break;
                 }
@@ -391,10 +316,3 @@ where
 #[cfg(test)]
 #[path = "flush_tracker_tests.rs"]
 mod flush_tracker_tests;
-
-// These tests drive `recv_batch` with `crossbeam_channel` endpoints, which the
-// worker's own endpoints are only outside `--cfg loom`; the heavy lane's file
-// model covers the Loom configuration.
-#[cfg(all(test, not(loom)))]
-#[path = "worker_batch_tests.rs"]
-mod worker_batch_tests;

@@ -196,7 +196,7 @@ fn spawn_record_thread(
 
 #[test]
 fn worker_config_from_handlerconfig_copies_values() {
-    use super::worker::DEFAULT_BATCH_CAPACITY;
+    use crate::handlers::batching::DEFAULT_BATCH_CAPACITY;
 
     let cfg = HandlerConfig {
         capacity: 42,
