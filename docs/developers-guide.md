@@ -1356,6 +1356,14 @@ installation without editing the Makefile. The `fmt`, `check-fmt`, `clean`,
 drivers (`lint-rust-clippy`, `lint-env-policy`) select Cargo themselves, so
 `CARGO` does not redirect them.
 
+`TEST_THREADS` sets the number of threads the four Cargo test commands in
+`make test` use. It defaults to `4`, the size of a CI runner, and the recipe
+passes `--test-threads=$(TEST_THREADS)` to each command. An empty value
+(`make test TEST_THREADS=`) omits the flag, so Cargo uses its own default of
+one thread per CPU, which times out several one-second worker waits on a large
+host. `TEST_THREADS=1` is the way to debug a suspected flake. See the
+[addendum to ADR-0006](adrs/adr-0006-environment-seam-taxonomy.md#addendum-tests-run-on-four-threads-2026-12-04).
+
 An assigned `RUSTFLAGS` replaces every `rustflags` source, so the file has no
 `[build] rustflags` and each build that assigns `RUSTFLAGS` decides about the
 linker itself:
