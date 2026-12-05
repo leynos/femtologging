@@ -55,6 +55,12 @@ libraries. Use the links below to explore each topic.
   - Specifies proposed message arguments, ownership, failure containment,
     independent record layouts, and implementation acceptance criteria.
 
+## Requests for comments
+
+- [RFC 0001: Host-owned logging shutdown](./rfcs/rfc-0001-host-owned-logging-shutdown.md)
+  - Proposes explicit cleanup authority, ordering, idempotency, and delivery
+    limits, with phase 3 follow-ups gated on acceptance.
+
 ## Architecture decision records
 
 - [adrs/adr-0012-message-interpolation-and-layout-styles.md][adr0012]
