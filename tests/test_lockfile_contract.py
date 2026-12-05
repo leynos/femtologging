@@ -19,7 +19,7 @@ from tests.make_contract_helpers import (
     sole_workflow_step,
 )
 from tests.makeutil_contract import _executable_lines
-from tests.test_runner_placement_contract import Document, load_documents
+from tests.workflow_documents import Document, load_documents
 
 LOCKFILE: typ.Final = "uv.lock"
 CHECK_LOCK_STEP: typ.Final = "Check uv lock"
