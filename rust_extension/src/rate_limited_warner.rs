@@ -133,10 +133,10 @@ pub const DEFAULT_WARN_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Helper that rate limits dropped-record warnings.
 ///
-/// The caller increments the drop counter via [`record_drop`]. The next call to
-/// [`warn_if_due`] emits a warning using the provided callback if the configured
-/// interval has elapsed. [`flush`] emits a warning immediately if any records
-/// have been dropped since the last emission.
+/// The caller increments the drop counter via [`Self::record_drop`]. The next
+/// call to [`Self::warn_if_due`] emits a warning using the provided callback if
+/// the configured interval has elapsed. [`Self::flush`] emits a warning
+/// immediately if any records have been dropped since the last emission.
 ///
 /// # Finite-count contract
 ///
@@ -155,8 +155,9 @@ pub const DEFAULT_WARN_INTERVAL: Duration = Duration::from_secs(5);
 /// # Ownership
 ///
 /// `take_due` and `take_pending` are destructive: the returned count leaves the
-/// warner and belongs to the caller. The public [`warn_if_due`] and [`flush`]
-/// wrappers take the same way and hand the count straight to their callback. A
+/// warner and belongs to the caller. The public [`Self::warn_if_due`] and
+/// [`Self::flush`] wrappers take the same way and hand the count straight to
+/// their callback. A
 /// caller that cannot attempt delivery because of a refusal known before the
 /// attempt — a saturated queue, a closed handler, or a recursion guard — must
 /// either take nothing in the first place, or return the count exactly once
