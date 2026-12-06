@@ -81,7 +81,7 @@ impl Fence {
     ///
     /// A fence opens with a run of at least three backticks or tildes. The
     /// info string may carry options after the language, separated by commas
-    /// or whitespace, and CommonMark ignores those options when naming the
+    /// or whitespace, and `CommonMark` ignores those options when naming the
     /// language.
     fn open(line: &str) -> Option<Self> {
         let trimmed = line.trim();
@@ -94,8 +94,10 @@ impl Fence {
             return None;
         }
         // The fence characters are ASCII, so the character count is also the
-        // byte offset where the info string starts.
-        let info = trimmed[length..].trim_start();
+        // byte offset where the info string starts. `get` states the bound
+        // instead of asserting it: a future non-ASCII fence character makes
+        // the lookup yield an empty info string rather than panicking.
+        let info = trimmed.get(length..).unwrap_or_default().trim_start();
         Some(Self {
             character,
             length,
@@ -213,13 +215,11 @@ impl<'a> Scan<'a> {
 
     /// Handle a line that carries no marker.
     fn consume_unmarked(&mut self, line: &str) -> Result<(), ContractError> {
-        match Fence::open(line) {
-            Some(fence) => self.skip_unmarked_fence(&fence),
-            None => {
-                self.index += 1;
-                Ok(())
-            }
+        if let Some(fence) = Fence::open(line) {
+            return self.skip_unmarked_fence(&fence);
         }
+        self.index += 1;
+        Ok(())
     }
 
     /// Read the fence that follows the marker on the current line.
@@ -227,10 +227,10 @@ impl<'a> Scan<'a> {
     /// Every marked fence is validated, and Rust fences are collected for
     /// generation.
     fn read_marked_fence(&mut self, identifier: &str) -> Result<(), ContractError> {
-        let identifier = validate_identifier(identifier, self.index)?;
-        if !self.examples.seen.insert(identifier.to_owned()) {
+        let validated = validate_identifier(identifier, self.index)?;
+        if !self.examples.seen.insert(validated.to_owned()) {
             return Err(ContractError::new(format!(
-                "duplicate tested-example identifier {identifier:?} at line {}",
+                "duplicate tested-example identifier {validated:?} at line {}",
                 self.index + 1
             )));
         }
@@ -258,7 +258,7 @@ impl<'a> Scan<'a> {
         let (source, next) = read_body(self.lines, fence_index, &fence)?;
         if fence.language == RUST_LANGUAGE {
             self.examples.items.push(Example {
-                identifier: identifier.to_owned(),
+                identifier: validated.to_owned(),
                 source,
             });
         }
@@ -285,24 +285,24 @@ impl<'a> Scan<'a> {
 /// The charset also keeps the identifier a safe file name: it cannot climb out
 /// of `GENERATED_DIR` or name a directory of its own.
 fn validate_identifier(identifier: &str, marker_index: usize) -> Result<&str, ContractError> {
-    let identifier = identifier.trim();
-    if identifier.is_empty() {
+    let trimmed = identifier.trim();
+    if trimmed.is_empty() {
         return Err(ContractError::new(format!(
             "empty tested-example identifier at line {}",
             marker_index + 1
         )));
     }
-    let valid = identifier
+    let valid = trimmed
         .chars()
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
     if !valid {
         return Err(ContractError::new(format!(
-            "invalid tested-example identifier {identifier:?} at line {}: \
+            "invalid tested-example identifier {trimmed:?} at line {}: \
              use lowercase letters, digits, and dashes only",
             marker_index + 1
         )));
     }
-    Ok(identifier)
+    Ok(trimmed)
 }
 
 /// Return the body of the fence opened at `fence_index` and the line after it.
@@ -312,7 +312,15 @@ fn read_body(
     fence: &Fence,
 ) -> Result<(String, usize), ContractError> {
     let mut source = String::new();
-    for (offset, line) in lines[fence_index + 1..].iter().enumerate() {
+    // A fence opened on the guide's last line has no body to read; `get`
+    // yields an empty slice and the loop falls through to the unterminated
+    // error instead of panicking on an out-of-range start index.
+    for (offset, line) in lines
+        .get(fence_index + 1..)
+        .unwrap_or_default()
+        .iter()
+        .enumerate()
+    {
         if fence.closes(line) {
             return Ok((source, fence_index + 1 + offset + 1));
         }

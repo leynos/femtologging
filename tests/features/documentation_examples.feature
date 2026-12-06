@@ -12,3 +12,19 @@ Feature: Published first-run examples
       | example             |
       | readme-quick-start  |
       | guide-first-message |
+
+  Scenario Outline: A migrated picologging workflow retains its output
+    A reader who followed the migration guide ends with a working workflow,
+    not only a translated snippet.
+
+    Given the published example "<example>"
+    When I run it in a fresh interpreter
+    Then it exits successfully
+    And it prints the output published as "<example>-output"
+
+    Examples:
+      | example                           |
+      | picologging-after-message         |
+      | picologging-after-config-boundary |
+      | picologging-after-shutdown        |
+      | picologging-after-drops           |

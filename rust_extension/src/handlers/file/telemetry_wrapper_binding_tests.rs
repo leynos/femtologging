@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::mpsc;
 
 use pyo3::{Py, PyAny, Python};
 use rstest::rstest;
@@ -19,6 +20,7 @@ use tempfile::TempDir;
 use tracing_subscriber::prelude::*;
 
 use super::scripted_writer::ScriptedWriter;
+use super::telemetry_error_assertions::assert_handler_error;
 use super::telemetry_event_tests::{CapturedEvent, EventCollector};
 use super::{FemtoFileHandler, HandlerConfig, OverflowPolicy, TestConfig};
 use crate::formatter::DefaultFormatter;
@@ -258,4 +260,54 @@ fn assert_wait_events(events: &[CapturedEvent], expected_kind: &str) {
         ],
         "the wrappers must record the outcomes they observed: {events:?}",
     );
+}
+
+/// A closed wrapper and an invalid level keep their documented classes.
+///
+/// Both rotating wrappers share the file-family `RuntimeError` for an enqueue
+/// failure, so one `except RuntimeError` clause covers a closed handler on
+/// either of them. An invalid level is refused before the enqueue and keeps
+/// raising `ValueError`.
+#[rstest]
+#[case::rotating(rotating_over_writer as fn(Python<'_>, ScriptedWriter, OverflowPolicy) -> Py<PyAny>)]
+#[case::timed_rotating(
+    timed_rotating_over_writer as fn(Python<'_>, ScriptedWriter, OverflowPolicy) -> Py<PyAny>
+)]
+fn each_rotating_wrapper_maps_enqueue_failures_to_runtime_error(
+    #[case] make_wrapper: fn(Python<'_>, ScriptedWriter, OverflowPolicy) -> Py<PyAny>,
+) {
+    let (entered_tx, _entered) = mpsc::channel();
+    let writer = ScriptedWriter::blocking(entered_tx);
+    Python::attach(|py| {
+        let handler = make_wrapper(py, writer.clone(), OverflowPolicy::Block);
+        // Release the idle worker so the close finishes without waiting out
+        // its deadline.
+        writer.release();
+        handler
+            .call_method0(py, "close")
+            .expect("close must not raise");
+
+        let closed = handler
+            .call_method1(py, "handle", ("core", "INFO", "late"))
+            .expect_err("a closed handler must refuse a record");
+        assert_handler_error(&closed, "a closed handler must raise the handler error");
+        assert_eq!(
+            closed.value(py).to_string(),
+            "Handler error: handler is closed",
+            "a closed handler must report the shared message",
+        );
+
+        let invalid = handler
+            .call_method1(py, "handle", ("core", "BOGUS", "late"))
+            .expect_err("an invalid level must raise");
+        assert!(
+            invalid.is_instance_of::<pyo3::exceptions::PyValueError>(py),
+            "an invalid level must keep raising ValueError: {invalid}",
+        );
+        let message = invalid.value(py).to_string();
+        assert!(
+            message.starts_with("invalid log level"),
+            "an invalid level must name the level parser: {message}",
+        );
+    });
 }

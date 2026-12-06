@@ -103,7 +103,15 @@ _AMBRLEAKS_TOKENS: typ.Final = (
     "$(DF12_PYTHON_LINTS)",
     "ambrleaks",
 )
-_PYLINT_TARGET_TOKENS: typ.Final = ("femtologging", "tests", "scripts")
+# The benchmark entries are source-only on purpose: preparing competitors
+# creates `benchmarks/.venv`, which must never become Pylint input.
+_PYLINT_TARGET_TOKENS: typ.Final = (
+    "femtologging",
+    "tests",
+    "scripts",
+    "benchmarks/__init__.py",
+    "benchmarks/femtobench",
+)
 _DF12_PYLINT_MESSAGE_TOKENS: typ.Final = (
     "R9101,C9102,R9103,R9104,C9105,C9106,C9107,R9108,R9109,R9110,R9111,R9112,C9112",
 )

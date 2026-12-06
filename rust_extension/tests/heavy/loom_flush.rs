@@ -117,7 +117,7 @@ fn run_flush_model(record_count: usize, flush_succeeds: bool) {
     loom::model(move || {
         let probe = Arc::new(FlushProbe::new(flush_succeeds));
         let logger =
-            FemtoLogger::new("flush".to_string()).expect("test logger should be constructible");
+            FemtoLogger::new("flush".to_owned()).expect("test logger should be constructible");
         logger
             .add_handler(probe.clone() as Arc<dyn FemtoHandlerTrait>)
             .expect("native flush probe should register");

@@ -12,8 +12,8 @@ affect an application are the limits on logger names, the workers that loggers
 now share, and what `disable_existing_loggers` does to the loggers a
 configuration omits. Table 1 sorts every change by what it asks of the
 application. A row that does not match the application can be skipped, and
-every Python example here is run by the project's test suite, so it works as
-printed.
+every Python example here is run by the project's test suite against the source
+that contains this guide, so it works as printed there.
 
 Femtologging 0.2.0 is currently published as a beta, and installers skip
 pre-releases unless asked. Request it explicitly, and pin the exact beta so
@@ -25,6 +25,12 @@ deliberate choice:
 python -m pip install "femtologging==0.2.0b1"
 ```
 
+The 0.2.0b1 beta predates some changes in this guide, including the
+timed-rotating exception normalization in
+[task 25](#25-catch-runtimeerror-from-the-timed-rotating-handler) and the
+`with_min_level` filter bound in [task 22](#22-adopt-the-new-features). This
+guide's examples run against the source that contains it, not the beta.
+
 The beta has one known issue: close each socket or HTTP handler from a single
 thread, because a second thread's `flush()` or `close()` on the same handler
 raises `RuntimeError` while the first `close()` is waiting. The
@@ -32,32 +38,35 @@ raises `RuntimeError` while the first `close()` is waiting. The
 
 ## Impact at a glance
 
-| Priority           | Area                                                                              | What to do                                                                               |
-| ------------------ | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Required if called | [Logger names](#1-keep-logger-names-stable-and-bounded)                           | Stop deriving logger names from requests, users, or other data                           |
-| Required if called | [Structured field names](#2-rename-structured-fields-that-use-a-reserved-name)    | Rename `extra` and `log_context()` fields that use a record field's name                 |
-| Required if called | [`BasicConfig`](#3-use-only-the-fields-of-basicconfig)                            | Keep application state out of `BasicConfig` instances                                    |
-| Required if called | [`RuntimeConfigBuilder`](#4-attach-everything-a-runtime-change-declares)          | Attach every handler and filter a runtime change declares                                |
-| Required if called | [Test hooks](#5-stop-using-the-test-only-hooks)                                   | Build with `test-util` if any test-only hook is used                                     |
-| Required if called | [Rust API](#6-handle-the-fallible-rust-apis)                                      | Handle the new `Result` values, `flush_until()`, and `SchemaVersionError` variants       |
-| Required if called | [Handler parameter limit](#23-handler-parameter-values-are-size-limited)          | Shorten raw handler `args` or `kwargs` values that exceed 65,536 characters              |
-| Review if enabled  | [`disable_existing_loggers`](#7-name-the-loggers-that-must-keep-emitting)         | Name every logger that must keep emitting                                                |
-| Review if enabled  | [Thread-local state](#8-move-handler-state-off-threadinglocal)                    | Move handler state from `threading.local` to `contextvars`                               |
-| Review if enabled  | [Standard library handler levels](#9-check-wrapped-handler-levels)                | Check the `level` of handlers wrapped in `StdlibHandlerAdapter`                          |
-| Review if enabled  | [Failed configuration](#10-apply-a-corrected-configuration-after-a-failure)       | Stop relying on a failed configuration applying part of its changes                      |
-| Review if enabled  | [Network shutdown](#11-flush-network-handlers-before-closing-them)                | Flush socket and HTTP handlers before `close()` discards what is left                    |
-| Review if enabled  | [HTTP handlers](#12-fix-http-endpoints-and-headers-that-no-longer-build)          | Fix endpoints and headers that no longer build, and check redirects                      |
-| Review if enabled  | [Exception payloads](#13-check-code-that-builds-or-reads-exception-payloads)      | Expect bounded, possibly truncated payloads, and check those passed to `filter_frames()` |
-| Review if enabled  | [Rust `log` macros](#14-guard-expensive-rust-log-arguments)                       | Guard expensive `log` macro arguments                                                    |
-| Review if enabled  | [Custom handler flushes](#15-return-a-truthful-result-from-handler-flush)         | Return `None` or `True` from a custom handler's `flush()` when it succeeds               |
-| Review if enabled  | [File handler threads](#16-add-a-lock-around-file-handler-calls)                  | Add a lock where a file handler call kept other threads out                              |
-| Review if enabled  | [Stream handler shutdown](#17-expect-stream-handlers-to-stop-waiting-sooner)      | Stop treating a slow stream `flush()` or `close()` as having finished                    |
-| Review if enabled  | [Multiline messages](#18-expect-line-breaks-in-messages-to-be-escaped)            | Update checks and parsers that expect raw line breaks in default output                  |
-| Review if enabled  | [Warning text](#19-match-the-new-warning-text)                                    | Update alerts that match femtologging's own warnings                                     |
-| Review if enabled  | [Untrusted configuration](#20-refuse-filter-factories-in-untrusted-configuration) | Pass `allow_factories=False` to `dictConfig()` for untrusted configuration               |
-| Review if enabled  | [Bounded tracing field and span capture](users-guide.md#tracing-capture-limits)   | Expect truncation, omitted fields or spans, and rate-limited warnings on standard error  |
-| Recommended        | [Handler filters](#21-move-application-wide-enrichment-to-the-handler)            | Attach application-wide enrichment to the shared handler                                 |
-| Optional           | [New features](#22-adopt-the-new-features)                                        | Adopt structured fields, formatters, rotation, and runtime changes as needed             |
+| Priority           | Area                                                                                    | What to do                                                                                          |
+| ------------------ | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Required if called | [Logger names](#1-keep-logger-names-stable-and-bounded)                                 | Stop deriving logger names from requests, users, or other data                                      |
+| Required if called | [Structured field names](#2-rename-structured-fields-that-use-a-reserved-name)          | Rename `extra` and `log_context()` fields that use a record field's name                            |
+| Required if called | [`BasicConfig`](#3-use-only-the-fields-of-basicconfig)                                  | Keep application state out of `BasicConfig` instances                                               |
+| Required if called | [`RuntimeConfigBuilder`](#4-attach-everything-a-runtime-change-declares)                | Attach every handler and filter a runtime change declares                                           |
+| Required if called | [Test hooks](#5-stop-using-the-test-only-hooks)                                         | Build with `test-util` if any test-only hook is used                                                |
+| Required if called | [Rust API](#6-handle-the-fallible-rust-apis)                                            | Handle the new `Result` values, `flush_until()`, and `SchemaVersionError` variants                  |
+| Required if called | [Handler parameter limit](#23-handler-parameter-values-are-size-limited)                | Shorten raw handler `args` or `kwargs` values that exceed 65,536 characters                         |
+| Required if called | [Cumulative INI expansion limit](#23-handler-parameter-values-are-size-limited)         | Shorten large `[DEFAULT]` values or the number of references in handler `args` and `kwargs`         |
+| Required if called | [Timed-rotating handler errors](#25-catch-runtimeerror-from-the-timed-rotating-handler) | Catch `RuntimeError` from the timed-rotating `handle()` after 0.2.0b1; the beta raises `ValueError` |
+| Review if called   | [FileConfig INI sources](#26-check-ini-sources-passed-to-fileconfig)                    | Point `fileConfig()` at a regular file no larger than 1 MiB                                         |
+| Review if enabled  | [`disable_existing_loggers`](#7-name-the-loggers-that-must-keep-emitting)               | Name every logger that must keep emitting                                                           |
+| Review if enabled  | [Thread-local state](#8-move-handler-state-off-threadinglocal)                          | Move handler state from `threading.local` to `contextvars`                                          |
+| Review if enabled  | [Standard library handler levels](#9-check-wrapped-handler-levels)                      | Check the `level` of handlers wrapped in `StdlibHandlerAdapter`                                     |
+| Review if enabled  | [Failed configuration](#10-apply-a-corrected-configuration-after-a-failure)             | Stop relying on a failed configuration applying part of its changes                                 |
+| Review if enabled  | [Network shutdown](#11-flush-network-handlers-before-closing-them)                      | Flush socket and HTTP handlers before `close()` discards what is left                               |
+| Review if enabled  | [HTTP handlers](#12-fix-http-endpoints-and-headers-that-no-longer-build)                | Fix endpoints and headers that no longer build, and check redirects                                 |
+| Review if enabled  | [Exception payloads](#13-check-code-that-builds-or-reads-exception-payloads)            | Expect bounded, possibly truncated payloads, and check those passed to `filter_frames()`            |
+| Review if enabled  | [Rust `log` macros](#14-guard-expensive-rust-log-arguments)                             | Guard expensive `log` macro arguments                                                               |
+| Review if enabled  | [Custom handler flushes](#15-return-a-truthful-result-from-handler-flush)               | Return `None` or `True` from a custom handler's `flush()` when it succeeds                          |
+| Review if enabled  | [File handler threads](#16-add-a-lock-around-file-handler-calls)                        | Add a lock where a file handler call kept other threads out                                         |
+| Review if enabled  | [Stream handler shutdown](#17-expect-stream-handlers-to-stop-waiting-sooner)            | Stop treating a slow stream `flush()` or `close()` as having finished                               |
+| Review if enabled  | [Multiline messages](#18-expect-line-breaks-in-messages-to-be-escaped)                  | Update checks and parsers that expect raw line breaks in default output                             |
+| Review if enabled  | [Warning text](#19-match-the-new-warning-text)                                          | Update alerts that match femtologging's own warnings                                                |
+| Review if enabled  | [Untrusted configuration](#20-refuse-filter-factories-in-untrusted-configuration)       | Pass `allow_factories=False` to `dictConfig()` for untrusted configuration                          |
+| Review if enabled  | [Bounded tracing field and span capture](users-guide.md#tracing-capture-limits)         | Expect truncation, omitted fields or spans, and rate-limited warnings on standard error             |
+| Recommended        | [Handler filters](#21-move-application-wide-enrichment-to-the-handler)                  | Attach application-wide enrichment to the shared handler                                            |
+| Optional           | [New features](#22-adopt-the-new-features)                                              | Adopt structured fields, formatters, rotation, and runtime changes as needed                        |
 
 *Table 1: Obligations when moving from v0.1.0 to v0.2.0.*
 
@@ -580,8 +589,10 @@ that, add a lock.
 Two related changes:
 
 - Once a `close()` has started, other threads see a closed handler: `handle()`
-  raises `RuntimeError` (`ValueError` from the timed-rotating handler),
-  `flush()` returns `False`, and a second `close()` waits for the first.
+  raises `RuntimeError`, `flush()` returns `False`, and a second `close()`
+  waits for the first. The timed-rotating handler raises the same class from
+  the release that contains this normalization; 0.2.0b1 predates it. See
+  [task 25](#25-catch-runtimeerror-from-the-timed-rotating-handler).
 - `close()` now waits at most one second for the worker, then logs a warning
   and returns. Call it explicitly at shutdown: the destructor holds the GIL
   while it waits.
@@ -768,6 +779,10 @@ Everything in this section is additive, so existing logging calls keep working.
 - **`%`-style formatters.** `FormatterBuilder` now works, directly or by name
   through `ConfigBuilder` and `dictConfig()`. See
   [Format output](users-guide.md#format-output).
+- **Level filter bounds.** `LevelFilterBuilder().with_min_level(level)` accepts
+  records at or above a level, and setting both bounds accepts the inclusive
+  band between them. See
+  [Filter and enrich records](users-guide.md#filter-and-enrich-records).
 - **Callback filters.** `PythonCallbackFilterBuilder` turns a callable, or an
   object with a `filter(record)` method, into a filter, and `dictConfig()`
   accepts the `"()"` factory syntax. See
@@ -807,14 +822,18 @@ with log_context(request_id=42):
 ## 23. Handler parameter values are size-limited
 
 `fileConfig` now expands `%(name)s` placeholders with a forward-only scanner
-and rejects a raw handler `args` or `kwargs` value longer than 65,536 Unicode
-code points. The scan is linear in the raw option text; the limit bounds that
-scan, not the expanded result.
+and applies two independent limits. A handler `args` or `kwargs` value longer
+than 65,536 Unicode code points as written in the INI file is rejected before
+expansion; the scan is linear in the raw option text. Across the whole
+translation, the expanded `args` and `kwargs` values share one budget of
+1,048,576 Unicode code points, counted after substitution.
 
-A handler `args` or `kwargs` value longer than 65,536 characters, as written in
-the INI file, raises `ValueError` before any configuration is applied. The
-error names the handler, the field, the actual length and the limit, and does
-not echo the value.
+A raw value over 65,536 characters or a cumulative expansion over 1,048,576
+characters raises `ValueError` before any configuration is applied. The error
+names the handler and field without echoing configuration values. A rejected
+call leaves the previous logger configuration in place. The separate source
+rules, including the 1 MiB input limit, are in
+[section 26](#26-check-ini-sources-passed-to-fileconfig).
 
 ### Before: oversized raw handler parameter
 
@@ -866,9 +885,64 @@ assert root.flush_handlers()
 
 Shorten the raw `args` or `kwargs` text so it fits within 65,536 characters.
 The limit applies before substitution, so a short raw parameter may still
-expand through a large `[DEFAULT]` value; that expanded size is not capped
-here. Substitution remains a single pass: a default value that contains
+reference a large `[DEFAULT]` value many times and exceed the cumulative
+budget. Substitution remains a single pass: a default value that contains
 `%(name)s` is inserted verbatim and is not expanded again.
+
+### Before: a large default referenced many times
+
+<!-- tested-example: migration-cumulative-expansion-before -->
+```python
+from pathlib import Path
+
+from femtologging import fileConfig
+
+# A 64 KiB default referenced seventeen times expands past 1,048,576 chars.
+default = "x" * 65_536
+references = "%(path)s" * 17
+Path("oversized-expansion.ini").write_text(
+    "[loggers]\nkeys=root\n\n[handlers]\nkeys=file\n\n"
+    "[logger_root]\nhandlers=file\n\n"
+    "[handler_file]\nclass=femtologging.FileHandler\n"
+    f"args=('{references}',)\n\n"
+    f"[DEFAULT]\npath={default}\n",
+    encoding="utf-8",
+)
+
+try:
+    fileConfig("oversized-expansion.ini")
+except ValueError as error:
+    assert "cumulative limit is 1048576" in str(error)
+else:
+    raise AssertionError("oversized expansion must be rejected")
+```
+
+### After: shorten the default or the references
+
+<!-- tested-example: migration-cumulative-expansion-after -->
+```python
+from pathlib import Path
+
+from femtologging import fileConfig, get_logger
+
+Path("logging.ini").write_text(
+    "[loggers]\nkeys=root\n\n[handlers]\nkeys=file\n\n"
+    "[logger_root]\nlevel=INFO\nhandlers=file\n\n"
+    "[handler_file]\nclass=femtologging.FileHandler\n"
+    "args=('%(path)s',)\n\n"
+    "[DEFAULT]\npath=app.log\n",
+    encoding="utf-8",
+)
+
+fileConfig("logging.ini")
+root = get_logger("root")
+assert root.info("configured from INI") is not None
+assert root.flush_handlers()
+```
+
+Keep the default small, or shorten the number of references, so the expanded
+total stays within 1,048,576 characters. The budget is shared by every handler
+`args` and `kwargs` value in the call, so adding handlers cannot bypass it.
 
 ## 24. Expect bounded tracing capture
 
@@ -889,13 +963,100 @@ rate-limited warning on standard error. The warning counts tracing captures,
 not whole records, and counts event field capture and span merge separately, so
 it is separate from `get_context_dropped()`.
 
+## 25. Catch `RuntimeError` from the timed-rotating handler
+
+`FemtoTimedRotatingFileHandler.handle()` now reports a handler failure as
+`RuntimeError`, the class every other file-family wrapper raises. Previously
+the same `HandlerError` surfaced as `ValueError`, so one `except` clause could
+not cover both rotating wrappers.
+
+This affects code that catches `ValueError` from a timed-rotating `handle()`
+call. The message text is unchanged: `Handler error:` followed by `queue full`,
+`handler send timed out after …`, or `handler is closed`.
+
+The 0.2.0b1 beta predates this change: its timed-rotating binding still raises
+`ValueError`. Keep catching `ValueError` on that beta, and apply this section
+when moving to the release that contains the normalization.
+
+### Before: the old clause only covered the timed-rotating class
+
+<!-- tested-example: migration-timed-rotating-error-before -->
+```python
+from femtologging import FemtoTimedRotatingFileHandler
+
+
+def old_style_guard(call) -> str:
+    """Report a handler failure using the timed-rotating class before this change."""
+    try:
+        call()
+    except ValueError:
+        return "handled"
+    return "unhandled"
+
+
+handler = FemtoTimedRotatingFileHandler("timed.log")
+handler.close()
+try:
+    old_style_guard(lambda: handler.handle("app", "INFO", "after close"))
+except RuntimeError as error:
+    escaped = str(error)
+else:
+    raise AssertionError("the old clause unexpectedly caught RuntimeError")
+assert escaped == "Handler error: handler is closed"
+```
+
+### After: one clause covers both rotating wrappers
+
+<!-- tested-example: migration-timed-rotating-error-after -->
+```python
+from femtologging import FemtoRotatingFileHandler, FemtoTimedRotatingFileHandler
+
+failures = []
+for handler in (
+    FemtoRotatingFileHandler("rotating.log"),
+    FemtoTimedRotatingFileHandler("timed.log"),
+):
+    handler.close()
+    try:
+        handler.handle("app", "INFO", "after close")
+    except RuntimeError as error:
+        failures.append(str(error))
+    else:
+        raise AssertionError("a closed handler must refuse the record")
+
+assert failures == ["Handler error: handler is closed"] * 2
+```
+
+An invalid level still raises `ValueError("invalid log level: …")` before the
+record reaches the queue, and loggers dispatching records on the caller's
+behalf still swallow handler failures rather than raising them.
+
+## 26. Check INI sources passed to `fileConfig()`
+
+`fileConfig()` now accepts only a regular file and at most 1 MiB (1,048,576
+bytes) of raw source; it reads one further byte only to detect excess input. A
+symlink to a regular file still works, but a directory, device, FIFO, or socket
+raises `OSError`, and a source larger than the limit raises `RuntimeError`
+before decoding or parsing. In 0.1 the whole source was read whatever its type
+or size, so a special source that kept supplying bytes could exhaust memory. A
+rejected read leaves the live logger configuration unchanged.
+
+Point `fileConfig()` at a regular file no larger than 1 MiB. If a configuration
+must be generated, write it to a temporary regular file rather than passing a
+device or FIFO.
+
 ## What does not need to change
 
 Valid logger names and the hierarchy, levels, the `basicConfig()` signature,
 the built-in handlers' constructors, and the Python handler protocol
 (`handle()` and `handle_record()`) are unchanged. Configuration that worked in
-0.1 keeps working, apart from the rows in Table 1. Code written before 0.1.0
-should first follow the [0.1.0 migration guide](v0-1-0-migration-guide.md).
+0.1 keeps working, apart from the rows in Table 1. An invalid level still raises
+`ValueError` before a record is enqueued, the handler constructors still raise
+`ValueError` for invalid options and `OSError` for a file they cannot open, and
+the builders still raise `HandlerConfigError` or `HandlerIOError`. `flush()`
+still returns a boolean, and logger-path dispatch still swallows handler
+failures instead of raising them. Code written before 0.1.0 should first follow
+the [0.1.0 migration guide](v0-1-0-migration-guide.md).
 
 ## Migration checklist
 
@@ -926,6 +1087,9 @@ should first follow the [0.1.0 migration guide](v0-1-0-migration-guide.md).
   when they succeed, and do not rely on the calling thread.
 - [ ] Add a lock wherever a file handler call was relied on to keep other
   threads out.
+- [ ] Catch `RuntimeError` from every file-family `handle()` call, including
+  the timed-rotating handler, in releases after 0.2.0b1; that beta still raises
+  `ValueError` from the timed-rotating handler.
 - [ ] Check that shutdown does not assume a stream handler's worker has
   finished when `close()` returns.
 - [ ] Update tests, parsers, and `max_bytes` settings that expect raw line
@@ -987,9 +1151,18 @@ should first follow the [0.1.0 migration guide](v0-1-0-migration-guide.md).
   - **Fix:** Replace the factory with a `level` or `name` filter, or register
     the filter in code. See
     [task 20](#20-refuse-filter-factories-in-untrusted-configuration).
-- **Error:** `basicConfig() got an unexpected keyword argument 'format'`
-  - **Fix:** Build a handler with a `FormatterBuilder` and pass it through
-    `handlers`. See [Format output](users-guide.md#format-output).
+- **Error:** `RuntimeError: Handler error: queue full`,
+  `RuntimeError: Handler error: handler send timed out after …`, or
+  `RuntimeError: Handler error: handler is closed`, from
+  `FemtoTimedRotatingFileHandler.handle()`
+  - **Fix:** Catch `RuntimeError`; the timed-rotating handler no longer raises
+    `ValueError` for an enqueue failure. See
+    [task 25](#25-catch-runtimeerror-from-the-timed-rotating-handler).
+- **Error:** `basicConfig() got an unexpected keyword argument 'style'`
+  - **Fix:** `format` and `datefmt` are accepted; the other standard library
+    formatting keywords are not. Build a handler with a `FormatterBuilder` and
+    pass it through `handlers` when more control is needed. See
+    [Format output](users-guide.md#format-output).
 - **Error:** `… invalid handler configuration: unknown formatter id: plain`
   - **Fix:** Register the formatter with `ConfigBuilder.with_formatter()` or in
     `dictConfig()`'s `formatters` section.

@@ -34,7 +34,7 @@ pub(crate) fn stage_loggers<'a>(
         .into_iter()
         .map(|name| {
             validate_logger_name(name)?;
-            Ok(name.to_string())
+            Ok(name.to_owned())
         })
         .collect::<PyResult<_>>()?;
     let mgr = MANAGER.read();
@@ -126,7 +126,7 @@ pub(crate) fn build_batch<T>(
 #[cfg(not(test))]
 fn construct_ancestor(py: Python<'_>, name: &str) -> PyResult<Py<FemtoLogger>> {
     let parent_name = calculate_parent_name(name);
-    FemtoLogger::with_parent(name.to_string(), parent_name)
+    FemtoLogger::with_parent(name.to_owned(), parent_name)
         .map_err(pyo3::PyErr::from)
         .and_then(|logger| Py::new(py, logger))
 }
@@ -155,7 +155,7 @@ fn construct_ancestor(py: Python<'_>, name: &str) -> PyResult<Py<FemtoLogger>> {
 fn construct_ancestor_without_seam(py: Python<'_>, name: &str) -> PyResult<Py<FemtoLogger>> {
     let parent_name = calculate_parent_name(name);
     let logger =
-        FemtoLogger::with_parent(name.to_string(), parent_name).map_err(pyo3::PyErr::from)?;
+        FemtoLogger::with_parent(name.to_owned(), parent_name).map_err(pyo3::PyErr::from)?;
     logger
         .add_handler(std::sync::Arc::new(AncestorDropProbe))
         .map_err(pyo3::PyErr::from)?;

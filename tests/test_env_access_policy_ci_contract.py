@@ -46,11 +46,7 @@ type Tokens = tuple[str, ...]
 #: The workflows that must run the gates, and the commands they must run.
 CI_WORKFLOW: typ.Final = ".github/workflows/ci.yml"
 HEAVY_TESTS_WORKFLOW: typ.Final = ".github/workflows/heavy-tests.yml"
-RUST_TEST_COMMAND: typ.Final = (
-    "cargo test --manifest-path rust_extension/Cargo.toml "
-    "--no-default-features -- --test-threads=1"
-)
-REQUIRED_CI_COMMANDS: typ.Final[Tokens] = ("make lint", RUST_TEST_COMMAND)
+REQUIRED_CI_COMMANDS: typ.Final[Tokens] = ("make lint",)
 
 
 def test_heavy_workflow_delegates_the_standard_clippy_matrix() -> None:
@@ -203,6 +199,9 @@ def _every_leg_experimental(document: Workflow) -> None:
     if not isinstance(included, list):
         msg = "build-test matrix must carry include rows"
         raise TypeError(msg)
+    # The job no longer tolerates failure by itself, so the mutation supplies
+    # the bare selector it then sets true on every leg.
+    build_test["continue-on-error"] = "${{ matrix.experimental }}"
     for row in included:
         mapping(row, subject="matrix include row")["experimental"] = True
 
@@ -233,6 +232,7 @@ def _excluded_only_required_leg(document: Workflow) -> None:
     """
     jobs = mapping(document.get("jobs"), subject=f"{CI_WORKFLOW} jobs")
     build_test = mapping(jobs.get("build-test"), subject="build-test job")
+    build_test["continue-on-error"] = "${{ matrix.experimental }}"
     build_test["strategy"] = {
         "matrix": {
             "experimental": [False, True],

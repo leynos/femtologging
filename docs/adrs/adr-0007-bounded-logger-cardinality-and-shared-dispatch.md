@@ -290,3 +290,150 @@ own stable diagnostic (`operation=producer_queue_dispatch`,
 `refusal=unexpected_job`) rather than counted among capacity drops, because
 reusing the capacity wording would hide a logic error inside expected load.
 ADR-0007's decision on bounded cardinally is unchanged by either point.
+
+## Addendum — 2026-11-29: safe publication of the pool and shard references
+
+The shared pool and each logger's shard were published through `AtomicPtr`
+values and read with `unsafe { &*pointer }`. Issue #698 rewrites both so the
+crate can forbid `unsafe_code`:
+
+- a published pool is a `Box::leak`ed `&'static Dispatcher`, stored in
+  `static POOL: ArcSwapOption<&'static Dispatcher>`; a lookup copies the
+  reference out of a lock-free load and publication stores a new `Arc`;
+- a logger's shard is an `ArcSwap<&'static Shard>`; a post-fork rebind stores a
+  new `Arc`, and `handles()` copies the reference out of a lock-free load.
+
+The first draft used a read/write lock for each slot. A review finding showed
+why that is unsound across `fork`: the child copies the lock word but not the
+parent thread that holds it, so a lock held at fork time strands the child in
+its first lookup or rebind, and no `fork` hook exists to clear it. `ArcSwap`
+keeps the same leaked-reference shape with a lock-free writer and readers that
+are wait-free: compare-and-swap, atomic reference counts, and a prepend-only
+debt list, with no mutex or read/write lock in the default strategy. Upstream
+documents two qualifications: a reader is lock-free rather than wait-free at
+most once in roughly `usize::MAX / 4` accesses, and a thread holding more
+guards than its fast slots (currently eight) takes a slightly slower path that
+is still wait-free. Neither qualification blocks. A fork can therefore inherit
+only atomic counters and stale debt slots, which at worst delay reclamation of
+a retired `Arc`; no child operation waits on a vanished thread. A child's load
+observes either the parent's pool (whose PID check rejects it) or the child's
+replacement; neither blocks. The interrupted cases are audited in the
+2026-11-30 addendum. The regression test
+`test_a_child_progresses_while_the_parent_is_dispatching` waits for two logging
+threads to enter their dispatch loops, forks ten times while they keep
+dispatching, and requires every child to rebind, deliver its own record to its
+own handler, and flush inside an alarm window. The companion
+`test_a_child_progresses_while_a_parent_holds_a_shard_guard` uses a `test-util`
+hook that parks a dispatch caller after the shard's `ArcSwap` load returns,
+with the guard alive and the interpreter detached, then forks while it is
+parked and requires the child to rebind and deliver. That exercises a fork
+while a publication guard is held; it does not force a fork inside the load or
+store operation itself. The addendum audits that case from the library's
+implementation rather than claiming a test covers it. `POOL_STARTING_PROCESS`
+remains a separate lock-free `AtomicU32` for the same reason: it is an
+admission reservation held across worker starts, not a pointer, and a lock
+there would strand a fork child.
+
+The lifetime contract is unchanged: published pools are never reclaimed,
+because a logger inherited from a parent can still dispatch through a shard
+that belongs to the parent's pool. Replacing the slot in a child drops only the
+`Arc` wrapper and leaks the parent's pool itself rather than freeing it.
+
+Measured cost of the per-record lookup: an uncontended `ArcSwap` load plus the
+reference copy is about 9.8 ns, against about 0.6 ns for the atomic load and
+dereference it replaces. For scale, the same machine measures a crossbeam
+`try_send` into an empty bounded queue at about 5.8–6.6 ns and an `Arc::clone`
+at about 8.9–9.1 ns, both of which every dispatched record already pays; the
+added lookup is therefore about one more `Arc::clone` on a path that already
+performs a channel send and Arc traffic. That cost was accepted because the
+alternative that is safe and fork-safe is a lock-free swap; the read/write lock
+that was measured slightly faster (about 8.4 ns) cannot be made fork-safe.
+
+## Addendum — 2026-11-30: property coverage and why Loom does not model publication
+
+Two generated-sequence tests cover the publication transitions:
+
+- `dispatcher_tests::a_pool_is_selected_exactly_by_the_process_it_records`
+  takes a generated recorded owner and steps off a generated caller when the
+  two collide, so both branches run on every case: the owner receives the
+  published pool itself, and the non-owner receives nothing. Its companion
+  `an_unpublished_pool_is_never_selected` asserts that an empty slot selects
+  nothing for any caller.
+- `worker_tests::every_reader_observes_the_last_published_shard` publishes a
+  generated sequence of shards and asserts that each read observes the shard
+  the last publication stored and the process ID it recorded. The companion
+  `a_read_in_the_owning_process_never_rebinds` plants a foreign-owned rebind
+  reservation and requires every read to leave it untouched, so a read that
+  entered the rebind path is detected rather than a free word merely observed
+  afterwards.
+
+Loom does not model `POOL` or `DispatchState`'s shard field. `ArcSwap`
+implements its fast path with standard-library atomics that `loom` does not
+instrument unless the library itself is built against `loom`, and `arc-swap`
+does not provide a Loom feature; both sites are also gated `not(loom)` because
+a Loom model runs its closure repeatedly in one process and must not inherit a
+process-wide pool from the previous iteration. The models cannot make these
+load and store pairs deterministic, so the generated sequences assert the
+observable transition contract instead. The publication sequence is sequential;
+it is not a concurrency proof. The Python regression tests named above cover
+the fork behaviour that Loom cannot reach.
+
+A fork that lands *inside* a load or store is still not forced by any test.
+What supports it is an audit of the two operations rather than an experiment.
+`arc-swap` 1.9.5 publishes by swapping a whole pointer, and its only
+mutex-based strategy is the `rwlock-strategy` feature, which this crate does
+not enable and which is selected only by an explicit `RwLock<()>` strategy
+parameter, never by the `ArcSwap`/`ArcSwapOption` aliases this crate uses. Each
+thread owns a node in a prepend-only list; a fast slot in that node names the
+pointer a load is protecting and the storage address it came from, and a reader
+that finds no free slot falls through to a helping slot whose control word
+carries a tagged generation.
+
+Walking the interrupted cases against that structure. Two rules hold
+throughout: a reader dereferences only a value it holds a reference to, and a
+writer never waits for a particular thread. A reader's reference is one of
+three: its own load, confirmed while the pointer was unchanged; its own load
+after the confirmation observed a change and the writer had already paid that
+load's debt, so the writer's pre-paid reference protects the original pointer;
+or a protected replacement the writer handed it through the helping path. The
+writer pays every debt it can see, and a colliding helping transaction is
+resolved by the writer loading the storage itself.
+
+- **An unconfirmed fast-slot debt.** The reader loaded the pointer, installed
+  the debt in its node, and a writer swapped the pointer before the reader's
+  confirmation load. If the reader survives, its confirmation settles the case.
+  If the reader was another thread, the debt sits in a node whose thread did
+  not survive the fork and is never dereferenced: the child's readers load from
+  the storage, and the child's writer pays only slots whose encoded pointer
+  equals the value it just swapped out, using its own valid reference. The
+  slot's stale name is at worst paid harmlessly or left to leak.
+- **An interrupted store.** A writer that swapped the pointer and vanished
+  before releasing its extra reference leaves that reference uncounted down, so
+  the retired `Arc` leaks. The storage already names the new pointer.
+- **An inherited helping transaction.** Its control word carries a generation
+  tag naming a storage address. A writer that meets it validates that address,
+  loads the storage itself, and compare-and-swaps a protected replacement into
+  the control; it never waits for the vanished reader. A surviving reader that
+  finds a replacement uses the writer's already-protected value rather than
+  relying on its own earlier load, so that path needs no valid debt of its own.
+  If the reader never consumes the replacement, one handover envelope and its
+  protected reference leak.
+- **An inherited writer reservation.** The `active_writers` count on a node
+  gates only that node's return to the unused pool. A reservation held by a
+  vanished thread keeps its node out of reuse, leaking the node, and gates no
+  reader, writer or other node.
+- **A surviving thread's node.** The forking thread keeps its own node, and its
+  earlier loads completed and paid their debts before it called `fork`, so the
+  slots the child reuses are free or confirmed. Other threads' nodes are
+  reachable only through the leaked list and are touched only by the paying and
+  helping paths above, which never dereference their stale pointers.
+
+None of these waits on a vanished thread, and none presents a dangling pointer
+to a child operation. The observable consequence is a bounded leak of retired
+allocations and dead nodes in a child that forked mid-operation, which matches
+this decision's existing lifetime policy: published pools are never reclaimed.
+`test_a_child_progresses_while_the_parent_is_dispatching` forks ten times while
+two threads dispatch continuously. It does not measure how often a fork lands
+inside a load or store, so the ADR does not claim it does; the audit above is
+what covers that interleaving, and it is recorded as a source audit rather than
+a verified interleaving.

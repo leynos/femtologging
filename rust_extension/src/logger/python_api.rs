@@ -121,6 +121,10 @@ impl FemtoLogger {
     /// call's remaining budget. A further scan is made only when a re-entrant
     /// caller removed everything the previous scan found.
     #[pyo3(name = "remove_handler", text_signature = "(self, handler)")]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "PyO3 extracts the handler argument as an owned object handle"
+    )]
     pub fn py_remove_handler(&self, handler: Py<PyAny>) -> bool {
         Python::attach(|py| {
             for _ in 0..MAX_REMOVAL_SCANS {

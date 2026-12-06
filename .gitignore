@@ -227,5 +227,10 @@ bin/act
 .pyproject.toml.df12.lock
 .skylos/
 
+# Benchmark results are generated on the measuring host and never shared as
+# source. The placeholder keeps the directory in a fresh checkout.
+/benchmarks/results/*
+!/benchmarks/results/.gitkeep
+
 # Rust examples loaded from the user guide by `rust_extension/build.rs`.
 rust_extension/tests/generated/

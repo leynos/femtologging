@@ -212,7 +212,7 @@ fn blocked_logger() -> (FemtoLogger, Receiver<()>, Sender<()>) {
     let shard: &'static Shard = Box::leak(Box::new(
         Shard::start(0, 1).expect("a one-record test shard should start"),
     ));
-    let mut logger = FemtoLogger::assembled_for_test("producer-flush".to_string(), shard);
+    let mut logger = FemtoLogger::assembled_for_test("producer-flush".to_owned(), shard);
     logger.drop_warner = RateLimitedWarner::with_clock(DEFAULT_WARN_INTERVAL, Arc::new(FixedClock));
     let (started_tx, started_rx) = bounded(1);
     let (release_tx, release_rx) = bounded(1);

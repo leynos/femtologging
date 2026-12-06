@@ -78,6 +78,10 @@ pub(super) fn write_diagnostic_to(
 /// it could not print its own warning would turn a broken diagnostic stream
 /// into a failed logging call. The failure is therefore acknowledged and
 /// discarded, and [`write_diagnostic_to`] keeps it observable to a test.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "taking ownership is how this boundary drops and acknowledges the write result"
+)]
 pub(super) fn acknowledge_write(result: std::io::Result<()>) {
     let _ = result;
 }

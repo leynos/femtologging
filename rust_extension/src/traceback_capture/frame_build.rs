@@ -166,7 +166,10 @@ fn code_positions(code: &Bound<'_, PyAny>, lasti: isize) -> Positions {
     if lasti < 0 {
         return Positions::NONE;
     }
-    let index = (lasti / 2) as usize;
+    // Wordcode packs two instructions per code unit, so the instruction index
+    // is the byte offset shifted right by one: an exact power-of-two division
+    // for the non-negative offset checked above.
+    let index = (lasti >> 1) as usize;
     if index >= MAX_POSITION_SCAN {
         return Positions::NONE;
     }
@@ -195,6 +198,7 @@ fn optional_u32(entry: &Bound<'_, PyAny>, index: usize) -> Option<u32> {
 }
 
 /// A frame's source location: the original filename and the line to display.
+#[derive(Clone, Copy)]
 struct SourceLocation<'a, 'py> {
     /// The original `co_filename` object, which `linecache` must receive.
     filename: &'a Bound<'py, PyAny>,
@@ -249,7 +253,7 @@ fn lookup_source_line(
     if first_line.is_empty() {
         return None;
     }
-    Some(truncate_to_limit(first_line, limit).unwrap_or_else(|| first_line.to_string()))
+    Some(truncate_to_limit(first_line, limit).unwrap_or_else(|| first_line.to_owned()))
 }
 
 /// Return `true` when `linecache` can supply this file without an unbounded read.

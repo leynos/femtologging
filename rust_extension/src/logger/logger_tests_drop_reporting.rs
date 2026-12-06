@@ -33,7 +33,7 @@ fn drop_reports_the_pending_drop_count() {
 
     install_test_logger();
     let mut logger =
-        FemtoLogger::new("drop-report".to_string()).expect("test logger should be constructible");
+        FemtoLogger::new("drop-report".to_owned()).expect("test logger should be constructible");
     // A fixed clock keeps the second attempt inside the interval. With the
     // real clock, a pause longer than the interval would let it report the drop
     // this test needs the drop itself to report.

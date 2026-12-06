@@ -46,7 +46,6 @@ from tests.coverage_environment_helpers import (
 )
 from tests.coverage_push_filter_helpers import pushes_to
 from tests.coverage_reach_helpers import pull_request_reach
-from tests.runner_placement_judgement import selected_runner
 
 #: The one reusable workflow a pull-request event reaches that lives in
 #: another repository. It was read at the pinned commit named in its
@@ -172,11 +171,6 @@ def test_the_baseline_is_published_from_the_runner_the_pull_requests_use() -> No
     jobs = typ.cast("dict[str, typ.Any]", document["jobs"])
     baseline_job = typ.cast("dict[str, typ.Any]", jobs[publishes[1]])
     assert baseline_job.get("needs") == measures[1], baseline_job
-    # A push has no pull request, so the placement expression resolves to the
-    # Ubicloud store the pull-request lanes restore from.
-    assert (
-        selected_runner(baseline_job.get("runs-on"), "push") == "ubicloud-standard-2"
-    ), baseline_job
     handover = publishes[2].get("with") or {}
     assert handover.get("artefact-name") == artefact, handover
 
@@ -193,26 +187,6 @@ def _publisher_jobs(
             for step in typ.cast("list[dict[str, typ.Any]]", job.get("steps") or [])
         )
     ]
-
-
-def _runner_label(job: dict[str, typ.Any]) -> str:
-    """Return the runner label a push selects, reading the raw value if needed."""
-    runs_on = job.get("runs-on")
-    return selected_runner(runs_on, "push") or str(runs_on)
-
-
-def test_both_runner_providers_receive_a_baseline() -> None:
-    """Each provider's cache store gets its own publisher.
-
-    A fork or Dependabot pull request runs on the hosted pool, and a cache
-    entry written on Ubicloud is not visible there. Without a hosted
-    publisher, that lane would restore nothing, start its baseline at zero and
-    so never fail its ratchet.
-    """
-    jobs = _publisher_jobs(repository_documents()[PUBLISHER_WORKFLOW])
-    assert len(jobs) >= 1, jobs
-    labels = {_runner_label(job) for _, job in jobs}
-    assert labels == {"ubicloud-standard-2", "ubuntu-latest"}, labels
 
 
 @pytest.mark.parametrize("job_id", ["coverage-baseline", "coverage-baseline-hosted"])
@@ -265,8 +239,8 @@ def test_each_hand_over_is_keyed_by_the_interpreter_that_measured_it() -> None:
     The baseline cache key carries the interpreter's major.minor, so an
     artefact named after one lane while the action measured another would
     publish a figure under the wrong key. Both sides are bound to
-    `matrix.python-version`, and every publisher measures the same lane list as
-    the measurement matrix.
+    `matrix.python-version`. The hosted publisher publishes every measured lane;
+    the Ubicloud publisher publishes 3.12 alone, the only lane that reads it.
     """
     document = repository_documents()[PUBLISHER_WORKFLOW]
     measure_job = typ.cast("dict[str, typ.Any]", document["jobs"]["coverage-measure"])
@@ -280,9 +254,13 @@ def test_each_hand_over_is_keyed_by_the_interpreter_that_measured_it() -> None:
     env = typ.cast("dict[str, typ.Any]", measure_job.get("env") or {})
     assert env.get("UV_PYTHON") == bound, env
     lanes = matrix_versions(measure_job, "python-version")
-    assert lanes == ["3.12", "3.13", "3.14"], lanes
     for job_id, job in _publisher_jobs(document):
-        assert matrix_versions(job, "python-version") == lanes, job_id
+        published = matrix_versions(job, "python-version")
+        if job.get("runs-on") == "ubuntu-latest":
+            assert published == lanes, job_id
+        else:
+            # Only the Ubicloud 3.12 pull-request lane reads that store.
+            assert published == ["3.12"], job_id
 
 
 def test_a_failed_sibling_lane_does_not_withdraw_the_upload() -> None:

@@ -116,7 +116,7 @@ fn leaf_type_name(exc_type: &Bound<'_, PyAny>, limit: usize) -> String {
     let Some(qualname) = string_attr(exc_type, "__qualname__") else {
         return String::new();
     };
-    bounded_leaf(&qualname, limit).unwrap_or_else(|| "<type name unavailable>".to_string())
+    bounded_leaf(&qualname, limit).unwrap_or_else(|| "<type name unavailable>".to_owned())
 }
 
 /// Longest qualname scanned when locating its leaf.

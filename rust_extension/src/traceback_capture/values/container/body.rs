@@ -198,7 +198,8 @@ impl ContainerBody {
     fn clip_marker(&mut self, budget: usize) {
         let room = budget.min(TRUNCATION_SUFFIX.len());
         self.text.clear();
-        self.text.push_str(&TRUNCATION_SUFFIX[..room]);
+        self.text
+            .push_str(TRUNCATION_SUFFIX.get(..room).unwrap_or_default());
     }
 
     /// Remove the last retained entry at its recorded boundary.

@@ -179,7 +179,7 @@ def test_successful_operations_record_their_outcomes(
     [
         (_file_handler, RuntimeError),
         (_rotating_handler, RuntimeError),
-        (_timed_rotating_handler, ValueError),
+        (_timed_rotating_handler, RuntimeError),
     ],
     ids=["file", "rotating", "timed_rotating"],
 )
@@ -226,7 +226,7 @@ def _timed_rotating_builder(path: Path) -> HandlerBuilder:
     [
         (_file_builder, RuntimeError),
         (_rotating_builder, RuntimeError),
-        (_timed_rotating_builder, ValueError),
+        (_timed_rotating_builder, RuntimeError),
     ],
     ids=["file", "rotating", "timed_rotating"],
 )

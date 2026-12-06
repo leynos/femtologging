@@ -102,8 +102,8 @@ impl Worker {
     }
 
     /// Send one record; an oversized frame is counted as dropped without a write.
-    fn handle_record_command(&mut self, record: FemtoLogRecord) {
-        let frame = match prepare_frame(&record, &self.config) {
+    fn handle_record_command(&mut self, record: &FemtoLogRecord) {
+        let frame = match prepare_frame(record, &self.config) {
             Ok(frame) => frame,
             Err(err) => {
                 warn!("FemtoSocketHandler serialization error: {err}");
@@ -123,7 +123,7 @@ impl Worker {
     }
 
     /// Count a failed connection; close wakes the following backoff wait.
-    fn handle_connect_error(&mut self, err: io::Error, now: Instant) {
+    fn handle_connect_error(&mut self, err: &io::Error, now: Instant) {
         if self.signal.is_shutting_down() {
             self.warn_shutdown_drops();
             warn!("FemtoSocketHandler failed to connect during shutdown: {err}");
@@ -134,7 +134,7 @@ impl Worker {
     }
 
     /// Drop a failed connection; a write error clears it before backoff begins.
-    fn handle_write_error(&mut self, err: io::Error, now: Instant) {
+    fn handle_write_error(&mut self, err: &io::Error, now: Instant) {
         warn!("FemtoSocketHandler write failed: {err}");
         self.connection = None;
         warn_drops_naming_cause(&self.warner, "write error");
@@ -169,7 +169,7 @@ impl Worker {
                 true
             }
             Err(err) => {
-                self.handle_connect_error(err, now);
+                self.handle_connect_error(&err, now);
                 false
             }
         }
@@ -204,7 +204,7 @@ impl Worker {
                     self.backoff.record_success(now);
                     self.backoff.reset_after_idle(now);
                 }
-                Err(err) => self.handle_write_error(err, now),
+                Err(err) => self.handle_write_error(&err, now),
             }
         }
     }
@@ -222,7 +222,7 @@ impl Worker {
     /// The connection warning stays after the acknowledgement because it
     /// describes the flush that just happened rather than reporting drops the
     /// caller handed over.
-    fn handle_flush_command(&mut self, ack: Sender<io::Result<()>>, pending_drops: Option<u64>) {
+    fn handle_flush_command(&mut self, ack: &Sender<io::Result<()>>, pending_drops: Option<u64>) {
         let had_connection = self.connection.is_some();
         let flush_result = self.flush_connection();
         let flush_failed = flush_result.is_err();
@@ -304,15 +304,19 @@ impl Worker {
         shutdown_acks: &mut Vec<Sender<()>>,
     ) {
         match command {
-            SocketCommand::Record(record) => self.handle_record_command(record),
+            SocketCommand::Record(record) => self.handle_record_command(&record),
             SocketCommand::Flush(ack, pending_drops) => {
-                self.handle_flush_command(ack, pending_drops);
+                self.handle_flush_command(&ack, pending_drops);
             }
             SocketCommand::Shutdown(ack) => shutdown_acks.push(ack),
         }
     }
 
     /// Consume commands; shutdown starts a bounded drain before its acknowledgement.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the worker thread owns the command receiver for its whole lifetime"
+    )]
     fn run(mut self, rx: Receiver<SocketCommand>) {
         loop {
             // Checked before the blocking receive as well as on the command,
@@ -326,9 +330,9 @@ impl Worker {
                 return;
             }
             match rx.recv() {
-                Ok(SocketCommand::Record(record)) => self.handle_record_command(record),
+                Ok(SocketCommand::Record(record)) => self.handle_record_command(&record),
                 Ok(SocketCommand::Flush(ack, pending_drops)) => {
-                    self.handle_flush_command(ack, pending_drops);
+                    self.handle_flush_command(&ack, pending_drops);
                 }
                 Ok(SocketCommand::Shutdown(ack)) => {
                     self.drain_pending(&rx, Some(ack));

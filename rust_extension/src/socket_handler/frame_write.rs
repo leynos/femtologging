@@ -39,15 +39,15 @@ pub(super) trait FrameSink {
 
 impl FrameSink for ActiveConnection {
     fn set_write_timeout(&mut self, timeout: Duration) -> io::Result<()> {
-        ActiveConnection::set_write_timeout(self, timeout)
+        Self::set_write_timeout(self, timeout)
     }
 
     fn write_some(&mut self, buf: &[u8]) -> io::Result<usize> {
-        ActiveConnection::write_some(self, buf)
+        Self::write_some(self, buf)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        ActiveConnection::flush(self)
+        Self::flush(self)
     }
 }
 
@@ -105,7 +105,13 @@ impl<S: FrameSink> FrameWriter<'_, S> {
                 return Err(frame_budget_spent(written, frame.len()));
             };
             self.connection.set_write_timeout(budget)?;
-            match self.connection.write_some(&frame[written..]) {
+            // The loop condition bounds `written`; the `get` keeps an
+            // impossible out-of-range offset from panicking and leaves the
+            // zero-length remainder `write_some` would accept anyway.
+            match self
+                .connection
+                .write_some(frame.get(written..).unwrap_or_default())
+            {
                 Ok(count) => written += count,
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
                 Err(err) => return Err(err),

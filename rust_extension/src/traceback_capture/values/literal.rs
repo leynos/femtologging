@@ -83,7 +83,7 @@ fn bounded_bytearray_snapshot<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'p
 
 /// The placeholder used for a byte string too large to render inline.
 fn oversized_blob() -> (String, bool) {
-    ("b'<binary blob>'".to_string(), true)
+    ("b'<binary blob>'".to_owned(), true)
 }
 
 /// Clamp an already-rendered built-in and preserve whether its source was cut.
@@ -118,7 +118,9 @@ pub(super) fn force_truncate(value: &str, limit: usize) -> String {
     let prefix = prefix_within(value, limit.saturating_sub(suffix_bytes));
     let mut truncated = String::with_capacity(prefix.len() + suffix_bytes);
     truncated.push_str(prefix);
-    truncated.push_str(&TRUNCATION_SUFFIX[..suffix_bytes]);
+    // The marker is ASCII and `suffix_bytes` is capped at its length; `get`
+    // states the bound rather than relying on both.
+    truncated.push_str(TRUNCATION_SUFFIX.get(..suffix_bytes).unwrap_or_default());
     truncated
 }
 
@@ -128,7 +130,7 @@ fn prefix_within(value: &str, budget: usize) -> &str {
     while cut > 0 && !value.is_char_boundary(cut) {
         cut -= 1;
     }
-    &value[..cut]
+    value.get(..cut).unwrap_or_default()
 }
 
 /// Shorten a rendered literal to `limit` bytes, keeping its closing quote.
@@ -157,10 +159,12 @@ fn truncate_literal(rendered: &str, limit: usize) -> String {
     // literal's identity; cutting inside them yields text that no longer reads
     // as a literal at all. They are reserved together with the closing quote
     // and wrapper before the body is sized.
-    let head = &rendered[..=open];
-    let body = &rendered[open + 1..close];
-    let quote = &rendered[close..close + 1];
-    let tail = &rendered[close + 1..];
+    // Every offset is a quote position found by `find`/`rfind`, so all four
+    // ranges are valid; the `get` fallbacks state that instead of assuming it.
+    let head = rendered.get(..=open).unwrap_or_default();
+    let body = rendered.get(open + 1..close).unwrap_or_default();
+    let quote = rendered.get(close..close + 1).unwrap_or_default();
+    let tail = rendered.get(close + 1..).unwrap_or_default();
     let fixed = head.len() + quote.len() + tail.len();
     if fixed > limit {
         return force_truncate(rendered, limit);
@@ -184,11 +188,14 @@ fn truncated_body(body: &str, budget: usize) -> &str {
     let mut index = 0;
     let mut safe = 0;
     while index < body.len() && index < budget {
-        let Some(ch) = body[index..].chars().next() else {
+        // `index` only advances by whole character widths, so the suffix
+        // starts on a boundary; `get` states that rather than assuming it.
+        let rest = body.get(index..).unwrap_or_default();
+        let Some(ch) = rest.chars().next() else {
             break;
         };
         let width = if ch == '\\' {
-            let Some(width) = completed_escape(&body[index..]) else {
+            let Some(width) = completed_escape(rest) else {
                 break;
             };
             width
@@ -201,7 +208,7 @@ fn truncated_body(body: &str, budget: usize) -> &str {
         index += width;
         safe = index;
     }
-    &body[..safe]
+    body.get(..safe).unwrap_or_default()
 }
 
 /// Byte width of the complete escape sequence at the start of `rest`.

@@ -314,7 +314,7 @@ impl FemtoLogger {
 
         shard.flush_handlers_until(
             timing,
-            |snapshot_sender| self.send_handler_snapshot_until(snapshot_sender, timing),
+            |snapshot_sender| self.send_handler_snapshot_until(&snapshot_sender, timing),
             || self.notify_barrier_waiting(),
         )
     }
@@ -338,7 +338,7 @@ impl FemtoLogger {
     /// no handler owners to destroy on the flush caller.
     fn send_handler_snapshot_until(
         &self,
-        snapshot_sender: Sender<Vec<Arc<dyn FemtoHandlerTrait>>>,
+        snapshot_sender: &Sender<Vec<Arc<dyn FemtoHandlerTrait>>>,
         timing: &FlushDeadline,
     ) -> Result<(), FlushFailureStage> {
         #[cfg(not(loom))]

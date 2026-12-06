@@ -149,9 +149,9 @@ def capstack():
         assert_eq!(
             functions,
             vec![
-                "level_two".to_string(),
-                "level_one".to_string(),
-                "capstack".to_string()
+                "level_two".to_owned(),
+                "level_one".to_owned(),
+                "capstack".to_owned()
             ],
             "the innermost frames should survive, in oldest-first order"
         );
@@ -194,7 +194,7 @@ def one():
         );
 
         assert_eq!(functions.len(), 2, "the ceiling should bound the payload");
-        assert_eq!(functions, vec!["two".to_string(), "one".to_string()]);
+        assert_eq!(functions, vec!["two".to_owned(), "one".to_owned()]);
         assert_eq!(omitted, Some(1));
         assert!(lower_bound, "a cut stack reports a lower-bound count");
     });
@@ -221,7 +221,7 @@ def inner():
 
         assert_eq!(
             functions,
-            vec!["outer".to_string(), "inner".to_string()],
+            vec!["outer".to_owned(), "inner".to_owned()],
             "a stack shorter than the ceiling is captured whole"
         );
         assert_eq!(

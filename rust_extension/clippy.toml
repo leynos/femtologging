@@ -1,6 +1,17 @@
 too-many-arguments-threshold = 8
 excessive-nesting-threshold = 5
 
+# `expect` is the sanctioned way for a test to state an invariant it cannot
+# proceed without. Under the pinned Clippy the option covers `#[test]`
+# functions, plain `#[cfg(test)]` modules, and whole test targets including
+# integration-test crates and their helpers. A test-target
+# `#[expect(clippy::expect_used)]` would therefore be unfulfilled, so test code
+# does not carry one. It does not treat a module gated with a compound
+# condition such as `cfg(all(test, not(loom)))` as test code, so the library's
+# test configuration keeps one crate-level expectation in `src/lib.rs`;
+# production code still denies the lint.
+allow-expect-in-tests = true
+
 # Environment-access policy (issue #423, mirroring leynos/netsuke).
 #
 # Behaviour that depends on a process environment variable takes that value as

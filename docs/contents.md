@@ -23,15 +23,25 @@ libraries. Use the links below to explore each topic.
 - [repository-layout.md](./repository-layout.md)
   - Maps the important paths to their responsibilities and says where new
     filters, sections, shape checks, and trust-boundary rules belong.
+- [benchmarks/README.md](../benchmarks/README.md)
+  - Documents the `femtobench` benchmark harness: the smoke command, its
+    separate locked environment and competitor groups, and the results tree.
 - [dependency-analysis.md](./dependency-analysis.md)
   - Summarizes third-party crates chosen for the Rust implementation.
 - [documentation-style-guide.md](./documentation-style-guide.md)
   - Provides conventions for documentation and Python docstrings.
 - [roadmap.md](./roadmap.md)
   - Lists milestones for porting picologging to a Rust/PyO3 implementation.
+- [benchmarking-and-optimization-design.md](./benchmarking-and-optimization-design.md)
+  - Designs the comparison suite: leaderboards, adapters, measurement
+    protocols, result schema, and the `benchmarks/femtobench` layout.
 
 ## Migration guides
 
+- [picologging-migration-guide.md](./picologging-migration-guide.md)
+  - Moves an existing picologging 0.9.3 application to femtologging 0.2.0-beta1,
+    naming where familiar calls behave differently and what each change asks
+    of the application.
 - [v0-1-0-migration-guide.md](./v0-1-0-migration-guide.md)
   - Records the v0.1.0 renames from British to Oxford spelling across the
     Rust modules and the Python surface.
@@ -134,3 +144,11 @@ libraries. Use the links below to explore each topic.
 
 [message-design]: ./message-interpolation-and-layout-design.md
 [adr0012]: ./adrs/adr-0012-message-interpolation-and-layout-styles.md
+
+## Benchmark planning
+
+- [Femtobench skeleton execution plan][femtobench-plan]
+  - Specifies the approval-gated package, competitor lock, and stub smoke
+    workflow for roadmap item 6.1.1.
+
+[femtobench-plan]: ./execplans/6-1-1-establish-benchmarks-femtobench-package-skeleton.md

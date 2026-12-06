@@ -85,7 +85,7 @@ fn invalid_name(message: String) -> PyErr {
 /// ```
 pub fn validate_logger_name(name: &str) -> PyResult<()> {
     if name.is_empty() {
-        return Err(invalid_name("logger name cannot be empty".to_string()));
+        return Err(invalid_name("logger name cannot be empty".to_owned()));
     }
     if name.len() > MAX_LOGGER_NAME_BYTES {
         return Err(invalid_name(format!(

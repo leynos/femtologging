@@ -21,11 +21,13 @@ read it.
 
 The ratchet baseline is stored in the Actions cache, and its key carries the
 operating system and the measured interpreter's major.minor. Two runner
-providers serve this repository: Ubicloud runs same-repository pull requests,
-and GitHub-hosted runners serve forks, Dependabot pull requests and the
-main-branch measurement. Each provider reads its own cache store. A baseline
-written on one store is invisible to a lane running on the other, and a lane
-that restores nothing compares against zero and can never fail.
+providers serve this repository: Ubicloud runs the same-repository `3.12` pull
+request lane, and GitHub-hosted runners serve every other lane, forks,
+Dependabot pull requests and the main-branch measurement (4 December 2026
+placement: only `3.12` is on Ubicloud). Each provider reads its own cache
+store. A baseline written on one store is invisible to a lane running on the
+other, and a lane that restores nothing compares against zero and can never
+fail.
 
 CodeScene attributes a report to a branch and commit by reading the clone it
 runs in. The upload therefore needs the measured revision, not whichever ref
@@ -75,7 +77,7 @@ declares no environment. It neither uploads a report nor contacts CodeScene.
   neither restores nor saves a cache, and hands each lane's figures to its
   publisher through a `coverage-baseline-handover-<python>` artefact.
 - `coverage-baseline` ratchets those figures and saves them to the cache store
-  the Ubicloud pull-request lanes read.
+  the Ubicloud `3.12` pull-request lane reads.
 - `coverage-baseline-hosted` ratchets the same figures and saves them to
   GitHub's cache store, which is what a fork or Dependabot pull request
   restores.
@@ -138,3 +140,17 @@ publication rather than a lane that measured nothing.
 - [leynos/shared-actions#699](https://github.com/leynos/shared-actions/issues/699)
   — zero-baseline fail-open exposure in `generate-coverage`.
 - `docs/developers-guide.md`, section "Coverage publication".
+
+## Addendum: 3.15 measurement and per-publisher lanes (2026-12-04)
+
+Python 3.15 is a general availability release, so its lane is an ordinary lane
+and needs a published baseline like the others. This addendum amends the
+"Decision outcome" jobs list above; the rest of the decision stands.
+
+- `coverage-measure` now measures every Python lane of `ci.yml`: 3.12, 3.13,
+  3.14 and 3.15.
+- `coverage-baseline` (Ubicloud) publishes the 3.12 figures alone, because the
+  3.12 pull-request lane is the only lane that runs on Ubicloud and reads that
+  cache store.
+- `coverage-baseline-hosted` publishes every lane, which is what the hosted
+  3.13, 3.14 and 3.15 lanes and a fork or Dependabot 3.12 lane restore.

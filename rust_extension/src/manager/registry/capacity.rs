@@ -142,7 +142,7 @@ pub(crate) fn new_logger_names<'a>(
             if has_logger(mgr, candidate) || !seen.insert(candidate) {
                 continue;
             }
-            novel.push(candidate.to_string());
+            novel.push(candidate.to_owned());
         }
     }
     novel

@@ -193,5 +193,17 @@ checked arithmetic and budget admission in a shared implementation.
 - Filters and adapters see final text; enabled calls pay interpolation cost.
 - Runtime implementation and release claims remain separate follow-up work.
 
+## Addendum: 2026-12-01 — `basicConfig` format and datefmt wiring
+
+`basicConfig()` now accepts percent `format` and `datefmt` and applies them to
+the handler it builds. `datefmt` without `format` selects the standard library's
+`%(levelname)s:%(name)s:%(message)s` layout for baseline parity; that layout
+has no `%(asctime)s` field, so `datefmt` affects output only when the layout
+includes one. An empty `format` selects message-only output, matching
+`logging.Formatter`. This partial wiring does not change the brace-style or
+message-argument work described above. `style`, `filemode`, `encoding`, and
+`errors` remain unsupported, and combining `format` or `datefmt` with
+caller-supplied `handlers` raises `ValueError` before the root logger changes.
+
 [issue]: https://github.com/leynos/femtologging/issues/697
 [design]: ../message-interpolation-and-layout-design.md

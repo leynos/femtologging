@@ -310,7 +310,7 @@ fn with_sensitive_context(log: impl FnOnce()) -> PyResult<()> {
     })
 }
 
-fn emit_handler_filter_chain(filter: Arc<dyn FemtoFilter>, expected_acceptance: bool) {
+fn emit_handler_filter_chain(filter: Arc<dyn FemtoFilter>, expected_count: usize) {
     let attachment =
         HandlerAttachment::with_filters(Arc::new(NativeTestHandler { fail: false }), vec![filter]);
     let mut record = FemtoLogRecord::new(
@@ -319,7 +319,7 @@ fn emit_handler_filter_chain(filter: Arc<dyn FemtoFilter>, expected_acceptance: 
         "payload-is-not-traced",
     );
     let accepted = FemtoLogger::filter_handlers_for_test(&mut record, vec![attachment]);
-    assert_eq!(accepted.len(), usize::from(expected_acceptance));
+    assert_eq!(accepted.len(), expected_count, "filter acceptance mismatch");
 }
 
 fn raising_callback_filter() -> Arc<dyn FemtoFilter> {
@@ -351,9 +351,9 @@ fn raising_callback_filter() -> Arc<dyn FemtoFilter> {
 }
 
 fn emit_handler_filter_outcomes() {
-    emit_handler_filter_chain(Arc::new(FixedDecisionFilter { accepted: true }), true);
-    emit_handler_filter_chain(Arc::new(FixedDecisionFilter { accepted: false }), false);
-    emit_handler_filter_chain(raising_callback_filter(), false);
+    emit_handler_filter_chain(Arc::new(FixedDecisionFilter { accepted: true }), 1);
+    emit_handler_filter_chain(Arc::new(FixedDecisionFilter { accepted: false }), 0);
+    emit_handler_filter_chain(raising_callback_filter(), 0);
 }
 
 /// Internal tracing events cover each dispatch outcome without exposing data.

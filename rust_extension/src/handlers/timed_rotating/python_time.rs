@@ -63,6 +63,7 @@ fn require_time_instance(value: &Bound<'_, PyAny>, arg_name: &str) -> PyResult<(
 }
 
 /// The clock fields read from a `datetime.time`.
+#[derive(Clone, Copy)]
 struct TimeFields {
     /// Hour of day, 0-23.
     hour: u32,

@@ -62,14 +62,13 @@ _BUILDERS: dict[str, cabc.Callable[[str], HandlerBuilder]] = {
     ),
 }
 
-#: The exception each binding raises when an enqueue is refused. The file and
-#: rotating bindings use ``RuntimeError``; the timed-rotating binding maps the
-#: same condition to ``ValueError``. Pinning the type per builder keeps that
-#: documented Python surface distinct instead of accepting either exception.
+#: The exception each binding raises when an enqueue is refused. Every file
+#: handler, including both rotating wrappers, reports a handler failure as
+#: ``RuntimeError``, so one ``except`` clause covers them all.
 _ENQUEUE_EXCEPTIONS: dict[str, type[Exception]] = {
     "file": RuntimeError,
     "rotating": RuntimeError,
-    "timed-rotating": ValueError,
+    "timed-rotating": RuntimeError,
 }
 
 #: The failure each dropping policy may report for an open handler. ``block``

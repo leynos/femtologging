@@ -79,7 +79,7 @@ fn captured_log_hands_out_no_records_an_earlier_caller_left() {
     let mut logger = captured_log();
     let stale = logger
         .by_ref()
-        .find(|record| record.args().to_string().contains(MARKER));
+        .find(|record| record.args().to_owned().contains(MARKER));
     assert!(
         stale.is_none(),
         "captured_log must drain the records an earlier caller left behind, \
@@ -133,7 +133,7 @@ fn stream_handler_reports_dropped_records() {
     assert!(
         warnings
             .iter()
-            .any(|r| r.args().to_string().contains("1 log records dropped")),
+            .any(|r| r.args().to_owned().contains("1 log records dropped")),
         "the refused record must be reported as dropped, saw {warnings:?}"
     );
 }
@@ -305,7 +305,7 @@ fn stream_handler_rate_limits_warnings() {
         .by_ref()
         .filter(|record| {
             record.level() == log::Level::Warn
-                && record.args().to_string().contains(DROPPED_RECORD_WARNING)
+                && record.args().to_owned().contains(DROPPED_RECORD_WARNING)
         })
         .collect();
     assert_eq!(

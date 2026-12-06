@@ -36,6 +36,8 @@ use super::dispatcher::LOOM_RECORDS_PER_LOGGER;
 use super::flush_clock::FlushDeadline;
 #[cfg(not(loom))]
 use super::pid_reservation::PidReservation;
+#[cfg(not(loom))]
+use arc_swap::ArcSwap;
 
 #[cfg(all(test, not(loom)))]
 #[path = "worker_test_constructors.rs"]
@@ -61,12 +63,17 @@ type ShardHandle = std::sync::Arc<Shard>;
 /// process ID lets the logger replace this state before its next dispatch.
 #[cfg(not(loom))]
 pub(super) struct DispatchState {
-    /// Process whose dispatcher owns the shard pointer.
+    /// Process whose dispatcher owns the shard reference.
     process_id: std::sync::atomic::AtomicU32,
     /// PID reserving the one-time rebind after a fork, or zero when free.
     starting_process: std::sync::atomic::AtomicU32,
     /// Shard assigned to this logger in `process_id`.
-    shard: std::sync::atomic::AtomicPtr<Shard>,
+    ///
+    /// The reference borrows a pool that is leaked for process lifetime, so a
+    /// rebind replaces the reference rather than reclaiming the old shard: a
+    /// shard inherited from the parent may still be in use by another
+    /// inherited logger.
+    shard: ArcSwap<&'static Shard>,
     /// This logger's admission budget on `shard`.
     budget: std::sync::Arc<LoggerBudget>,
 }
@@ -78,17 +85,34 @@ impl DispatchState {
         Self {
             process_id: std::sync::atomic::AtomicU32::new(std::process::id()),
             starting_process: std::sync::atomic::AtomicU32::new(0),
-            shard: std::sync::atomic::AtomicPtr::new(std::ptr::from_ref(shard).cast_mut()),
+            shard: ArcSwap::from_pointee(shard),
             budget: shard.budget(),
         }
     }
 
+    /// Publish `shard` for `process_id`.
+    ///
+    /// The shard is stored before the process ID is published: a reader that
+    /// sees the new process ID is then guaranteed to observe the matching
+    /// shard.
+    fn publish(&self, shard: &'static Shard, process_id: u32) {
+        self.budget.reset_after_fork();
+        self.shard.store(std::sync::Arc::new(shard));
+        self.process_id
+            .store(process_id, std::sync::atomic::Ordering::Release);
+    }
+
     /// Return the shard and budget after the process ID has been checked.
+    ///
+    /// The load is lock-free: `ArcSwap` uses atomics only, so a child cannot
+    /// inherit a held lock and block its first dispatch. The copied `'static`
+    /// reference borrows a pool leaked for the process lifetime.
     fn handles(&self) -> (&Shard, &std::sync::Arc<LoggerBudget>) {
-        let shard = self.shard.load(std::sync::atomic::Ordering::Acquire);
-        // SAFETY: construction and rebind publish a shard from the process-wide
-        // pool, which outlives logger state and is never freed after a fork.
-        (unsafe { &*shard }, &self.budget)
+        let guard = self.shard.load();
+        #[cfg(all(feature = "python", feature = "test-util", not(loom)))]
+        super::fork_guard_test::park_after_shard_load();
+        let shard = **guard;
+        (shard, &self.budget)
     }
 }
 
@@ -243,14 +267,7 @@ impl FemtoLogger {
         dispatcher: &'static Dispatcher,
     ) -> (&Shard, &std::sync::Arc<LoggerBudget>) {
         let shard = dispatcher.assign_shard();
-        self.dispatch.budget.reset_after_fork();
-        self.dispatch.shard.store(
-            std::ptr::from_ref(shard).cast_mut(),
-            std::sync::atomic::Ordering::Release,
-        );
-        self.dispatch
-            .process_id
-            .store(process_id, std::sync::atomic::Ordering::Release);
+        self.dispatch.publish(shard, process_id);
         (shard, &self.dispatch.budget)
     }
 

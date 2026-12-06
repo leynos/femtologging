@@ -25,7 +25,7 @@ fn isolated_logger() -> (FemtoLogger, &'static Shard) {
         Shard::start(0, 4).expect("a test shard should start"),
     ));
     (
-        FemtoLogger::assembled_for_test("legacy-flush".to_string(), shard),
+        FemtoLogger::assembled_for_test("legacy-flush".to_owned(), shard),
         shard,
     )
 }

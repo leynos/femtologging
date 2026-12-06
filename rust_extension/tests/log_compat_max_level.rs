@@ -46,6 +46,10 @@ fn expected_maximum(levels: impl Iterator<Item = FemtoLevel>) -> log::LevelFilte
 
 /// Check facade maxima after real setter calls over generated update sequences.
 #[test]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the test indexes data its own setup just sized"
+)]
 fn published_maximum_tracks_production_logger_update_sequences() {
     Python::attach(|py| {
         let mut loggers = Vec::with_capacity(LOGGER_COUNT);

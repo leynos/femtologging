@@ -38,7 +38,13 @@ DOCUMENTS = (
     "README.md",
     "docs/users-guide.md",
     "docs/v0-2-0-migration-guide.md",
+    "docs/picologging-migration-guide.md",
 )
+# Source-side migration examples run against picologging, which the project
+# does not depend on. The fence language marks them so that the ordinary
+# target-side runner in ``test_documentation_examples.py`` never tries to
+# import picologging, and ``picologging_baseline`` can find them all.
+PICOLOGGING_LANGUAGE = "python-picologging"
 MARKER = re.compile(r"<!-- tested-example: (?P<id>[^ ]*) -->")
 MARKER_LIKE = re.compile(r"<!-- tested-example:")
 # Both CommonMark fence characters open a block, so neither may hide an

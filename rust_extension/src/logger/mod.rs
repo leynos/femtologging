@@ -21,6 +21,8 @@ mod flush_metrics;
 mod flush_snapshot;
 #[cfg(all(feature = "python", feature = "test-util"))]
 pub(crate) mod flush_test;
+#[cfg(all(feature = "python", feature = "test-util", not(loom)))]
+pub(crate) mod fork_guard_test;
 #[cfg(not(loom))]
 mod pid_reservation;
 mod producer;

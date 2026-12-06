@@ -218,16 +218,16 @@ pub struct ExceptionPayload {
     pub frames: Vec<StackFrame>,
     /// Explicit exception cause (`__cause__` from `raise ... from ...`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cause: Option<Box<ExceptionPayload>>,
+    pub cause: Option<Box<Self>>,
     /// Implicit exception context (`__context__`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub context: Option<Box<ExceptionPayload>>,
+    pub context: Option<Box<Self>>,
     /// Whether implicit context should be suppressed in display.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub suppress_context: bool,
     /// Nested exceptions (for `ExceptionGroup`, Python 3.11+).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub exceptions: Vec<ExceptionPayload>,
+    pub exceptions: Vec<Self>,
     /// Bounded record of omitted or shortened components, absent when capture
     /// retained everything it saw.
     #[serde(default, skip_serializing_if = "is_absent")]
@@ -348,14 +348,14 @@ impl ExceptionPayload {
     /// assert!(error.cause.is_some());
     /// ```
     #[must_use]
-    pub fn with_cause(mut self, cause: ExceptionPayload) -> Self {
+    pub fn with_cause(mut self, cause: Self) -> Self {
         self.cause = Some(Box::new(cause));
         self
     }
 
     /// Add implicit context to the exception.
     #[must_use]
-    pub fn with_context(mut self, context: ExceptionPayload) -> Self {
+    pub fn with_context(mut self, context: Self) -> Self {
         self.context = Some(Box::new(context));
         self
     }

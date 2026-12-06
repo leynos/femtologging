@@ -4,19 +4,19 @@ name: Coverage (main)
 # CodeScene upload. Pull requests generate coverage only for their own ratchet
 # check, in ci.yml; they neither publish a report nor contact CodeScene.
 #
-# Measurement runs once per required Python lane, because the baseline cache
+# Measurement runs once per Python lane of ci.yml, because the baseline cache
 # key carries the interpreter's major.minor. A lane whose baseline was never
 # published restores nothing and compares against zero, so its ratchet can
-# never fail; publishing all three is what makes each of them a real gate. The
-# experimental lane in ci.yml publishes nothing, because a failure there must
-# not gate the trunk.
+# never fail; publishing every lane's baseline is what makes each of them a
+# real gate.
 #
 # The measurement runs on a GitHub-hosted runner because it blocks nobody's
-# work; each baseline is published from an Ubicloud job because the pull
-# request lanes run there and a cache written on one runner provider is not
-# read by the other. `publish-baseline: never` keeps the measuring job out of
-# the cache store entirely and hands its figures to the publisher through a
-# workflow artefact.
+# work. The 3.12 baseline is also published from an Ubicloud job because the
+# same-repository 3.12 pull-request lane runs there and a cache written on one
+# runner provider is not read by the other; the other lanes run on hosted
+# runners and read the hosted publication, so only 3.12 is published twice. `publish-baseline: never` keeps the
+# measuring job out of the cache store entirely and hands its figures to the
+# publisher through a workflow artefact.
 #
 # A fork or Dependabot pull request cannot obtain an Ubicloud runner, so
 # `ci.yml` falls back to the hosted pool for it, and that lane restores from
@@ -76,10 +76,8 @@ jobs:
       # failure must not withdraw the other two.
       fail-fast: false
       matrix:
-        # The required lanes of ci.yml, in that order. 3.15 is experimental
-        # there, so a baseline for it would gate the trunk on an allowed
-        # failure.
-        python-version: ["3.12", "3.13", "3.14"]
+        # The lanes of ci.yml, in that order.
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
     env:
       CARGO_TERM_COLOR: always
       BUILD_PROFILE: debug
@@ -117,12 +115,12 @@ jobs:
           install-mold: 'true'
           # One cache lane per interpreter. On a push to main the action saves
           # its sccache directory under a key carrying this discriminator, and
-          # the default is the job id, which all three lanes here share: they
+          # the default is the job id, which every lane here shares: they
           # would race to save one entry. The action expects a caller to make a
           # matrix lane distinct, so it is named here.
           sccache-cache-discriminator: ${{ matrix.python-version }}
           # One writer for the Cargo registry archive; every other lane only
-          # restores it. The three lanes compile the same code, so a single
+          # restores it. The lanes compile the same code, so a single
           # owner loses nothing and the archive is saved once.
           save-cache: ${{ matrix.python-version == '3.14' }}
       - name: Install makeutil
@@ -173,7 +171,7 @@ jobs:
       - name: Keep the report for the uploader
         # The upload job holds the CodeScene environment and nothing else, so
         # the report it sends must reach it as an artefact. Only the newest
-        # required lane's report is kept: the three lanes measure the same
+        # required lane's report is kept: the lanes measure the same
         # population, and CodeScene analyses one report per commit.
         if: ${{ matrix.python-version == '3.14' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -277,7 +275,9 @@ jobs:
       # not withdraw the others.
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13", "3.14"]
+        # Only the 3.12 pull-request lane runs on Ubicloud and reads this
+        # store; the other lanes read the hosted publication.
+        python-version: ["3.12"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -315,7 +315,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13", "3.14"]
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

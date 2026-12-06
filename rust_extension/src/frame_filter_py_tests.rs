@@ -139,7 +139,7 @@ fn filter_stack_payload_exclude_filenames() {
         let frames_list = filter_and_extract_frames(
             py,
             &payload,
-            Some(vec![".venv/".to_string()]),
+            Some(vec![".venv/".to_owned()]),
             None,
             None,
             false,
@@ -282,7 +282,7 @@ fn filter_stack_payload_exclude_functions() {
             py,
             &payload,
             None,
-            Some(vec!["_internal".to_string()]),
+            Some(vec!["_internal".to_owned()]),
             None,
             false,
         )
@@ -315,7 +315,7 @@ fn filter_exception_payload_exclude_functions() {
             py,
             &payload,
             TestFilterOptions {
-                exclude_functions: Some(vec!["_internal".to_string()]),
+                exclude_functions: Some(vec!["_internal".to_owned()]),
                 ..TestFilterOptions::default()
             },
         )

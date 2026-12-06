@@ -86,16 +86,14 @@ is a pin, a bound, or a deliberate fresh resolution:
 - The isolated build backend resolves `maturin>=1.13.3,<2.0.0` from
   `[build-system]`, separately from the project environment.
 
-The Python 3.15 lane is an allowed-failure early-warning lane. It enables
-interpreter prereleases only (`allow-prereleases` in `setup-python`) and uses
-the same universal `uv.lock` as every other lane; it does not enable
-prereleases for dependencies. Do not fix a 3.15 failure by turning on global
-dependency prereleases. When a dependency has no 3.15-compatible release, keep
-the lane experimental and record the failure; when a specific dependency
-prerelease is genuinely required, name that package explicitly and regenerate
-the lock so the exception is visible in review. See the
+Python 3.15 is a general availability release, so its lane is an ordinary lane:
+it enables no prereleases, interpreter or dependency, and uses the same
+universal `uv.lock` as every other lane. Do not fix a 3.15 failure by turning
+on global dependency prereleases. When a specific dependency prerelease is
+genuinely required, name that package explicitly and regenerate the lock so the
+exception is visible in review. See the
 [CI compatibility matrix](dev-workflow.md#ci-compatibility-matrix) for the lane
-list.
+list and which lanes are required.
 
 ## Python test toolchain
 
@@ -235,8 +233,8 @@ they must become Rust source: `rust_extension/build.rs` writes each marked Rust
 fence to `rust_extension/tests/generated/`, where an integration test
 `include!`s it.
 
-The Python loader reads `README.md`, `docs/users-guide.md`, and
-`docs/v0-2-0-migration-guide.md`:
+The Python loader reads `README.md`, `docs/users-guide.md`,
+`docs/v0-2-0-migration-guide.md`, and `docs/picologging-migration-guide.md`:
 
 - `documented_example(identifier)` returns one example, with its language,
   exact body, document, and line. `load_documented_examples()` returns all of
@@ -295,7 +293,58 @@ example:
 
 `tests/features/documentation_examples.feature` states the newcomer's path as a
 behavioural scenario: `readme-quick-start` and `guide-first-message` run and
-print exactly what their `-output` fences show.
+print exactly what their `-output` fences show. A second scenario covers the
+migration guide's target-side workflows.
+
+#### Source-side migration examples
+
+The picologging migration guide publishes two kinds of example. A target-side
+fence uses the ordinary `python` language and runs against femtologging in the
+checks above. A source-side fence shows what an application wrote *before*
+migrating: it uses the `python-picologging` language and must run against
+picologging itself, which the project deliberately does not depend on, so a
+normal `pytest` run neither installs it nor reaches the network.
+
+`tests/picologging_baseline.py` is that separate check. It loads each
+`python-picologging` fence through the same loader, runs the exact published
+body with a chosen interpreter and a minimal, explicitly built environment, and
+compares its output with the paired `text` fence. Run it from the repository
+root against a separately provisioned interpreter:
+
+```bash
+uv venv --python 3.12 .cache/picologging-baseline
+uv pip install --python .cache/picologging-baseline/bin/python picologging==0.9.3
+.venv/bin/python -m tests.picologging_baseline \
+  --python .cache/picologging-baseline/bin/python
+```
+
+The last command is a support entry point rather than a `make` target; it is a
+required release check, and an unavailable baseline is an unresolved acceptance
+item, not a skipped pass. It reports every source-side identifier it checked
+and fails when one exits non-zero, prints something other than its published
+output, is not registered in `BASELINE_EXAMPLE_IDS`, or is registered but no
+longer published. Registering the identifiers is what stops an unknown
+source-side fence from acquiring an implicit exemption: the loader accepts any
+well-formed identifier, and only a registered one has a baseline run behind it.
+
+`tests/test_picologging_migration.py` holds the routing itself to account
+without needing picologging: the guide is registered with the loader, every
+fence is marked, every source-side identifier is registered and names a fence
+in the guide, no source fence imports femtologging, and no target `-output`
+fence is orphaned. It also exercises the baseline runner's orchestration with
+local subprocess stand-ins, because the baseline *semantics* need the pinned
+interpreter, not a mock of it.
+
+When a Before/After pair changes, rerun both sides: the target fence through
+`make test` and the source fence through the baseline command. A guide that
+changes only one side silently breaks the other's evidence.
+
+Publishing a source-side example means adding two fences and one identifier:
+
+- the `python-picologging` fence, printing exactly what the paired output shows;
+- its `<id>-output` fence, whose body is the example's whole standard output
+  plus standard error;
+- its identifier in `BASELINE_EXAMPLE_IDS` in `tests/picologging_baseline.py`.
 
 ## Typos spelling checker
 
@@ -417,6 +466,12 @@ compatibility tests validate the same maturin and PyO3 releases:
   wheel workflow keeps its own literal pin. The build-system requirement is
   bounded as `>=1.13.3,<2.0.0`.
 - PyO3 is pinned to `0.30.1` in `rust_extension/Cargo.toml`.
+- `arc-swap` is pinned to `1.9.5`. The dispatcher publishes the process pool
+  and each logger's shard through `ArcSwapOption<&'static Dispatcher>` and
+  `ArcSwap<&'static Shard>`, so a `fork` child inherits no lock it cannot
+  release. The
+  [ADR 0007](adrs/adr-0007-bounded-logger-cardinality-and-shared-dispatch.md)
+  record explains the fork hazard and the measured lookup cost.
 - The `rust_extension` crate sets `publish = false`: it ships as a wheel built
   by maturin, never through `cargo publish`, so `cargo publish` refuses it and
   the crate declares no minimum supported Rust version.
@@ -434,6 +489,29 @@ documentation checks for code compiled in test mode, `lint-rust-test-docs` also
 parses test-support source and requires Rustdoc on helper types and their named
 fields. It is part of `lint-rust`; compiler UI fixtures remain intentionally
 minimal and are excluded from that source-level scan.
+
+The manifest also carries the panic-style half of the shared Netsuke Clippy
+baseline: `unwrap_used`, `expect_used`, `indexing_slicing`, `string_slice`,
+`integer_division`, `integer_division_remainder_used`, `panic_in_result_fn`,
+`unreachable`, `dbg_macro`, `print_stdout`, `print_stderr`,
+`needless_pass_by_value`, `missing_assert_message`, `use_self`,
+`str_to_string`, the endian-byte lints, and `unsafe_code = "forbid"`.
+`missing_const_for_fn` is deliberately not enabled; ADR-0011 records why the
+builder macro cannot satisfy it. `clippy.toml` sets
+`allow-expect-in-tests = true`, which under the pinned Clippy covers `#[test]`
+functions, plain `#[cfg(test)]` modules, and whole test targets including
+integration test crates and their helper functions. A test-target
+`#[expect(clippy::expect_used)]` would be unfulfilled, so test code carries
+none. It does not treat a module gated with a compound condition such as
+`cfg(all(test, not(loom)))` as test code, and most of the library's unit-test
+modules use such conditions. One `cfg_attr(test, ...)` on the library crate
+root therefore states the panic-style policy once for those modules, including
+`expect_used`. The option does not make `expect` acceptable in production code,
+which still denies the lint. An `#[rstest]` or `#[fixture]` function cannot
+carry an attribute through the macro, so such helpers avoid `expect` and
+indexing rather than suppressing them. A new suppression must name the lint and
+a reason. The shared baseline's `allow_attributes` rule is not adopted; prefer
+`#[expect]` because it reports itself once the finding is fixed.
 
 When updating either dependency, change the pin in the source manifest,
 regenerate `uv.lock` as described in
@@ -462,7 +540,9 @@ generates is `#[must_use]` but cannot be `const`: its body binds `&mut self` to
 a by-value local, which rustc rejects in a `const fn` with E0493. That one
 finding is disclosed rather than suppressed, and
 [ADR 0011](adrs/adr-0011-builder-setter-const-contract.md) records the
-disposition and its deferral to the `harden-lint-config` layer.
+disposition: `missing_const_for_fn` is not enabled in the manifest at all.
+Declaring it `warn` would be fatal under the lanes' `-D warnings`, so the
+deferral is recorded rather than expressed as a lint level.
 
 The same contract covers the configuration builders. `ConfigBuilder`'s
 `with_version`, `with_disable_existing_loggers` and `with_default_level`
@@ -1276,6 +1356,14 @@ installation without editing the Makefile. The `fmt`, `check-fmt`, `clean`,
 drivers (`lint-rust-clippy`, `lint-env-policy`) select Cargo themselves, so
 `CARGO` does not redirect them.
 
+`TEST_THREADS` sets the number of threads the four Cargo test commands in
+`make test` use. It defaults to `4`, the size of a CI runner, and the recipe
+passes `--test-threads=$(TEST_THREADS)` to each command. An empty value
+(`make test TEST_THREADS=`) omits the flag, so Cargo uses its own default of
+one thread per CPU, which times out several one-second worker waits on a large
+host. `TEST_THREADS=1` is the way to debug a suspected flake. See the
+[addendum to ADR-0006](adrs/adr-0006-environment-seam-taxonomy.md#addendum-tests-run-on-four-threads-2026-12-04).
+
 An assigned `RUSTFLAGS` replaces every `rustflags` source, so the file has no
 `[build] rustflags` and each build that assigns `RUSTFLAGS` decides about the
 linker itself:
@@ -1954,6 +2042,20 @@ rate-limited warning without waiting. One logger's records remain FIFO on its
 shard, while records from different loggers on that shard share a worker and
 can delay one another.
 
+The pool and each logger's shard are published through `ArcSwap`, not raw
+pointers. A pool is `Box::leak`ed to `&'static Dispatcher` and stored in a
+process-wide `ArcSwapOption`; a logger's shard is an `ArcSwap<&'static Shard>`.
+A lookup copies the leaked reference out of a lock-free guard, and a
+publication or post-fork rebind stores a new `Arc`. Published pools are never
+reclaimed, because a logger inherited across `fork` can still dispatch through
+a shard belonging to the parent's pool. A read/write lock was tried first and
+rejected: a child copies a lock word held by a parent thread that did not
+survive the fork, so its first lookup or rebind can block forever, and no
+`fork` hook exists to clear it. The per-record `handles()` lookup costs about
+9.8 ns against about 0.6 ns for the atomic load and dereference it replaced;
+ADR 0007 records that measurement beside the `try_send` and `Arc::clone` costs
+every dispatched record already pays.
+
 A refused enqueue returns an `AdmissionRefusal`. Its `Record` variant carries
 the untouched record back so the producer can count and report the drop, and
 `UnexpectedJob` covers the queue handing back a job that carries no record.
@@ -2029,6 +2131,21 @@ only while a detached wait is in flight and reports whether it counted,
 `femtologging/_femtologging_rs.pyi` deliberately does not declare them: the
 stub is the published contract of a production wheel. The tests bind the hooks
 through `getattr` and skip when `test-util` is absent.
+
+Builds with `python,test-util` also expose four fork-guard hooks used by
+`tests/test_logger_fork_dispatch.py`: `arm_fork_guard_for_test()`,
+`fork_guard_entered_for_test()`, `release_fork_guard_for_test()` and
+`disarm_fork_guard_for_test()`. When armed, the next dispatch caller parks in
+`rust_extension/src/logger/fork_guard_test.rs` after its shard `ArcSwap` load
+returns, with the guard still alive and the interpreter detached. The test then
+forks while that caller is parked and requires the child to rebind and deliver
+its own record. The companion
+`test_a_child_progresses_while_the_parent_is_dispatching` forks while two
+logging threads keep dispatching, but holds no publication guard across the
+fork. The guard test is the one that forks while a publication guard is held;
+neither test forces a fork inside the load or store operation itself, which ADR
+0007 audits from the library's implementation rather than claiming a test
+covers it.
 
 Dropping a logger follows the same per-logger in-flight check and does not
 queue a flush marker. The pool itself lives for the process lifetime. If the
@@ -2866,8 +2983,8 @@ transaction boundary and are not undone by a rejection. See the
 ### Configuration module layout
 
 The per-path responsibility map for the configuration modules lives in
-[the repository layout](repository-layout.md#python-configuration-modules). Two
-contracts are recorded here because they constrain any edit to those modules.
+[the repository layout](repository-layout.md#python-configuration-modules). The
+contracts recorded here constrain any edit to those modules.
 
 `build_filter_from_dict` carries a keyword-only `allow_factories` parameter as
 defence in depth for direct callers, so it rejects a ``"()"`` entry even when
@@ -2914,6 +3031,24 @@ leading `%` as literal text and scanning resumes after that `%`. Formatter
 objects and filters are therefore both resolved before the configuration
 transaction commits.
 
+#### `basicConfig` module
+
+`femtologging/_basic_config.py` implements `basicConfig()`.
+`_merge_basic_config` returns one `BasicConfig`; when an object is supplied,
+its non-`None` fields override keyword arguments, and `force` is taken from the
+object too, because its `False` default is a value rather than an absence. The
+validators and handler setup read the merged object's fields rather than
+positional parameters.
+
+`_formatter_for()` is the only place that chooses a layout. No formatting
+arguments leave femtologging's default rendering; an explicit empty `format`
+selects `%(message)s`; and `datefmt` without `format` selects the standard
+library's `%(levelname)s:%(name)s:%(message)s` layout. Combining `format` or
+`datefmt` with `handlers` raises `ValueError` during validation, before any
+root handler changes. The handler-conflict predicate is factored out of
+`_validate_formatting` so the validator stays within the CodeScene complexity
+threshold.
+
 `rust_extension/src/formatter/percent/directives.rs` owns format compilation.
 `Compiler` turns the format text into the literal and directive segments that
 `PercentFormatter` stores, and `ClosingParenthesisSearch` remembers the last
@@ -2938,13 +3073,58 @@ candidate's closer, so malformed input costs one pass. It accepts an optional
 Production callers leave it unset; the tests inject a recorder that sums the
 spans searched, which checks the bounded-work claim without a timing assertion.
 `_expand_placeholders` resolves names in a single pass and never rescans
-replacement text.
+replacement text. It charges each literal segment and each replacement against
+a per-field reserver bound to the translation's shared `_ExpansionBudget`, and
+joins the parts only after that field's result fits the remaining budget.
 
 `file_config._check_parameter_size` runs before each expansion and rejects a raw
-`args` or `kwargs` value over 65,536 Unicode code points. The limit bounds the
-raw input, not the expanded result. See
+`args` or `kwargs` value over 65,536 Unicode code points. One
+`_ExpansionBudget` of 1,048,576 Unicode code points then spans every handler
+`args` and `kwargs` value in the translation, including the implicit `"()"`
+default, so a short value that references a large default cannot exhaust
+memory. An over-budget expansion raises `ValueError` before `dictConfig`
+applies the translation, so a rejected call leaves the live logger state
+unchanged. The [bounded INI source reads](#bounded-ini-source-reads) subsection
+covers the input limit. See
 [the configuration design](configuration-design.md#23-fileconfig) and
 [tests/test_file_config_placeholders.py](../tests/test_file_config_placeholders.py).
+
+### Bounded INI source reads
+
+`rust_extension/src/file_config.rs` owns the native side of `fileConfig()`.
+`read_file_bytes` opens the source once, checks `file_type().is_file()` on that
+opened handle, and passes the handle to `read_bounded`. Checking the handle
+rather than the path avoids a check/open race, while following the open keeps
+symlinks to regular files working. `read_bounded` reads through `Take` at
+`limit + 1` bytes: the one extra byte distinguishes a source exactly at the
+inclusive 1 MiB budget from an oversized one. The buffer is reserved once at
+that same size, so vector growth cannot double capacity past it, and `TooLarge`
+maps to `RuntimeError`. Other filesystem failures map to `FileNotFoundError` or
+`OSError` as before. Physical allocation may still exceed the request through
+allocator rounding.
+
+The named boundary cases live in `file_config_tests.rs`, with generated range
+properties in `file_config_property_tests.rs`. See
+[the configuration design](configuration-design.md#23-fileconfig) and
+[the users' guide](users-guide.md#use-fileconfig).
+
+## Level filter severity bounds
+
+`rust_extension/src/filters/level_filter.rs` owns the `LevelFilter` contract.
+`LevelFilter` stores optional `min_level` and `max_level` values, and its
+`decision` accepts a record exactly when it is at or above `min_level` (when
+set) and at or below `max_level` (when set), so configuring both bounds forms
+an inclusive severity band. `LevelFilterBuilder::build_inner` rejects a builder
+with neither bound and a minimum more severe than the maximum; `as_dict()`
+emits only the bounds that are set. Named cases pin the alerts, band,
+missing-bound and inverted-band examples. Two `proptest` properties sample the
+accept rule and the exact build-success condition, and a deterministic test
+checks all 49 optional bound pairs and all 294 pair/level combinations. The
+Python surface is covered by `tests/test_filters.py`, including a `hypothesis`
+property and an exhaustive test over the same 49 pairs. The
+[users guide](users-guide.md#filter-and-enrich-records) states the user-facing
+behaviour, and [ADR 0013](adrs/adr-0013-level-filter-severity-bounds.md)
+records the decision.
 
 ## Shared Rust test helpers and fixtures
 
@@ -3641,14 +3821,72 @@ and tracked in [roadmap.md](./roadmap.md). Keep those links intact when
 editing developer workflow notes so contributors can move from toolchain setup
 to the benchmarking phase design without losing context.
 
+### The benchmark project and its environment
+
+The harness lives in `benchmarks/`, beside the Rust benches, and is a separate
+private uv application project with its own `benchmarks/uv.lock`
+([benchmarks/README.md](../benchmarks/README.md)). It is not a uv workspace
+member: competitor pins resolve against the benchmark lock, never the root
+project's, so preparing a competitor cannot change the product's dependency
+graph. ADR 0005 governs the Python lint tiers the benchmark sources join; ADR
+0006 governs the environment seam any later Rust work would need.
+
+Two environments answer two different questions, and they must not be confused:
+
+- `uv run python -m benchmarks.femtobench.runner --smoke` from the root selects
+  the **root** project and `uv.lock`. The stub needs nothing installed, so this
+  is the fresh-checkout acceptance command and it never reads the competitor
+  lock.
+- `uv run --project benchmarks --locked python -m benchmarks.femtobench.runner --smoke`
+  selects the **benchmark** project and `benchmarks/uv.lock`. It checks that
+  the second environment and its lock agree.
+
+Competitors are an opt-in dependency group, not production dependencies:
+
+```shell
+uv lock --project benchmarks                 # regenerate after a manifest change
+uv lock --project benchmarks --check         # fail on drift, without writing
+uv sync --project benchmarks --locked --group competitors --python 3.12
+```
+
+The competitor sync is validated on CPython 3.12; it is not claimed across
+every interpreter. Validate installation, not just resolution, by importing the
+competitors and printing their distribution versions with the group selected:
+
+```shell
+uv run --project benchmarks --locked --group competitors --python 3.12 python \
+  -c 'import picologging, loguru; from importlib.metadata import version; \
+print(version("picologging"), version("loguru"))'
+```
+
+The expected standard output is `0.9.3 0.8.0`. When a competitor lacks a
+compatible wheel, the failure is reported against that pin; the dependency-free
+smoke command above still works, so competitor availability never blocks the
+root acceptance path.
+
+Generated results are written under `benchmarks/results/`, which Git ignores
+except for its `.gitkeep` placeholder. Clean that directory when results are no
+longer needed; nothing there is source. The smoke command writes no result.
+
+The benchmark sources integrate with the existing lint tiers rather than a
+separate one. `PYLINT_TARGETS` and `INTERROGATE_TARGETS` name
+`benchmarks/__init__.py` and `benchmarks/femtobench` explicitly, and
+`[tool.df12_skylos]` adds `benchmarks/femtobench` to its roots. The parent
+`benchmarks/` directory is never scanned recursively: a prepared competitor
+environment at `benchmarks/.venv` is third-party code and must not become lint
+input. `tests/test_femtobench_*.py` and
+`tests/features/femtobench_smoke.feature` hold the smoke contract, the
+packaging and lock invariants, and the isolation evidence.
+
 ## Runner placement
 
-`ci.yml`'s `build-test` runs on `ubicloud-standard-4`. `runs-on` selects it
-with the runner-selection expression:
+`ci.yml`'s `build-test` runs its `3.12` lane on `ubicloud-standard-4`.
+`runs-on` selects it with the runner-selection expression:
 
 ```yaml
 runs-on: >-
-  ${{ (github.event.pull_request.head.repo.fork
+  ${{ (matrix.python-version != '3.12'
+  || github.event.pull_request.head.repo.fork
   || github.event.pull_request.user.login == 'dependabot[bot]')
   && 'ubuntu-latest' || 'ubicloud-standard-4' }}
 ```
@@ -3658,18 +3896,31 @@ shortfall: the first run on two vCPUs spent 23 minutes in lint, 9 in typecheck
 and over 17 in the Rust tests, and was cancelled at its 55-minute ceiling (run
 36596547457), against a hosted median of 23.5 minutes.
 
-A pull request from a fork cannot obtain an Ubicloud runner, so it falls back to
-`ubuntu-latest`. So does a pull request Dependabot opened: hosted minutes cost
-nothing on a public repository, and Dependabot opens many pull requests. The
-expression tests the pull request's author, not `github.actor`, because the
-actor is whoever triggered the run, so a person pushing to a Dependabot branch
-would flip the runner. A push and a dispatch have no pull request, so both
-values are empty strings (falsy) and the expression selects Ubicloud; a
-Dependabot pull request therefore builds cold on the hosted pool. `ci.yml` runs
-on pull requests only, and Ubicloud's cache proxy is scoped by ref, so each
-pull request warms its own scope. The one main-branch writer whose cache the
-pull-request lanes read is `coverage-main.yml`'s baseline publisher, described
-under [Coverage publication](#coverage-publication).
+Only the `3.12` lane, which carries the required coverage run, is placed on
+Ubicloud. The `3.13`, `3.14` and `3.15` lanes are not required and run on
+`ubuntu-latest` for every pull request. The `runs-on` expression tests
+`matrix.python-version != '3.12'` ahead of the fork and Dependabot conditions.
+
+The two Rust test steps (`--no-default-features`, and with `log-compat`) run on
+the `3.12` lane alone, because neither depends on the interpreter. They run
+with Cargo's default test threads. A test that shares process-wide state, such
+as the global logger manager's registry or the `log` capture buffer, carries
+`#[serial]` and a comment saying which resource it stays serial for; that
+includes a test that emits a warning an overlapping `#[serial]` test would
+count. `--test-threads=1` is not the remedy for such a test.
+
+A pull request from a fork cannot obtain an Ubicloud runner, so its `3.12` lane
+falls back to `ubuntu-latest`. So does a pull request Dependabot opened: hosted
+minutes cost nothing on a public repository, and Dependabot opens many pull
+requests. The expression tests the pull request's author, not `github.actor`,
+because the actor is whoever triggered the run, so a person pushing to a
+Dependabot branch would flip the runner. A push and a dispatch have no pull
+request, so both values are empty strings (falsy) and the expression selects
+Ubicloud; a Dependabot pull request therefore builds cold on the hosted pool.
+`ci.yml` runs on pull requests only, and Ubicloud's cache proxy is scoped by
+ref, so each pull request warms its own scope. The one main-branch writer whose
+cache the pull-request lanes read is `coverage-main.yml`'s baseline publisher,
+described under [Coverage publication](#coverage-publication).
 
 An Ubicloud runner is a self-hosted just-in-time runner, so GitHub's six-hour
 cap for hosted jobs does not bound it and a hung job would hold a billable
@@ -3691,15 +3942,8 @@ environment and the lane's Python version and leaves `environments-v2` out of
 the cached path, and `tests/test_uv_cache_contract.py` holds all three to the
 file.
 
-`tests/test_runner_placement_contract.py` holds this to the files. It evaluates
-the expression for a push or dispatch, a same-repository pull request, a fork
-and a Dependabot pull request, rejects a literal label, inverted arms, another
-label, another condition, a missing Dependabot arm and an actor test, refuses a
-workflow it cannot read by name, inventories and refuses a runner named through
-the matrix (`runs-on: ${{ matrix.runner }}` over an Ubicloud value), and
-asserts an exact inventory of the jobs that can land on Ubicloud with their
-runner class and ceiling. A change that adds, removes or re-times such a job
-fails it until the inventory is updated in the same commit.
+Runner labels are not pinned by a test: a label-only contract restated the
+workflow and failed on every deliberate placement change.
 
 ## Coverage publication
 
@@ -3715,14 +3959,16 @@ drivers and the alternatives it rejected are recorded in
 [ADR-0009](adrs/adr-0009-main-branch-coverage-publication.md).
 
 That publisher has four jobs. `coverage-measure` runs on a hosted runner once
-per required Python lane (`3.12`, `3.13` and `3.14`, the non-experimental lanes
-of `ci.yml`), installs `makeutil` because the measured suite parses the
-Makefile through it, and hands each lane's figures to its publisher through a
+per Python lane of `ci.yml` (`3.12`, `3.13`, `3.14` and `3.15`), installs
+`makeutil` because the measured suite parses the Makefile through it, and hands
+each lane's figures to its publisher through a
 `coverage-baseline-handover-<python>` artefact. `publish-baseline: never` keeps
-the measuring runner out of the cache store entirely, because that store is not
-the one the pull-request lanes read: a ratchet there could never fail and a
-baseline saved there would never be restored. The baseline cache key carries
-the interpreter's major.minor, so every required lane needs its own published
+the measuring runner out of the cache store entirely: it neither restores nor
+saves a baseline, so its figures reach a publisher only through the artefact.
+Each publisher then ratchets those figures and saves the baseline to the store
+its own provider's lanes read, so a lane measuring on one provider never
+depends on a baseline saved on the other. The baseline cache key carries the
+interpreter's major.minor, so every lane with a ratchet needs its own published
 entry: a lane whose entry was never written restores nothing, compares against
 zero and can never fail.
 
@@ -3742,15 +3988,16 @@ ratchet input, because the baseline file cannot answer the question afterwards:
 `ratchet_coverage.py` rewrites the file to the measured figure on the same run,
 so a zero is no longer observable once the step has finished.
 
-Two publishers then ratchet each lane's handed-over figures, because a cache
-entry written on one runner provider is not read by the other.
-`coverage-baseline` runs on an Ubicloud runner, where the same-repository
-pull-request lanes run. `coverage-baseline-hosted` runs on `ubuntu-latest` and
-writes GitHub's cache store, which is what a fork or Dependabot pull request
-restores from: `ci.yml` places those lanes on the hosted pool, so without the
-second publisher that lane would restore nothing, start its baseline at zero
-and never fail. Each publisher ratchets the same figure and writes only its own
-provider's store.
+Two publishers then ratchet the handed-over figures, because a cache entry
+written on one runner provider is not read by the other. `coverage-baseline`
+runs on an Ubicloud runner, where the same-repository `3.12` pull-request lane
+runs, and publishes the `3.12` baseline alone: no other lane reads that store.
+`coverage-baseline-hosted` runs on `ubuntu-latest`, publishes every lane and
+writes GitHub's cache store, which every hosted lane restores from: the `3.13`,
+`3.14` and `3.15` lanes, and the `3.12` lane of a fork or Dependabot pull
+request. Without the second publisher those lanes would restore nothing, start
+their baselines at zero and never fail. Each publisher ratchets the same figure
+and writes only its own provider's store.
 
 A failed lane must not withdraw a successful sibling's publication. Measurement
 uses `fail-fast: false`, so every other lane still finishes, and each publisher
@@ -3804,11 +4051,10 @@ token rather than passed as safe.
 
 Both lanes must measure the same population, so every input that defines it
 (`output-path`, `format`, `cargo-manifest`, `with-default-features`, `features`,
-`pytest-workers`) is identical. The pull-request lanes run on Ubicloud and
-restore from that provider's cache store, so `coverage-baseline` runs there
-too; a push has no pull request, so both arms of the placement expression are
-empty and it selects Ubicloud. The expression is kept because the placement
-contract reads exactly that shape as the estate's fallback rule, and
+`pytest-workers`) is identical. The same-repository `3.12` pull-request lane
+runs on Ubicloud and restores from that provider's cache store, so
+`coverage-baseline` runs there too; a push has no pull request, so both arms of
+the placement expression are empty and it selects Ubicloud.
 `coverage-baseline-hosted` states `ubuntu-latest` literally.
 
 Known exception: a Dependabot pull request merged by `dependabot-automerge` with

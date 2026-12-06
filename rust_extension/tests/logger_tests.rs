@@ -66,7 +66,10 @@ fn dual_handler_setup() -> DualHandlerSetup {
         SharedBuf::new(Arc::clone(&buf2)),
         DefaultFormatter,
     ));
-    let logger = FemtoLogger::new("core".to_string()).expect("test logger should be constructible");
+    let logger = match FemtoLogger::new("core".to_owned()) {
+        Ok(logger) => logger,
+        Err(err) => panic!("test logger should be constructible: {err}"),
+    };
     (buf1, buf2, handler1, handler2, logger)
 }
 
@@ -87,7 +90,7 @@ fn log_formats_message(
     #[case] message: &str,
     #[case] expected: &str,
 ) {
-    let logger = FemtoLogger::new(name.to_string()).expect("test logger should be constructible");
+    let logger = FemtoLogger::new(name.to_owned()).expect("test logger should be constructible");
     assert_eq!(logger.log(level, message).as_deref(), Some(expected));
 }
 
@@ -119,7 +122,7 @@ fn an_empty_logger_name_is_refused() {
 #[case(1_048_576)]
 fn log_formats_long_messages(#[case] length: usize) {
     let msg = "x".repeat(length);
-    let logger = FemtoLogger::new("long".to_string()).expect("test logger should be constructible");
+    let logger = FemtoLogger::new("long".to_owned()).expect("test logger should be constructible");
     let expected = format!("long [INFO] {}", msg);
     assert_eq!(
         logger.log(FemtoLevel::Info, &msg).as_deref(),
@@ -129,7 +132,10 @@ fn log_formats_long_messages(#[case] length: usize) {
 
 #[test]
 fn logger_filters_levels() {
-    let logger = FemtoLogger::new("core".to_string()).expect("test logger should be constructible");
+    let logger = match FemtoLogger::new("core".to_owned()) {
+        Ok(logger) => logger,
+        Err(err) => panic!("test logger should be constructible: {err}"),
+    };
     logger.set_level(FemtoLevel::Error);
     assert_eq!(logger.log(FemtoLevel::Info, "ignored"), None);
     assert_eq!(
@@ -140,7 +146,10 @@ fn logger_filters_levels() {
 
 #[test]
 fn level_parsing_and_filtering() {
-    let logger = FemtoLogger::new("core".to_string()).expect("test logger should be constructible");
+    let logger = match FemtoLogger::new("core".to_owned()) {
+        Ok(logger) => logger,
+        Err(err) => panic!("test logger should be constructible: {err}"),
+    };
     for lvl in ALL_LEVELS {
         logger.set_level(lvl);
         assert!(logger.log(lvl, "ok").is_some());
@@ -167,8 +176,8 @@ fn logger_routes_to_multiple_handlers(
 #[rstest]
 fn shared_handler_across_loggers(#[from(handler_tuple)] (buffer, handler): HandlerTuple) {
     let handler = Arc::new(handler);
-    let l1 = FemtoLogger::new("a".to_string()).expect("test logger should be constructible");
-    let l2 = FemtoLogger::new("b".to_string()).expect("test logger should be constructible");
+    let l1 = FemtoLogger::new("a".to_owned()).expect("test logger should be constructible");
+    let l2 = FemtoLogger::new("b".to_owned()).expect("test logger should be constructible");
     attach_native_handler(&l1, handler.clone() as Arc<dyn FemtoHandlerTrait>)
         .expect("native test handler should register");
     attach_native_handler(&l2, handler.clone() as Arc<dyn FemtoHandlerTrait>)
@@ -188,7 +197,7 @@ fn adding_same_handler_multiple_times_duplicates_output(
     #[from(handler_tuple)] (buffer, handler): HandlerTuple,
 ) {
     let handler: Arc<dyn FemtoHandlerTrait> = Arc::new(handler);
-    let logger = FemtoLogger::new("dup".to_string()).expect("test logger should be constructible");
+    let logger = FemtoLogger::new("dup".to_owned()).expect("test logger should be constructible");
     attach_native_handler(&logger, handler.clone()).expect("native test handler should register");
     attach_native_handler(&logger, handler.clone()).expect("native test handler should register");
     logger.log(FemtoLevel::Info, "hello");
@@ -217,7 +226,10 @@ fn handler_added_after_logging_only_sees_future_records(
 #[rstest]
 fn logger_drains_records_on_drop(#[from(handler_tuple)] (buffer, handler): HandlerTuple) {
     let handler = Arc::new(handler);
-    let logger = FemtoLogger::new("core".to_string()).expect("test logger should be constructible");
+    let logger = match FemtoLogger::new("core".to_owned()) {
+        Ok(logger) => logger,
+        Err(err) => panic!("test logger should be constructible: {err}"),
+    };
     attach_native_handler(&logger, handler.clone() as Arc<dyn FemtoHandlerTrait>)
         .expect("native test handler should register");
     logger.log(FemtoLevel::Info, "one");
@@ -234,9 +246,8 @@ fn logger_drains_records_on_drop(#[from(handler_tuple)] (buffer, handler): Handl
 #[test]
 fn add_handler_is_thread_safe() {
     let buffer = Arc::new(Mutex::new(Vec::new()));
-    let logger = Arc::new(
-        FemtoLogger::new("core".to_string()).expect("test logger should be constructible"),
-    );
+    let logger =
+        Arc::new(FemtoLogger::new("core".to_owned()).expect("test logger should be constructible"));
     // All four handlers deliberately share one buffer so the test can count
     // the lines emitted by the whole handler set.
     let new_handlers: Vec<_> = (0..4)
@@ -283,7 +294,10 @@ fn attach_concurrently(
 
 #[test]
 fn get_level_returns_current_level() {
-    let logger = FemtoLogger::new("core".to_string()).expect("test logger should be constructible");
+    let logger = match FemtoLogger::new("core".to_owned()) {
+        Ok(logger) => logger,
+        Err(err) => panic!("test logger should be constructible: {err}"),
+    };
     for lvl in ALL_LEVELS {
         logger.set_level(lvl);
         assert_eq!(logger.get_level(), lvl);
@@ -296,7 +310,7 @@ fn set_level_is_thread_safe() {
     use std::thread;
 
     let logger = Arc::new(
-        FemtoLogger::new("concurrent".to_string()).expect("test logger should be constructible"),
+        FemtoLogger::new("concurrent".to_owned()).expect("test logger should be constructible"),
     );
     let barrier = Arc::new(Barrier::new(ALL_LEVELS.len()));
 

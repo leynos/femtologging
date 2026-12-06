@@ -4,7 +4,6 @@
 //! prune behaviour it relies on is exercised here instead. Each case drives
 //! `test_utils/generated_files.rs` against a temporary crate root through the
 //! same capability handle the build script uses.
-
 #[path = "test_utils/doc_examples.rs"]
 mod doc_examples;
 #[path = "test_utils/generated_files.rs"]
@@ -89,18 +88,32 @@ impl Crate {
             .collect();
         names.sort();
         let expected: Vec<&str> = expected.iter().map(|name| name.0).collect();
-        assert_eq!(names, expected);
+        assert_eq!(
+            names, expected,
+            "the generated directory must list the expected modules"
+        );
     }
 }
 
 /// Create a temporary crate root with the generated directory in place.
 #[fixture]
 fn crate_root() -> Crate {
-    let temp = tempfile::tempdir().expect("a temporary directory should exist");
-    let path = Utf8Path::from_path(temp.path()).expect("temporary paths are UTF-8");
-    let dir = Dir::open_ambient_dir(path, ambient_authority()).expect("the crate root should open");
-    dir.create_dir_all(GENERATED_DIR)
-        .expect("the generated directory should be created");
+    let temp = match tempfile::tempdir() {
+        Ok(temp) => temp,
+        Err(err) => panic!("a temporary directory should exist: {err}"),
+    };
+    let path = match Utf8Path::from_path(temp.path()) {
+        Some(path) => path,
+        None => panic!("temporary paths are UTF-8"),
+    };
+    let dir = match Dir::open_ambient_dir(path, ambient_authority()) {
+        Ok(dir) => dir,
+        Err(err) => panic!("the crate root should open: {err}"),
+    };
+    match dir.create_dir_all(GENERATED_DIR) {
+        Ok(()) => {}
+        Err(err) => panic!("the generated directory should be created: {err}"),
+    }
     Crate { _temp: temp, dir }
 }
 
@@ -149,7 +162,11 @@ fn publishing_replaces_a_module_without_leaving_a_temporary_file(crate_root: Cra
 /// Two publications of one example never share a temporary path.
 #[rstest]
 fn each_publication_takes_its_own_temporary_name() {
-    let example = &examples(&["example"])[0];
+    let examples = examples(&["example"]);
+    let example = match examples.first() {
+        Some(example) => example,
+        None => panic!("the example should be extracted"),
+    };
 
     let first = temporary_name(example);
     let second = temporary_name(example);

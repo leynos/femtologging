@@ -47,8 +47,9 @@ use crate::{
 use super::{
     config::{HTTPHandlerConfig, SerializationFormat},
     queue::{
-        HTTPCommand, discard_rest, flush_drops, flush_drops_naming_cause, warn_cumulative_drops,
-        warn_discarded, warn_drops_naming_cause,
+        HTTPCommand, discard_rest, flush_drops, warn_cumulative_drops, warn_discarded,
+        warn_drops_naming_cause, warn_permanent_drops, warn_serialization_drops,
+        warn_shutdown_drops,
     },
     response::ResponseClass,
     serialize::{serialize_json, serialize_url_encoded},
@@ -136,12 +137,12 @@ impl Worker {
     }
 
     /// Send one record; invalid input is counted as dropped without a request.
-    fn handle_record_command(&mut self, record: FemtoLogRecord) {
-        let payload = match self.serialize_record(&record) {
+    fn handle_record_command(&mut self, record: &FemtoLogRecord) {
+        let payload = match self.serialize_record(record) {
             Ok(p) => p,
             Err(err) => {
                 warn!("FemtoHTTPHandler serialization error: {err}");
-                self.warn_serialization_drops();
+                warn_serialization_drops(&self.warner);
                 return;
             }
         };
@@ -161,11 +162,11 @@ impl Worker {
     fn send_request(&mut self, payload: &str) {
         loop {
             if self.signal.is_aborted() {
-                self.warn_shutdown_drops();
+                warn_shutdown_drops(&self.warner);
                 return;
             }
             let Some(attempt) = self.agent_for_attempt() else {
-                self.warn_shutdown_drops();
+                warn_shutdown_drops(&self.warner);
                 return;
             };
             let now = Instant::now();
@@ -183,7 +184,7 @@ impl Worker {
                 }
                 Ok(ResponseClass::Permanent) => {
                     warn!("FemtoHTTPHandler received permanent error (4xx), dropping record");
-                    self.warn_permanent_drops();
+                    warn_permanent_drops(&self.warner);
                     return;
                 }
                 Err(err) => match self.should_retry(err, now) {
@@ -251,7 +252,7 @@ impl Worker {
     fn should_retry(&mut self, err: &'static str, now: Instant) -> bool {
         warn!("FemtoHTTPHandler request failed: {err}");
         if self.signal.is_shutting_down() {
-            self.warn_shutdown_drops();
+            warn_shutdown_drops(&self.warner);
             return false;
         }
         let Some(delay) = self.backoff.next_sleep(now) else {
@@ -261,26 +262,10 @@ impl Worker {
         match self.signal.wait(delay) {
             WaitOutcome::Elapsed => true,
             WaitOutcome::ShutdownRequested | WaitOutcome::Aborted => {
-                self.warn_shutdown_drops();
+                warn_shutdown_drops(&self.warner);
                 false
             }
         }
-    }
-
-    /// Count a serialization drop; invalid input increments the drop count.
-    fn warn_serialization_drops(&self) {
-        warn_drops_naming_cause(&self.warner, "serialization failure");
-    }
-
-    /// Count a permanent failure; a non-retryable 4xx increments the drop count.
-    fn warn_permanent_drops(&self) {
-        warn_drops_naming_cause(&self.warner, "permanent error");
-    }
-
-    /// Count an abandoned retry; close increments the shutdown drop count.
-    fn warn_shutdown_drops(&self) {
-        self.warner.record_drop();
-        flush_drops_naming_cause(&self.warner, "abandoned retry during shutdown");
     }
 
     /// Handles a flush command by immediately acknowledging completion.
@@ -301,7 +286,7 @@ impl Worker {
     /// worker's own suppressed count is reported first, for the same reason:
     /// it is a drop the handler-side warner never saw, so a normal flush is
     /// the only report it will get while the interval holds it back.
-    fn handle_flush_command(&mut self, ack: Sender<()>, pending_drops: Option<u64>) {
+    fn handle_flush_command(&mut self, ack: &Sender<()>, pending_drops: Option<u64>) {
         flush_drops(&self.warner);
         report_drops_then_acknowledge(
             pending_drops,
@@ -349,15 +334,19 @@ impl Worker {
     /// Apply one command that was still queued when the shutdown started.
     fn apply_drained_command(&mut self, command: HTTPCommand, shutdown_acks: &mut Vec<Sender<()>>) {
         match command {
-            HTTPCommand::Record(record) => self.handle_record_command(record),
+            HTTPCommand::Record(record) => self.handle_record_command(&record),
             HTTPCommand::Flush(ack, pending_drops) => {
-                self.handle_flush_command(ack, pending_drops);
+                self.handle_flush_command(&ack, pending_drops);
             }
             HTTPCommand::Shutdown(ack) => shutdown_acks.push(ack),
         }
     }
 
     /// Consume commands; shutdown starts draining before its acknowledgement.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the worker thread owns the command receiver for its whole lifetime"
+    )]
     fn run(mut self, rx: Receiver<HTTPCommand>) {
         loop {
             // Checked before the blocking receive as well as on the command,
@@ -371,9 +360,9 @@ impl Worker {
                 return;
             }
             match rx.recv() {
-                Ok(HTTPCommand::Record(record)) => self.handle_record_command(record),
+                Ok(HTTPCommand::Record(record)) => self.handle_record_command(&record),
                 Ok(HTTPCommand::Flush(ack, pending_drops)) => {
-                    self.handle_flush_command(ack, pending_drops);
+                    self.handle_flush_command(&ack, pending_drops);
                 }
                 Ok(HTTPCommand::Shutdown(ack)) => {
                     self.drain_pending(&rx, Some(ack));

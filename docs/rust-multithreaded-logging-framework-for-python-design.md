@@ -1122,6 +1122,34 @@ approach:
   accessible for more advanced use cases, such as fine-grained control in
   specific modules or easier mocking during testing.
 
+**Migration guidance for picologging adopters.** Familiar names do not imply
+identical behaviour, so the project documents the differences rather than
+leaving an adopter to discover them. The
+[picologging migration guide](picologging-migration-guide.md) pairs each
+familiar surface with what femtologging actually does, classifies the work by
+obligation, and backs every claim with an executed example. The strategy is
+deliberately bounded:
+
+- The guide is documentation and verification, not an API-parity programme. It
+  authorizes no compatibility wrapper, renamed export, or behaviour change to
+  make a picologging idiom keep working.
+- Replacing `import picologging as logging` with a femtologging import is not a
+  migration strategy, because the two libraries differ in return values,
+  message arguments, handler interfaces, level inheritance, and delivery
+  guarantees. The guide states where a call must change instead of implying
+  that the import alone suffices.
+- Target-side examples run in the ordinary suite against the extension;
+  source-side examples run against a separately provisioned picologging
+  interpreter, because picologging is not a project dependency. Both sides of a
+  Before/After pair are executed, so neither can drift from what it claims.
+- The guide separates what is observed locally from what is guaranteed:
+  `flush_handlers()` returning `True` establishes that a handler finished, not
+  that a remote endpoint acknowledged a record or that a write is durable.
+
+This keeps the deliverable proportionate: the observable differences an adopter
+must act on are documented and checked, while runtime architecture and the
+public API remain unchanged.
+
 ### 6.2. Logging Macros: The Primary User Interface
 
 The logging macros are central to the developer experience. As outlined in
@@ -1501,12 +1529,13 @@ wait that can block on their worker. `handle()` parses the level and builds the
 record while the interpreter lock is held, then detaches around the enqueue, so
 a `"block"` or `"timeout:N"` policy parks only the calling thread; the enqueue
 result becomes a Python exception after the detached region returns. The file,
-rotating-file, and timed-rotating-file bindings share that shape, mapping the
-failure to `RuntimeError` and, for the timed-rotating binding, `ValueError`.
-The stream binding enqueues with `try_send`, which never blocks: its `handle()`
-drops under pressure instead of waiting, so it has no lock-holding wait to
-release and stays attached. `flush()` detaches around the acknowledgement wait,
-and `close()` copies the shared shutdown state under a scoped borrow that ends
+rotating-file, and timed-rotating-file bindings share that shape and map a
+delivery failure to `RuntimeError("Handler error: …")`; an invalid level is
+refused with `ValueError` before the detached enqueue. The stream binding
+enqueues with `try_send`, which never blocks: its `handle()` drops under
+pressure instead of waiting, so it has no lock-holding wait to release and
+stays attached. `flush()` detaches around the acknowledgement wait, and
+`close()` copies the shared shutdown state under a scoped borrow that ends
 before the detached wait. This keeps caller-side lifecycle waits distinct from
 worker-side I/O and lets both a queued Python callable formatter and a callback
 that re-enters the handler in its closed state make progress. Because the
@@ -2534,6 +2563,16 @@ The design directly addresses the primary requirements set forth:
 - **Pervasive Use of Producer-Consumer for CPython Stdlib Handler Types:** The
   design explicitly maps common CPython `logging.handlers` to `femtologging`
   equivalents, each operating within the producer-consumer paradigm.
+
+- **Adoption from picologging:** The producer-consumer model changes what an
+  adopter can assume about a returned log call, the lifetime of a queued
+  record, and the shutdown an application owes. The
+  [picologging migration guide](picologging-migration-guide.md) explains those
+  operational differences alongside the API differences, so an adopter can
+  inventory affected calls, translate handlers and configuration, and shut down
+  without mistaking a queued record for a delivered one. See
+  [§6.1](#61-balancing-api-familiarity-with-rust-idioms) for the scope of that
+  guidance.
 
 ### 9.3. Call to Action/Next Steps
 

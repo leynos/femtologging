@@ -10,27 +10,100 @@ name = "_femtologging_rs"
 crate-type = ["cdylib", "rlib"]
 
 [lints.clippy]
+# The panic-style half of the shared baseline maintained in `leynos/netsuke`.
+# The denial is restated per lint rather than through the `pedantic` group so
+# that adopting one rule here does not silently adopt every new pedantic lint
+# in a future Clippy release. Every `make lint` lane runs `-D warnings`, so
+# each entry below fails the lane.
+#
+# Divergences from the shared table are deliberate and recorded:
+# - `missing_const_for_fn` is not enabled at all. The `builder_methods!` setter
+#   cannot be `const` (E0493), and `#[expect]` is instantiated once per macro
+#   expansion, so expansions where the lint does not fire would report an
+#   unfulfilled expectation, which is fatal under `-D warnings`. ADR-0011
+#   records the contract and its deferral.
+# - `too-many-arguments-threshold` stays at 8 in `clippy.toml`: the PyO3
+#   binding surface exposes that many positional parameters by design.
+
+# 1. hygiene
 # Enforce the environment-access policy from
-# `docs/adrs/adr-0006-environment-seam-taxonomy.md` in every target kind and every
-# feature lane. The banned paths live in `clippy.toml`; this is the severity.
+# `docs/adrs/adr-0006-environment-seam-taxonomy.md` in every target kind and
+# every feature lane. The banned paths live in `clippy.toml`; this is the
+# severity.
 disallowed_methods = "deny"
+needless_pass_by_value = "deny"
+missing_assert_message = "deny"
+
+# 2. debugging leftovers
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+
+# 3. panic-prone operations
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+integer_division = "deny"
+integer_division_remainder_used = "deny"
+panic_in_result_fn = "deny"
+unreachable = "deny"
+
+# 4. portability
+host_endian_bytes = "deny"
+little_endian_bytes = "deny"
+big_endian_bytes = "deny"
+
+# 5. idiom polish
+str_to_string = "deny"
+string_lit_as_bytes = "deny"
+try_err = "deny"
+use_self = "deny"
+
 # Require documentation for every internal contract alongside the environment
 # policy, including feature-gated code and all-target test support.
 missing_docs_in_private_items = "deny"
 
 [lints.rust]
+# A lint name that no longer exists silently stops protecting anything, so both
+# of these are denied rather than left to warn.
+unknown_lints = "deny"
+renamed_and_removed_lints = "deny"
+# Raw pointers have no safe use in this crate: the dispatch pool and each
+# logger's shard are leaked references published through `ArcSwap`.
+unsafe_code = "forbid"
 missing_docs = "deny"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
+
+# The shared rustdoc baseline (issue #420). A link that breaks in a future edit
+# fails the build before a documentation gate is reached.
+[lints.rustdoc]
+missing_crate_level_docs = "deny"
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+bare_urls = "deny"
+invalid_html_tags = "deny"
+invalid_codeblock_attributes = "deny"
+unescaped_backticks = "deny"
 
 [dependencies]
 delegate = "0.13.4"
 pyo3 = { version = "0.30.1", default-features = false, features = ["macros", "auto-initialize", "multiple-pymethods"] }
 crossbeam-channel = "0.5.15"
+# The dispatch pool and each logger's shard are published lock-free as
+# `ArcSwap` values. A read/write lock was the starting design, but a child
+# inherits a lock held by a vanished thread across `fork` and would deadlock on
+# its first lookup. `ArcSwap` swaps and loads with atomics only, so no lock
+# state survives a fork.
+arc-swap = "1.9.5"
 log = "0.4"
 tracing = { version = "0.1", optional = true }
 tracing-subscriber = { version = "0.3", optional = true }
 once_cell = "1"
 parking_lot = "0.12"
+# Releases the callback-warning re-entrancy flag on return and unwind, without
+# a bespoke `Drop` type.
+scopeguard = "1.2.0"
 thiserror = "2"
 tempfile = "^3.20.0"
 serde = { version = "1.0", features = ["derive"] }

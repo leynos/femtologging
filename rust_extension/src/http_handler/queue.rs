@@ -80,6 +80,25 @@ pub(crate) fn flush_drops_naming_cause(warner: &RateLimitedWarner, cause: &str) 
     warner.flush(|count| warn_cumulative_drops(count, Some(cause)));
 }
 
+/// Count a serialization drop the worker discovered.
+///
+/// The worker owns these counts rather than the handler, so the wrapper lives
+/// beside the queue's other drop helpers and takes the worker's warner.
+pub(crate) fn warn_serialization_drops(warner: &RateLimitedWarner) {
+    warn_drops_naming_cause(warner, "serialization failure");
+}
+
+/// Count a permanent delivery failure the worker discovered.
+pub(crate) fn warn_permanent_drops(warner: &RateLimitedWarner) {
+    warn_drops_naming_cause(warner, "permanent error");
+}
+
+/// Count a retry abandoned when shutdown began.
+pub(crate) fn warn_shutdown_drops(warner: &RateLimitedWarner) {
+    warner.record_drop();
+    flush_drops_naming_cause(warner, "abandoned retry during shutdown");
+}
+
 /// Render the one cumulative drop warning the helpers emit.
 ///
 /// A cause-neutral report leaves the suffix out rather than naming a cause it

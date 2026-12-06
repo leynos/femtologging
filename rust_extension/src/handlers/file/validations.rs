@@ -59,10 +59,22 @@ pub(crate) fn validate_params(capacity: isize, flush_interval: isize) -> PyResul
 // for the pin because both helpers are crate-private, and a UI fixture
 // compiles as an external crate.
 const _: () = {
-    assert!(validate_capacity_nonzero(1).is_ok());
-    assert!(validate_capacity_nonzero(0).is_err());
-    assert!(validate_flush_interval_value(1).is_ok());
-    assert!(validate_flush_interval_value(0).is_err());
+    assert!(
+        validate_capacity_nonzero(1).is_ok(),
+        "a capacity of one must be accepted"
+    );
+    assert!(
+        validate_capacity_nonzero(0).is_err(),
+        "a capacity of zero must be refused"
+    );
+    assert!(
+        validate_flush_interval_value(1).is_ok(),
+        "a flush interval of one must be accepted"
+    );
+    assert!(
+        validate_flush_interval_value(0).is_err(),
+        "a flush interval of zero must be refused"
+    );
 };
 
 #[cfg(test)]

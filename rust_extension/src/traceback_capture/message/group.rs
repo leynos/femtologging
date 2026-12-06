@@ -84,7 +84,7 @@ impl MemberScan {
     /// Only a successful read proves a tail. An iterator that raises at the
     /// probe position has failed, not shortened the sequence, so the failure is
     /// counted instead of the tail flag being set.
-    fn push_probe(&mut self, item: PyResult<Bound<'_, PyAny>>) {
+    fn push_probe(&mut self, item: &PyResult<Bound<'_, PyAny>>) {
         match item {
             Ok(_) => self.tail = true,
             Err(_) => self.record_failure(),
@@ -131,7 +131,7 @@ pub(super) fn group_members_text(value: &Bound<'_, PyAny>, limits: &CaptureLimit
     let probe = limits.max_group_width.saturating_add(1);
     for (index, item) in iterator.take(probe).enumerate() {
         if index == limits.max_group_width {
-            scan.push_probe(item);
+            scan.push_probe(&item);
             break;
         }
         scan.push(item, limits);

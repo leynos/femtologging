@@ -21,7 +21,7 @@ use super::registry::{
 use super::{MAX_LOGGERS, reset_manager};
 
 fn names(values: &[&str]) -> HashSet<String> {
-    values.iter().map(|name| (*name).to_string()).collect()
+    values.iter().map(|name| (*name).to_owned()).collect()
 }
 
 #[test]

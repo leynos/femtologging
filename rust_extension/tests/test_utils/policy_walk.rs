@@ -86,7 +86,10 @@ const EXPECTED_SOURCES: [(&str, &str); 3] = [
 #[case::tests(1)]
 #[case::benches(2)]
 fn every_governed_root_yields_its_sources(#[case] index: usize) -> Result<(), String> {
-    let (root, expected) = EXPECTED_SOURCES[index];
+    let (root, expected) = EXPECTED_SOURCES
+        .get(index)
+        .copied()
+        .ok_or_else(|| format!("no expected source for case {index}"))?;
     let sources = rust_sources(&crate_dir().join(root), root)?;
     if sources.is_empty() {
         return Err(format!("{root} yielded no Rust source"));

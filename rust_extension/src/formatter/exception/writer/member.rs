@@ -123,7 +123,7 @@ impl<'a> MemberWriter<'a> {
 
     /// Write the content before a carriage return and hold the terminator.
     fn write_cr_boundary(&mut self, text: &str, start: usize, end: usize) -> Result<(), Stopped> {
-        self.write_content(&text[start..end])?;
+        self.write_content(text.get(start..end).unwrap_or_default())?;
         self.flush_held_cr()?;
         self.pending_cr = true;
         Ok(())
@@ -131,7 +131,7 @@ impl<'a> MemberWriter<'a> {
 
     /// Write the content before a line feed and end the line.
     fn write_lf_boundary(&mut self, text: &str, start: usize, end: usize) -> Result<(), Stopped> {
-        self.write_content(&text[start..end])?;
+        self.write_content(text.get(start..end).unwrap_or_default())?;
         self.pending_cr = false;
         self.write_newline()
     }
@@ -189,7 +189,7 @@ impl<'a> MemberWriter<'a> {
                 _ => {}
             }
         }
-        self.write_content(&text[start..])
+        self.write_content(text.get(start..).unwrap_or_default())
     }
 }
 
@@ -201,8 +201,8 @@ impl ExceptionWrite for MemberWriter<'_> {
             while end < remaining.len() && !remaining.is_char_boundary(end) {
                 end += 1;
             }
-            self.write_chunk(&remaining[..end])?;
-            remaining = &remaining[end..];
+            self.write_chunk(remaining.get(..end).unwrap_or_default())?;
+            remaining = remaining.get(end..).unwrap_or_default();
         }
         Ok(())
     }

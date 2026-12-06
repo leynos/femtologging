@@ -126,6 +126,15 @@ thread's `flush()` or `close()` on a socket or HTTP handler raises
 - Mark the package as `Development Status :: 4 - Beta` and publish its home
   page, repository, and documentation URLs
   ([#543](https://github.com/leynos/femtologging/pull/543)).
+- **Breaking:** accept only regular INI sources up to 1 MiB (1,048,576 bytes)
+  in `fileConfig()`, raising `OSError` for other file types and `RuntimeError`
+  for oversized sources before decoding or parsing
+  ([#724](https://github.com/leynos/femtologging/pull/724)).
+- **Breaking:** cap the cumulative placeholder expansion across every handler
+  `args` and `kwargs` value in one `fileConfig()` call at 1,048,576 characters,
+  so a configuration that previously loaded can now raise `ValueError` before
+  any configuration is applied
+  ([#726](https://github.com/leynos/femtologging/pull/726)).
 
 ### Added
 

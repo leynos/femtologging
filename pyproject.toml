@@ -512,7 +512,11 @@ filterwarnings = [
 ]
 
 [tool.df12_skylos]
-roots = ["femtologging"]
+# The benchmark harness is owned production code with no runtime callers in the
+# repository, so its module entry point is declared below rather than left as an
+# unexplained finding. Only the `femtobench` package is scanned: competitor
+# preparation creates `benchmarks/.venv`, which is not ours to analyse.
+roots = ["femtologging", "benchmarks/femtobench"]
 python = "3.14"
 
 # The .pyi stub declares native signatures only, so every parameter in it is

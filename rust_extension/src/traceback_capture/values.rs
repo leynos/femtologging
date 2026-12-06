@@ -49,7 +49,7 @@ impl BoundedText {
     /// Record a conversion failure with `placeholder` inside the byte ceiling.
     pub(super) fn failure(placeholder: &str, limit: usize) -> Self {
         let truncated = placeholder.len() > limit;
-        let text = truncate_to_limit(placeholder, limit).unwrap_or_else(|| placeholder.to_string());
+        let text = truncate_to_limit(placeholder, limit).unwrap_or_else(|| placeholder.to_owned());
         Self {
             text,
             truncated,
@@ -114,7 +114,7 @@ pub(super) fn repr_bounded_at(
     // walker captures the members separately, so the textual representation is
     // replaced by a fixed placeholder instead of being built here.
     if super::types::is_exception_group(value.py(), value) {
-        let bounded = clamp("<exception group>".to_string(), limit);
+        let bounded = clamp("<exception group>".to_owned(), limit);
         return Some(BoundedText {
             truncated: true,
             ..bounded
@@ -145,7 +145,7 @@ pub(super) fn exception_summary(value: &Bound<'_, PyAny>, limit: usize) -> Bound
         .ok()
         .and_then(|name| name.cast_into::<PyString>().ok())
         .map(|name| bounded_string(&name, name_limit).text)
-        .unwrap_or_else(|| "exception".to_string());
+        .unwrap_or_else(|| "exception".to_owned());
     let bounded = clamp(format!("{name}(...)"), limit);
     BoundedText {
         truncated: true,

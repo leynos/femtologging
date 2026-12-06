@@ -31,7 +31,13 @@ fn assert_level_race_outcome(
     buffer: &Arc<Mutex<Vec<u8>>>,
     accepted_messages: BTreeSet<String>,
 ) {
-    let expected_final = ALL_LEVELS[(RACE_RECORD_COUNT - 1) % ALL_LEVELS.len()];
+    let final_index = (RACE_RECORD_COUNT - 1)
+        .checked_rem(ALL_LEVELS.len())
+        .unwrap_or(0);
+    let expected_final = ALL_LEVELS
+        .get(final_index)
+        .copied()
+        .expect("the level list is non-empty");
     assert_eq!(
         logger.get_level(),
         expected_final,
@@ -77,9 +83,8 @@ fn logging_during_level_change(#[from(handler_tuple)] (buffer, handler): Handler
     use std::thread;
 
     let handler: Arc<dyn FemtoHandlerTrait> = Arc::new(handler);
-    let logger = Arc::new(
-        FemtoLogger::new("race".to_string()).expect("test logger should be constructible"),
-    );
+    let logger =
+        Arc::new(FemtoLogger::new("race".to_owned()).expect("test logger should be constructible"));
     attach_native_handler(&logger, Arc::clone(&handler))
         .expect("native test handler should register");
     let barrier = Arc::new(Barrier::new(2));

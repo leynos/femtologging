@@ -304,8 +304,10 @@ is processed.
 
 The current implementation recognizes two concrete Rust-backed filter builders:
 
-- `LevelFilterBuilder` admits records whose level is less than or equal to
-  `max_level` (inclusive). This acts after any per-logger level gating.
+- `LevelFilterBuilder` admits records at or above `min_level`, at or below
+  `max_level`, or within both bounds inclusively. Building fails when neither
+  bound is set, or when `min_level` is more severe than `max_level`. This acts
+  after any per-logger level gating.
 - `NameFilterBuilder` admits records whose logger name starts with a given
   prefix. Filters are registered via `ConfigBuilder.with_filter()` and
   referenced by loggers through `LoggerConfigBuilder.with_filters()`.
@@ -361,7 +363,8 @@ methods via `PyO3` bindings. Type hints will be used for clarity.
 `FilterBuilder` refers to the filter types described in §1.1.1
 [Filters](#111-filters). The module currently exposes two constructors:
 
-- `LevelFilterBuilder(max_level: Union[str, FemtoLevel])`.
+- `LevelFilterBuilder()`, configured with `with_min_level(level)` and/or
+  `with_max_level(level)`.
 - `NameFilterBuilder(prefix: str)`.
 
 ADR 0003 extends this API direction by adding Python callback filter parity for
@@ -768,9 +771,14 @@ standard `logging.basicConfig` interface.
 
 - **Internal Translation:**
 
-  - Only `level`, `filename`, `stream`, `handlers`, and `force` are currently
-    supported. Formatter customization and additional file options are deferred
-    until the formatter system matures.
+  - `level`, `filename`, `stream`, `handlers`, `force`, `format`, and
+    `datefmt` are supported. `format` and `datefmt` configure the handler this
+    function builds: an empty `format` selects message-only output, and
+    `datefmt` without `format` selects the standard library's
+    `%(levelname)s:%(name)s:%(message)s` layout. `filemode`, `style`,
+    `encoding`, and `errors` are not supported, and combining `format` or
+    `datefmt` with `handlers` raises `ValueError` because a caller-supplied
+    handler already owns its layout.
 
   - The function instantiates a `ConfigBuilder` when no pre-constructed
     `handlers` are supplied.
@@ -785,6 +793,12 @@ standard `logging.basicConfig` interface.
   - Passing `force=True` uses the `FemtoLogger.clear_handlers` method to
     remove any existing root handlers before applying the new configuration.
 
+  - Python argument validation runs before the root logger changes, so an
+    argument-validation failure leaves existing handlers in place. The
+    guarantee does not extend to later handler-construction failures: with
+    `force=True`, existing handlers are cleared before the replacement handler
+    is built.
+
   - `ConfigBuilder.build_and_init()` finalizes the setup.
 
 The interaction sequence is illustrated below:
@@ -796,7 +810,8 @@ sequenceDiagram
     participant FemtoLogger
     participant ConfigBuilder
     participant HandlerBuilder
-    User->>basicConfig: Call basicConfig(level, filename, stream, force, handlers)
+    participant FormatterBuilder
+    User->>basicConfig: Call basicConfig(level, filename, stream, force, handlers, format, datefmt)
     alt force is True
         basicConfig->>FemtoLogger: clear_handlers()
     end
@@ -808,6 +823,11 @@ sequenceDiagram
             ConfigBuilder->>HandlerBuilder: FileHandlerBuilder(filename)
         else stream
             ConfigBuilder->>HandlerBuilder: StreamHandlerBuilder(stream)
+        end
+        alt format or datefmt
+            basicConfig->>FormatterBuilder: select layout and date format
+            FormatterBuilder-->>basicConfig: formatter
+            basicConfig->>HandlerBuilder: with_formatter(formatter)
         end
         ConfigBuilder->>FemtoLogger: with_root_logger(logger_cfg)
         ConfigBuilder->>ConfigBuilder: build_and_init()
@@ -931,6 +951,24 @@ configuration files, as per `logging.config.fileConfig`.
     and returns an ordered list of `(section, entries)` pairs, so Python can
     preserve insertion order when translating the configuration.
 
+  - **Bounded, Type-Checked Source Reads:** The helper opens the source once,
+    read-only, and inspects the opened handle's file type rather than the
+    path, so a replacement between a separate check and the read cannot swap
+    in a different kind of file. Only regular files are read; symlinks that
+    resolve to regular files are followed, while directories, devices such
+    as `/dev/zero`, FIFOs, and sockets are rejected with `OSError` before any
+    bytes are consumed. The read is capped at an inclusive 1 MiB
+    (1,048,576-byte) budget with `take(limit + 1)`, and excess input raises
+    `RuntimeError` before decoding or parsing. The budget is enforced during
+    the read rather than taken from metadata: a special source can report an
+    arbitrary size, and a continuously readable source never reaches EOF.
+    The buffer is reserved once at the budget plus one byte, so vector growth
+    cannot double it past that bound, and the helper never reads or retains
+    more than one byte past the budget, whatever the source claims. Opening a
+    FIFO with no writer can still block in `open(2)`; that liveness concern is
+    outside this change, which targets memory exhaustion (CWE-400), and a
+    nonblocking open would require a new platform-specific dependency.
+
   - **Python-side Conversion to** `dictConfig` **Schema:** The Rust-parsed data
     is returned to Python. The Python `fileConfig` function converts this
     INI-style data into a dictionary structure that strictly adheres to the
@@ -966,9 +1004,16 @@ configuration files, as per `logging.config.fileConfig`.
     - **Raw Parameter Size Limit:** A handler's raw `args` or `kwargs` value
       is rejected with `ValueError` when it exceeds 65,536 Unicode code
       points. The check runs before expansion, so the placeholder scan is
-      bounded by the raw option text. It does not bound the expanded result,
-      which a short placeholder can grow through a large default; a separate
-      issue tracks cumulative expansion size.
+      bounded by the raw option text.
+
+    - **Cumulative Expansion Limit:** One budget of 1,048,576 Unicode code
+      points spans every handler `args` value (including the implicit `"()"`
+      default) and every present `kwargs` value in one `fileConfig` call. The
+      expander checks the budget before copying each literal segment and each
+      replacement, and it assembles a field only after that field fits the
+      budget remaining. An over-budget field raises `ValueError` naming the
+      handler and field without echoing configuration values, and the call
+      applies no configuration.
 
   - **Delegation to** `dictConfig`**:** Finally, the fully formed
     `dictConfig`-compatible dictionary is passed to

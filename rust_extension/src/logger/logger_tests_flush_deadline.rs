@@ -26,7 +26,7 @@ fn test_logger() -> FemtoLogger {
     let shard = Box::leak(Box::new(
         Shard::start(0, 4).expect("a test shard should start"),
     ));
-    FemtoLogger::assembled_for_test("flush".to_string(), shard)
+    FemtoLogger::assembled_for_test("flush".to_owned(), shard)
 }
 
 #[test]

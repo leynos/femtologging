@@ -20,6 +20,9 @@ time, or jump straight to the section needed:
   [Differences from the standard library](#differences-from-the-standard-library)
   open for reference; femtologging looks familiar, but some behaviour differs
   on purpose.
+- **Coming from picologging?** Read the
+  [picologging migration guide](picologging-migration-guide.md) first; familiar
+  names conceal several different behaviours.
 - **Upgrading from 0.1?** Read the
   [0.2.0 migration guide](v0-2-0-migration-guide.md) first.
 
@@ -624,9 +627,13 @@ not seconds: the worker flushes the file after that many writes.
 - `"timeout:N"` waits up to `N` milliseconds, then discards the record.
 
 Who waits depends on how the record arrives. Through a logger, it is the shared
-dispatch worker that waits, which delays every logger on its shard. A direct
-`handler.handle()` call waits on the calling thread, and when it discards a
-record it raises `RuntimeError`.
+dispatch worker that waits, which delays every logger on its shard; logger
+dispatch never raises these handler failures to the caller. A direct
+`handler.handle()` call waits on the calling thread and raises
+`RuntimeError("Handler error: …")` when it discards a record because the queue
+is full, the send timed out, or the handler is closed. An invalid level raises
+`ValueError` before the record reaches the queue. Every file-family wrapper,
+including both rotating handlers, reports handler failures the same way.
 
 `FileHandlerBuilder` offers the same settings fluently, through
 `with_capacity()`, `with_flush_after_records()`, `with_filters()`,
@@ -773,8 +780,9 @@ else:
   `with_when()`, `with_interval()`, `with_backup_count()`, `with_utc()`, and
   `with_at_time()`.
 - A full queue, `flush()`, `close()`, and `wait_diagnostics()` behave as they
-  do for `FemtoFileHandler`, except that `handle()` raises `ValueError` where
-  the other file handlers raise `RuntimeError`. See
+  do for `FemtoFileHandler`. A direct `handle()` call raises the same
+  `RuntimeError("Handler error: …")` as the other file handlers, and an invalid
+  level raises `ValueError` before the enqueue. See
   [Concurrency and the GIL for file handlers](#concurrency-and-the-gil-for-file-handlers).
 
 ### Send records over a socket
@@ -1269,6 +1277,10 @@ builders are available:
 
 - `LevelFilterBuilder().with_max_level(level)` accepts records at or below a
   level, which is handy for sending warnings and errors elsewhere.
+- `LevelFilterBuilder().with_min_level(level)` accepts records at or above a
+  level, which is the alerts case: a sink that should see only `ERROR` and
+  `CRITICAL`. Setting both bounds accepts the inclusive band between them, and
+  a minimum more severe than the maximum is rejected when the builder is built.
 - `NameFilterBuilder().with_prefix(prefix)` accepts records whose logger name
   starts with a prefix.
 - `PythonCallbackFilterBuilder(callback)` runs code supplied by the application.
@@ -1479,13 +1491,21 @@ assert root.flush_handlers()
 ```
 
 - `basicConfig()` takes `level`, `filename`, `stream` (`sys.stdout` or
-  `sys.stderr` only), `force`, and `handlers` (an iterable of handler objects),
-  either as keyword arguments or as a `BasicConfig` instance.
+  `sys.stderr` only), `force`, `handlers` (an iterable of handler objects),
+  `format`, and `datefmt`, either as keyword arguments or as a `BasicConfig`
+  instance.
 - `filename` and `stream` are mutually exclusive, and neither can be combined
   with `handlers`.
-- Formatting arguments such as `format` and `datefmt` raise `TypeError`. To
-  control output, build a handler with a [formatter](#format-output) and pass
-  it through `handlers`.
+- `format` and `datefmt` choose the layout of the handler `basicConfig()`
+  builds, as [Format output](#format-output) describes. An empty `format`
+  selects message-only output, matching the standard library. Supplying
+  `datefmt` without `format` selects the standard library's `basicConfig`
+  layout, `"%(levelname)s:%(name)s:%(message)s"`; that layout has no
+  `%(asctime)s` field, so `datefmt` affects output only when `format` includes
+  one.
+- Combining `format` or `datefmt` with `handlers` raises `ValueError`: a
+  handler the caller supplies already owns its layout, and `basicConfig()`
+  cannot give an existing handler a formatter.
 - `BasicConfig` is a slotted dataclass, so a mistyped field name fails at once
   with `AttributeError` instead of being silently ignored.
 
@@ -1831,12 +1851,24 @@ assert root.flush_handlers()
 
 - The signature is
   `fileConfig(fname, defaults=None, *, disable_existing_loggers=True, encoding=None)`.
+- The source must be a regular file. Symlinks to regular files are followed;
+  directories, devices such as `/dev/zero`, FIFOs, and sockets raise `OSError`.
+- Sources larger than 1 MiB (1,048,576 bytes) raise `RuntimeError` before any
+  decoding or parsing. The limit counts raw bytes from the source.
+- A failed read leaves the live logger configuration unchanged.
 - Handler classes need their full name, such as `logging.FileHandler`; the
   standard library's short `FileHandler` form is not resolved.
 - Handler `args` and `kwargs` values are limited to 65,536 characters each as
   written in the INI file. A longer value raises `ValueError` before any
   configuration is applied. The limit applies to the raw option text, not to
   the expanded result.
+- Placeholder expansion has a cumulative limit of 1,048,576 characters. The
+  budget covers every handler `args` and `kwargs` value in one `fileConfig()`
+  call, including the implicit `()` argument list and any handler ID listed
+  more than once. It counts literal text and every replacement occurrence, so a
+  large `[DEFAULT]` value referenced many times cannot exhaust memory.
+  Exceeding the limit raises `ValueError` before that field's expanded text is
+  assembled, and the rejected call applies no configuration.
 - `[formatters]` sections, filters, and handler `level` or `formatter` keys
   are not supported and raise `ValueError`.
 
@@ -2317,6 +2349,23 @@ new.
 
 ______________________________________________________________________
 
+## Check the benchmark harness
+
+The repository ships a benchmark harness under `benchmarks/`, kept for
+contributors rather than for applications: it is not part of the installed
+package, and it does not affect an application's runtime. From a checkout,
+after the normal development setup, one command confirms the harness is intact:
+`uv run python -m benchmarks.femtobench.runner --smoke`. It prints
+`femtobench smoke: stub passed (no measurements)` and exits 0, and `--help`
+prints usage. That line is deliberate: this skeleton milestone measures nothing
+and writes no result, so a passing run says the harness is installed and
+dispatched correctly, not that logging performance has been measured. Real
+comparisons, a result schema, and regression campaigns arrive in later roadmap
+milestones. See [benchmarks/README.md](../benchmarks/README.md) for the
+separate competitor environment.
+
+______________________________________________________________________
+
 ## Differences from the standard library
 
 Femtologging keeps the shape of the standard `logging` API, but these
@@ -2341,13 +2390,19 @@ differences are deliberate:
   with `s`, `d`, and `f` fields. The `{}` and `$` styles are not implemented.
 - **Configuration.** `dictConfig()` lacks incremental updates and handler
   levels. `fileConfig()` also lacks filters and formatters, and `basicConfig()`
-  lacks formatting arguments.
+  supports `format` and `datefmt` but not `filemode`, `style`, `encoding`, or
+  `errors`.
 - **Disabling loggers.** `disable_existing_loggers` also disables descendants of
   configured loggers, which the standard library exempts, and clears each
   disabled logger's handlers and filters. `dictConfig()` does not disable
   existing loggers by default, where the standard library does.
 - **Separate state.** Femtologging's logger registry is independent of the
   `logging` module's.
+
+An application moving from picologging rather than the standard library should
+follow the [picologging migration guide](picologging-migration-guide.md), which
+covers these differences and the ones picologging shares with the standard
+library.
 
 ______________________________________________________________________
 
