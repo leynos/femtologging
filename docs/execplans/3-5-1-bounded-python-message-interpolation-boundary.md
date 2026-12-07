@@ -1,14 +1,11 @@
 # Implement the bounded Python message interpolation boundary (3.5.1)
 
-Status: BLOCKED — the implementation and every deterministic gate are complete,
-every hosted-assessment repair round so far has been applied, and the current
-assessment finds no outstanding production correctness defect. Earlier rounds
-did find production defects, all repaired with discriminating regressions.
-Three decisions belong to the maintainer: the plan's size tolerance is exceeded
-(see Tolerances and Decision log D5); the scalar-order oracle is offered as
-substitute evidence for a cross-chunk-size comparison (D6); and the
-reconstructed cost comparison is unstable (D7). The evidence cannot be
-described as complete until those decisions are made.
+Status: APPROVED (2026-12-07) — the implementation and every deterministic gate
+are complete, every hosted-assessment repair round has been applied, and the
+current assessment finds no outstanding production correctness defect. The
+maintainer authorized a budget exception raising the line ceiling to 7,000 (see
+Tolerances) and accepted the substitute chunk evidence and the indicative cost
+comparison (Decision log D5–D7). The PR may proceed to readiness and merge.
 
 Branch: `3-5-1-bounded-python-message-interpolation-boundary`.
 
@@ -607,40 +604,45 @@ test gates.
 
 ## Tolerances (exception triggers)
 
-**Measured breach (2026-12-01, re-measured 2026-12-02).** Against the live
-target `0d5ea37eba885ab3fdce724e6999acf477cf1bb6`, excluding ExecPlans, the
-candidate changes 54 code files with 6,672 lines of code churn, against the
-allowed 40 files and 3,500 lines. Configuration (851 lines of 900) and
-documentation (209 lines of 500) are within budget. Measurements taken during
-the review rounds were 49 files/5,557 lines, 51 files/6,010 lines, 53
-files/6,227 lines, 53 files/6,274 lines, 53 files/6,289 lines, and 53
-files/6,397 lines against successive pre-rebase heads, then 53 files/6,413, 53
-files/6,530, 54 files/6,614, 54 files/6,660, and 54 files/6,672 lines on the
-rebased heads; each increase is a repair round's own witnesses. A comparison
-taken against the plan's original `f77b4c2b` baseline instead of the live
-target inflates every figure with the target's own commits and must not be
-attributed to this PR.
+**Authorized budget exception (2026-12-07).** Against the live target
+`7161008a247d9d67115cf1cd376de401d5c2cf32`, excluding ExecPlans, the candidate
+changes 54 code files with 6,672 lines of code churn. The maintainer authorized
+a budget exception raising the line ceiling from 3,500 to 7,000; the measured
+churn is within that ceiling. The 40-file guideline is also exceeded (54), and
+the same authorization accepts the measured overrun. Configuration (851 lines
+of 900) and documentation (209 lines of 500) remain within budget. Earlier
+measurements during the review rounds rose from 49 files/5,557 lines to this
+figure as repair rounds added their own witnesses; a comparison taken against
+the plan's original `f77b4c2b` baseline instead of the live target would
+inflate every figure with the target's own commits and must not be attributed
+to this PR.
 
-The overrun is concentrated in test evidence, not production code. Production
-sources account for 2,025 of those lines, below the survey's ~2,800 production
-projection; the remaining 4,647 lines are tests, fixtures, feature files,
-snapshots, and the benchmark script. Two causes are in scope by design: the
-plan's own V1–V5 evidence matrix, and the hosted completeness assessment, which
-required further witnesses (mapping-truthiness order, a non-string boundary, a
-surrogate exactly at the output boundary, generated reserve/release sequences,
-a nested 33-argument call, a subprocess sentinel filter, and queued-handler
-ownership). No unrelated refactor, dependency, or public API was added.
+**Spend.** Production sources account for 2,025 lines, below the survey's
+~2,800 production projection. The other 4,647 lines are tests, fixtures,
+feature files, snapshots, and the benchmark script. The spend is in-scope
+evidence: the plan's V1–V5 matrix plus the witnesses the hosted completeness
+assessment required (mapping-truthiness order, a non-string boundary, a
+surrogate exactly at the output boundary, generated reserve/release and
+release-path sequences, a nested 33-argument call, a subprocess sentinel
+filter, queued-handler ownership, generated class coverage, and UTF-8 width
+coverage). No unrelated refactor, dependency, or public API was added.
 
-Open decisions for the maintainer: this size tolerance; acceptance of the
-scalar-order oracle as the substitute for a cross-chunk-size comparison (the
-production reader is scalar-at-a-time); and acceptance of the reconstructed,
-unstable cost comparison including the apparent disabled-path difference.
-
-Options: (a) accept the overrun, recording that every extra line is in-scope
-evidence; (b) direct a scope reduction, which would remove verification the
-plan and the assessment both require; (c) split part of the evidence into a
-follow-up PR, which the readiness gate for this PR would not accept. Option (a)
-is recommended. No tolerance is waived on the agent's own authority.
+**Reducing duplication, NIH, and unnecessary code.** The evidence was
+consolidated rather than repeated: the percent and brace boundary properties
+are one parametrized case sharing a single contract assertion; the accounting
+classifier lives in small single-purpose helpers with a table-driven fixed
+witness, and its generated coverage is one module; the Python width evidence is
+one self-contained generated test after two earlier forms were removed. The
+implementation reuses upstream and standard-library behaviour instead of
+reinventing it: `bytebudget` supplies transactional accounting (no second
+arithmetic kernel), CPython's `%` and `str.format` plus
+`logging.LogRecord.getMessage` are the differential oracles, and PyO3's
+`PyStringMethods::code_point_len` and the base `str.__getitem__` replace custom
+Unicode handling. An attempted aggregate generated-count harness was removed
+because it could not prove coverage; the fixed table plus deterministic
+generated coverage replaced it. No proof machinery, logging framework, or
+unrelated refactor was added, and modules were trimmed to stay within the
+400-line cap.
 
 Compare implementation changes to baseline
 `f77b4c2bc3ef947f0c7fccaac5211ca521582bb7`, excluding every ExecPlan from all
@@ -655,9 +657,11 @@ documentation. Generated lockfiles and snapshots are not excluded.
 The surveyed implementation allows 40 code files/3,500 lines of code churn
 (about 2,800 expected plus 700 contingency for fixtures and file splitting), 4
 configuration files/900 lines (about 600 plus 300 for resolved test tools), and
-6 documentation files/500 lines (about 350 plus 150 for conventions). Enforce
-each category independently. ExecPlans use none of these budgets. These limits
-cover substantial tests, not permission for unrelated refactors.
+6 documentation files/500 lines (about 350 plus 150 for conventions). The
+authorized exception above raises the code line ceiling to 7,000; the file
+guideline and the other category budgets are unchanged. Enforce each category
+independently. ExecPlans use none of these budgets. These limits cover
+substantial tests, not permission for unrelated refactors.
 
 Stop, record the issue and options, set status BLOCKED, and await explicit
 approval if a size limit is exceeded, another dependency/public API is needed,
@@ -867,6 +871,15 @@ contract, property generator, or gate to stay inside a tolerance.
   substitute. The status line was corrected to say the current assessment finds
   no outstanding defect and that earlier rounds did find production defects.
   The churn was re-measured at 54 code files and 6,660 lines.
+- [x] (2026-12-07) Maintainer decisions recorded. The maintainer authorized a
+  budget exception raising the code line ceiling from 3,500 to 7,000 (the
+  measured 6,672 lines are within it), accepted the scalar-order oracle as
+  substitute chunk evidence (D6), and accepted the indicative cost comparison
+  (D7). The plan moves from BLOCKED to APPROVED. The branch was rebased onto
+  the live target `7161008a` (main had advanced through PRs #720, #739, #755,
+  #758, and #759); `git range-diff 0d5ea37e..82fc67aa 7161008a..2323847f`
+  reports all 36 commits unchanged and `git diff --check` is clean. The churn
+  against the new target is unchanged at 54 code files and 6,672 lines.
 - [x] (2026-12-03) Thirteenth assessment repair round. CodeRabbit observed that
   the width recording generated short strings without passing them through the
   boundary, and that its assertion depended on a preceding test's module
@@ -936,35 +949,40 @@ contract, property generator, or gate to stay inside a tolerance.
   This preserves metadata/capture semantics without adding worker machinery.
 - D3 (2026-11-30): Keep comprehensive lifecycle verification in 3.5.2 while
   requiring guard, ownership, and real-output smoke evidence in 3.5.1.
-- D5 (2026-12-01): Record the size-tolerance breach and stop for explicit
-  approval rather than waiving it. The extra churn is in-scope test evidence
-  demanded by the plan and the hosted assessment; production code stayed near
-  the survey. Option (a) — accept the overrun — is recommended; the decision
-  belongs to the maintainer.
+- D5 (2026-12-01, accepted 2026-12-07): Record the size-tolerance breach and
+  stop for explicit approval rather than waiving it. The extra churn is
+  in-scope test evidence demanded by the plan and the hosted assessment;
+  production code stayed near the survey. The maintainer authorized the overrun
+  with a budget exception raising the code line ceiling to 7,000; the measured
+  6,672 lines are within it (Tolerances).
 - D4 (2026-11-30): New bounded paths treat Unicode encoding failures as ordinary
   formatting failures; legacy literal extraction keeps its existing behaviour.
   The proposed message design records deterministic scalar-order precedence: an
   encountered encoding failure before overflow fails; an unvisited tail after
   overflow is ignored, independently of chunk size.
-- D6 (2026-12-02): Offer the scalar-order oracle as the substitute evidence for
-  the plan's cross-chunk-size comparison. Production reads output one scalar at
-  a time, and adding a chunked production reader solely to satisfy the test
-  would add unreachable code. The substitution needs the maintainer's
-  acceptance; it is not waived on the agent's own authority.
-- D7 (2026-12-02): Record the reconstructed before/after cost comparison as
-  indicative, not a regression verdict: both samples carried stability warnings
-  and pyperf reported no significance result. The apparent disabled-path
-  difference is recorded for the maintainer rather than waiving the plan's
-  disabled-path review requirement.
+- D6 (2026-12-02, accepted 2026-12-07): Offer the scalar-order oracle as the
+  substitute evidence for the plan's cross-chunk-size comparison. Production
+  reads output one scalar at a time, and adding a chunked production reader
+  solely to satisfy the test would add unreachable code. The maintainer
+  accepted the substitution.
+- D7 (2026-12-02, accepted 2026-12-07): Record the reconstructed before/after
+  cost comparison as indicative, not a regression verdict: both samples carried
+  stability warnings and pyperf reported no significance result. The maintainer
+  accepted the indicative comparison, including the apparent disabled-path
+  difference, in place of further measurement; it is not treated as a confirmed
+  regression.
 
 ## Outcomes & retrospective
 
 Delivered. Roadmap task 3.5.1 is implemented, documented, and gated on
-`a57ab9cd`: every deterministic gate passed, pytest reported 2593 passed and 17
-skipped, and the roadmap checkbox is checked. The user guide, architecture,
-message design, ADR status, and developer guide describe the shipped behaviour;
-brace record layouts, configuration wiring, and network-handler restrictions
-remain proposals for 3.5.3–3.5.9.
+`82fc67aa` (replayed identically onto the live target as `2323847f`): every
+deterministic gate passed sequentially (cargo lanes at 1724/1724/1724/1845
+passed; trybuild 27/27 and 28/28; pytest 2703 passed, 17 skipped, 78
+snapshots), hosted CI and CodeScene are green, and the roadmap checkbox is
+checked. The user guide, architecture, message design, ADR status, and
+developer guide describe the shipped behaviour; brace record layouts,
+configuration wiring, and network-handler restrictions remain proposals for
+3.5.3–3.5.9.
 
 Post-acceptance review found further issues, all fixed: CodeScene reported
 argument-count and duplication findings on the new code, cleared by refactoring
@@ -975,9 +993,10 @@ defects (normalization order, the non-string no-argument path, unbounded
 template admission, subclass callbacks during extraction, the argument-count
 guard path, subclass `__mod__` dispatch, swallowed fatal errors, and a
 subclass-dispatched length read), each repaired with a discriminating
-regression. The roadmap checkbox was reopened when the plan became blocked, so
-the checked statement earlier in this section records an earlier state, not the
-current one.
+regression. Later rounds added the generated release-path, class-coverage, and
+UTF-8 width witnesses and corrected the classifier's class boundaries. The
+roadmap checkbox was reopened while the plan was blocked; the maintainer
+accepted the recorded decisions on 2026-12-07 and the checkbox is checked again.
 
 Deviations recorded rather than silently absorbed: the pre-change pyperf
 baseline was not captured because implementation began before measurement, so
