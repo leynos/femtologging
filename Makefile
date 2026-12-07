@@ -63,16 +63,17 @@ PYLINT_PYTHON ?= pypy@3.12
 PYLINT_TARGETS ?= femtologging tests scripts benchmarks/__init__.py benchmarks/femtobench
 PYLINT_VERSION ?= 4.0.7
 PYLINT = $(UV_ENV) uv tool run --managed-python --python $(PYLINT_PYTHON) \
-  --from 'pylint==$(PYLINT_VERSION)' pylint
-# df12-python-lints v0.3.0, pinned by commit so the tag cannot move silently.
-DF12_PYTHON_LINTS_REF ?= 4cf41736cce2f7ba2778882a5c629c044568a0e5
+  --from 'pylint==$(PYLINT_VERSION)' pylint --jobs=0
+# df12-python-lints at the commit that stops `--jobs` repeating each message
+# once per worker (no release tag carries it yet), pinned so it cannot move.
+DF12_PYTHON_LINTS_REF ?= 390ab091270cc3f70ac013deee8ed16f5180d802
 DF12_PYTHON_LINTS = git+https://github.com/leynos/df12-python-lints.git@$(DF12_PYTHON_LINTS_REF)
 # The df12 checkers and ambrleaks run under CPython 3.14 so their parser stays
 # ahead of the project's Python 3.12 syntax baseline.
 DF12_PYTHON ?= 3.14
 DF12_PYLINT_MESSAGES = R9101,C9102,R9103,R9104,C9105,C9106,C9107,R9108,R9109,R9110,R9111,R9112,C9112
 DF12_PYLINT = $(UV_ENV) uv tool run --python $(DF12_PYTHON) \
-  --from 'pylint==$(PYLINT_VERSION)' --with '$(DF12_PYTHON_LINTS)' pylint \
+  --from 'pylint==$(PYLINT_VERSION)' --with '$(DF12_PYTHON_LINTS)' pylint --jobs=0 \
   --disable=all --load-plugins=df12_python_lints \
   --enable=$(DF12_PYLINT_MESSAGES)
 AMBRLEAKS = $(UV_ENV) uv tool run --python $(DF12_PYTHON) \

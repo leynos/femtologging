@@ -91,9 +91,10 @@ Adopt Option C. `make lint` runs `lint-python` followed by `lint-rust`, and
    project's own virtual environment. Configuration lives in `pyproject.toml`'s
    `[tool.pylint]` tables: `py-version = "3.12"`, `max-module-lines = 400`, and
    a curated `enable` list of selected messages.
-3. **`df12-python-lints`** (pinned to the `v0.3.0` commit) and its companion
-   **`ambrleaks`** — run under CPython 3.14 so the parser stays ahead of the
-   project's 3.12 syntax baseline. The enabled message set is
+3. **`df12-python-lints`** (pinned to commit `390ab091`, which stops `--jobs`
+   repeating messages) and its companion **`ambrleaks`** — run under CPython
+   3.14 so the parser stays ahead of the project's 3.12 syntax baseline. The
+   enabled message set is
    `R9101,C9102,R9103,R9104,C9105,C9106,C9107,R9108,R9109,R9110,R9111,R9112,C9112`.
    `ambrleaks` sweeps Syrupy `.ambr` snapshots under `tests` and
    `femtologging/unittests` for unredacted secrets.
