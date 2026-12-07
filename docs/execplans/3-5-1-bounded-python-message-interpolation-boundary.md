@@ -999,17 +999,20 @@ roadmap checkbox was reopened while the plan was blocked; the maintainer
 accepted the recorded decisions on 2026-12-07 and the checkbox is checked again.
 
 Deviations recorded rather than silently absorbed: the pre-change pyperf
-baseline was not captured because implementation began before measurement, so
-only a candidate baseline exists; `make test` exceeded the harness cap under a
-saturated compile pool and was run as its twelve exact constituent commands
-instead; `mapsplice` could not parse the roadmap and the checkbox was edited
-directly; and one free-threaded GIL-release test flaked once in three reruns in
-an untouched file, then passed on the final gate run.
+baseline was not captured before implementation began; it was later
+reconstructed from git history, and the resulting comparison is recorded as
+indicative under D7 rather than as a regression verdict. `make test` exceeded
+the harness cap under a saturated compile pool and was run as its twelve exact
+constituent commands instead; `mapsplice` could not parse the roadmap and the
+checkbox was edited directly; and one free-threaded GIL-release test flaked
+once in three reruns in an untouched file, then passed on the final gate run.
 
-EP-M1 and EP-M2 delivered the bounded caller-side materializer. The
-`message_interpolation` module splits into `accounting` (native checked
-budgets), `python` (Python operations), `guards` (caller-thread re-entry), and
-`materialize` (orchestration and failure policy), with the producer glue in
+Historical EP-M1/EP-M2 milestone record (2026-11-30), retained for the decision
+trail; the final evidence and status are recorded above. EP-M1 and EP-M2
+delivered the bounded caller-side materializer. The `message_interpolation`
+module splits into `accounting` (native checked budgets), `python` (Python
+operations), `guards` (caller-thread re-entry), and `materialize`
+(orchestration and failure policy), with the producer glue in
 `logger/producer/boundary.rs`. Percent and brace calls run Python's own
 operators; a lone truthy mapping is the percent operand, brace positional
 arguments spread into `str.format`, and no-argument strings stay literal. The
