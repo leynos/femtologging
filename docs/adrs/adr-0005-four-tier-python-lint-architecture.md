@@ -91,10 +91,9 @@ Adopt Option C. `make lint` runs `lint-python` followed by `lint-rust`, and
    project's own virtual environment. Configuration lives in `pyproject.toml`'s
    `[tool.pylint]` tables: `py-version = "3.12"`, `max-module-lines = 400`, and
    a curated `enable` list of selected messages.
-3. **`df12-python-lints`** (pinned to commit `390ab091`, which stops `--jobs`
-   repeating messages) and its companion **`ambrleaks`** — run under CPython
-   3.14 so the parser stays ahead of the project's 3.12 syntax baseline. The
-   enabled message set is
+3. **`df12-python-lints`** (pinned to the `v0.3.0` commit) and its companion
+   **`ambrleaks`** — run under CPython 3.14 so the parser stays ahead of the
+   project's 3.12 syntax baseline. The enabled message set is
    `R9101,C9102,R9103,R9104,C9105,C9106,C9107,R9108,R9109,R9110,R9111,R9112,C9112`.
    `ambrleaks` sweeps Syrupy `.ambr` snapshots under `tests` and
    `femtologging/unittests` for unredacted secrets.
@@ -269,3 +268,12 @@ assertions live in `tests/makeutil_contract.py`.
 downloads the release binary for their architecture, verifies it against the
 matching `.sha256` file and installs it as `makeutil`. No Rust toolchain is
 required.
+
+## Addendum: parallel df12 pass (2026-12-07)
+
+The `df12-python-lints` pin in decision item 3 moved from the `v0.3.0` commit
+to commit `390ab091270cc3f70ac013deee8ed16f5180d802`. That revision registers
+the plugin's checkers idempotently, so a multi-worker Pylint run reports each
+message once instead of once per worker. Both Pylint passes now run with
+`--jobs=0` (every core); the enabled message set is unchanged. On a two-vCPU
+runner the df12 pass fell from 46.3 s to 33.6 s.
