@@ -169,7 +169,7 @@ fn convert_inner(
 ) -> PyResult<BoundaryOutcome> {
     if args.is_empty() {
         let converted = python::to_message_str(py, message)?;
-        return read_bounded(py, converted.as_any());
+        return read_bounded(converted.as_any());
     }
     match style {
         MessageStyle::Percent => percent_path(py, message, args),
@@ -201,7 +201,7 @@ fn percent_path(
     } else {
         template.into_any()
     };
-    read_bounded(py, &rendered)
+    read_bounded(&rendered)
 }
 
 /// Convert, admit, and render a brace call.
@@ -215,7 +215,7 @@ fn brace_path(
         return Ok(BoundaryOutcome::Failed);
     }
     let rendered = brace_render(py, &template, args)?;
-    read_bounded(py, &rendered)
+    read_bounded(&rendered)
 }
 
 /// Select the percent operand for `args`.
@@ -261,7 +261,7 @@ fn brace_render<'py>(
 /// A non-`str` rendering is a formatting failure: native operators return text,
 /// so anything else is a user conversion returning the wrong type and follows
 /// the ordinary containment policy.
-fn read_bounded(py: Python<'_>, rendered: &Bound<'_, PyAny>) -> PyResult<BoundaryOutcome> {
+fn read_bounded(rendered: &Bound<'_, PyAny>) -> PyResult<BoundaryOutcome> {
     let text = rendered.cast::<PyString>().map_err(|_| {
         pyo3::exceptions::PyTypeError::new_err("interpolation result must be a str")
     })?;
@@ -287,7 +287,6 @@ fn read_bounded(py: Python<'_>, rendered: &Bound<'_, PyAny>) -> PyResult<Boundar
             break;
         }
     }
-    let _ = py;
     let disposition = accumulator.disposition();
     Ok(BoundaryOutcome::Ready(Materialized {
         text: accumulator.into_text(),
@@ -353,4 +352,13 @@ pub(crate) fn admit_template_in_chunks_for_test(
 /// The message emitted when conversion is contained.
 pub(crate) const fn failure_sentinel() -> &'static str {
     FORMAT_FAILURE_SENTINEL
+}
+
+#[cfg(test)]
+mod const_pins {
+    use super::failure_sentinel;
+
+    /// Pins `failure_sentinel` as a `const fn`: losing the qualifier fails the
+    /// build here, where a behavioural test would not notice.
+    const _: &str = failure_sentinel();
 }

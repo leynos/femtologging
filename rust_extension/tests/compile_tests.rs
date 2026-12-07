@@ -29,6 +29,7 @@ fn compile_time_ui() {
     test_cases.pass("tests/ui/pass/handle_expect_wrappers.rs");
     test_cases.pass("tests/ui/pass/pyo3_pymodule.rs");
     test_cases.pass("tests/ui/pass/pyo3_signature.rs");
+    test_cases.pass("tests/ui/pass/message_boundary_signature.rs");
     test_cases.pass("tests/ui/pass/pyo3_detach_ungil.rs");
     // The tracing bridge's public const constructor. The module exists only
     // where both features are on, so the fixture is gated to match.

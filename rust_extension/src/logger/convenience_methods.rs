@@ -24,8 +24,41 @@ use crate::log_record::{FemtoLogRecord, RecordMetadata};
 use super::FemtoLogger;
 #[cfg(feature = "python")]
 use super::producer::boundary::{MessageCall, PreparedContext, prepare_context, prepare_exc_info};
-#[cfg(feature = "python")]
-use crate::message_interpolation::python::MessageStyle;
+use crate::message_style::MessageStyle;
+
+/// Validate a message call's selector and, without the Python boundary, its
+/// unsupported options.
+///
+/// The selector is always checked before the level gate. When
+/// `supports_interpolation` is false the build has no message boundary, so
+/// argument interpolation and the capture keywords cannot be honoured; they are
+/// rejected rather than silently ignored. Keeping the decision in one
+/// always-compiled function lets every feature lane test it, even though the
+/// crate's development feature graph enables `python` in every test target.
+pub(crate) fn validate_message_call(
+    message_style: &str,
+    args: &Bound<'_, PyTuple>,
+    exc_info: Option<&Bound<'_, PyAny>>,
+    stack_info: Option<bool>,
+    extra: Option<&Bound<'_, PyAny>>,
+    supports_interpolation: bool,
+) -> PyResult<MessageStyle> {
+    let style = MessageStyle::from_name(message_style)?;
+    if supports_interpolation {
+        return Ok(style);
+    }
+    if !args.is_empty() {
+        return Err(pyo3::exceptions::PyTypeError::new_err(
+            "message arguments are not supported in this build",
+        ));
+    }
+    if exc_info.is_some() || matches!(stack_info, Some(true)) || extra.is_some() {
+        return Err(pyo3::exceptions::PyNotImplementedError::new_err(
+            "exc_info, stack_info and extra are not supported in this build",
+        ));
+    }
+    Ok(style)
+}
 
 #[pymethods]
 impl FemtoLogger {
@@ -102,7 +135,8 @@ impl FemtoLogger {
             // gate, so a disabled call still reports a bad selector or a bad
             // ``extra`` mapping rather than silently succeeding.
             let metadata = prepare_context(py, extra)?;
-            let style = MessageStyle::from_name(message_style)?;
+            let style =
+                validate_message_call(message_style, args, exc_info, stack_info, extra, true)?;
             if self.refuse_if_disabled() || !self.is_enabled_for(level) {
                 return Ok(None);
             }
@@ -124,6 +158,11 @@ impl FemtoLogger {
         };
         #[cfg(not(feature = "python"))]
         let result = {
+            // Mirror the Python-feature ordering: the selector and the capture
+            // options are validated before the level gate, so a disabled call
+            // still reports them rather than silently succeeding.
+            let _style =
+                validate_message_call(message_style, args, exc_info, stack_info, extra, false)?;
             let is_enabled = !self.refuse_if_disabled() && self.is_enabled_for(level);
             if !is_enabled {
                 return Ok(None);
@@ -138,7 +177,6 @@ impl FemtoLogger {
                     ..Default::default()
                 },
             );
-            let _ = (message_style, args, exc_info, stack_info, extra);
             Ok(self.log_record_with_capture(record, |_| {}))
         };
         result

@@ -63,6 +63,7 @@ mod log_context;
 mod log_record;
 mod logger;
 mod message_interpolation;
+mod message_style;
 mod monotonic_clock;
 mod shutdown_ack;
 mod shutdown_signal;

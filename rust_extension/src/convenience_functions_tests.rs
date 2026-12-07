@@ -303,3 +303,65 @@ fn invalid_merged_context_is_dropped_and_counted(unique_logger_name: LoggerName)
         log_context::clear_log_context_for_test();
     });
 }
+
+mod message_call_validation {
+    use super::*;
+    use crate::logger::convenience_methods::validate_message_call;
+    use crate::message_style::MessageStyle;
+    use pyo3::exceptions::{PyNotImplementedError, PyTypeError, PyValueError};
+    use pyo3::types::{PyDict, PyString, PyTuple};
+
+    /// A build without the boundary rejects what it cannot honour.
+    #[test]
+    fn unsupported_message_calls_are_rejected() {
+        Python::attach(|py| {
+            let empty = PyTuple::empty(py);
+            let args = PyTuple::new(py, [1_i64]).expect("tuple should be created");
+            let exc_info = PyString::new(py, "traceback");
+            let extra = PyDict::new(py);
+
+            let args_error = validate_message_call("%", &args, None, None, None, false)
+                .expect_err("message arguments must be rejected");
+            assert!(args_error.is_instance_of::<PyTypeError>(py));
+
+            let style_error = validate_message_call("!", &empty, None, None, None, false)
+                .expect_err("an invalid selector must be rejected");
+            assert!(style_error.is_instance_of::<PyValueError>(py));
+
+            let cases = [
+                (Some(exc_info.as_any()), None, None),
+                (None, Some(true), None),
+                (None, None, Some(extra.as_any())),
+            ];
+            for (exc, stack, extra_map) in cases {
+                let error = validate_message_call("%", &empty, exc, stack, extra_map, false)
+                    .expect_err("unsupported capture options must be rejected");
+                assert!(error.is_instance_of::<PyNotImplementedError>(py));
+            }
+        });
+    }
+
+    /// With the boundary compiled in, the selector is the only early check.
+    #[test]
+    fn supported_message_calls_keep_their_selector() {
+        Python::attach(|py| {
+            let empty = PyTuple::empty(py);
+            let args = PyTuple::new(py, [1_i64]).expect("tuple should be created");
+            assert_eq!(
+                validate_message_call("%", &empty, None, None, None, true)
+                    .expect("percent is supported"),
+                MessageStyle::Percent
+            );
+            assert_eq!(
+                validate_message_call("{", &empty, None, None, None, true)
+                    .expect("brace is supported"),
+                MessageStyle::Brace
+            );
+            assert_eq!(
+                validate_message_call("%", &args, None, None, None, true)
+                    .expect("arguments are supported"),
+                MessageStyle::Percent
+            );
+        });
+    }
+}

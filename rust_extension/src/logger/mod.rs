@@ -10,7 +10,7 @@
 
 #[cfg(feature = "python")]
 mod context_snapshot;
-mod convenience_methods;
+pub(crate) mod convenience_methods;
 mod dispatcher;
 mod flush;
 mod flush_clock;

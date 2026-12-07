@@ -12,35 +12,10 @@
 //! `!r`, `!a`, format specifications, and escapes all follow the interpreter
 //! rather than a reimplementation.
 
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyAnyMethods, PyString, PyStringMethods, PyTuple};
 
-/// Which message interpolation syntax the caller selected.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum MessageStyle {
-    /// Python percent interpolation, the default.
-    Percent,
-    /// Python brace interpolation, selected explicitly.
-    Brace,
-}
-
-impl MessageStyle {
-    /// Resolve an already-extracted `message_style` string to a supported style.
-    ///
-    /// Extraction to a Rust `String` already rejected every non-string value
-    /// with `TypeError`, including `None`, so this only has to reject a string
-    /// that is neither `"%"` nor `"{"` with `ValueError`. Both failures are
-    /// checked before the level gate, so a disabled call still reports an
-    /// invalid selector exactly as an enabled one does.
-    pub(crate) fn from_name(name: &str) -> PyResult<Self> {
-        match name {
-            "%" => Ok(Self::Percent),
-            "{" => Ok(Self::Brace),
-            _ => Err(PyValueError::new_err("message_style must be '%' or '{'")),
-        }
-    }
-}
+pub(crate) use crate::message_style::MessageStyle;
 
 /// Return whether `value` is any `str`, including a subclass.
 pub(crate) fn is_str(value: &Bound<'_, PyAny>) -> bool {
