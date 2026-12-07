@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0013: configurable third-party handlers
+# Architectural decision record (ADR) 0018: configurable third-party handlers
 
 ## Status
 
