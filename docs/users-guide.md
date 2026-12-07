@@ -682,9 +682,8 @@ records with no flush between them is followed by one automatic flush. That
 means a record may wait until the drain that collected it submits the whole
 group, rather than being flushed on its own. A lone record is unaffected: the
 worker only groups what is already waiting when it wakes, so light traffic
-still writes each record as it arrives.
-  `close()` returns `None` in both cases, so the result does not show which
-  happened.
+still writes each record as it arrives. `close()` returns `None` in both cases,
+so the result does not show which happened.
 
 Both calls release the GIL while they wait, so a Python formatter can finish
 its work on the worker thread.

@@ -1162,8 +1162,8 @@ the count the writer reports, retries `Interrupted` without advancing, and maps
 zero progress with bytes remaining to `WriteZero`. Other errors, including
 `WouldBlock`, are returned rather than retried.
 
-`submit_segment` applies the per-record best-effort rule. On a terminal error it
-drops exactly the unfinished record — whatever prefix of it the writer
+`submit_segment` applies the per-record best-effort rule. On a terminal error
+it drops exactly the unfinished record — whatever prefix of it the writer
 accepted — warns once through the handler's existing path, and resumes at that
 record's successor. Bytes before the failure are never rolled back or replayed,
 so a persistently failing writer terminates after at most one attempt per
@@ -1171,17 +1171,17 @@ record.
 
 Both conventions are easy to break silently, so two kinds of test guard them:
 `rust_extension/src/handlers/batch_io_tests.rs` compares the helper against a
-flattened-byte oracle with proptest over short-write and interruption schedules,
-and `rust_extension/src/handlers/file/worker_grouping_tests.rs` pins the flush
-points, rotation permission, and error resumption with rstest tables. A cursor
-seeded from the wrong position duplicates bytes and fails the oracle; counting
-one submission as one record fails the flush-point table.
+flattened-byte oracle with proptest over short-write and interruption
+schedules, and `rust_extension/src/handlers/file/worker_grouping_tests.rs` pins
+the flush points, rotation permission, and error resumption with rstest tables.
+A cursor seeded from the wrong position duplicates bytes and fails the oracle;
+counting one submission as one record fails the flush-point table.
 
-`RotationStrategy::groups_records()` is the permission that lets the file worker
-group records. Its default is `false`, which keeps the per-record path where
-`before_write` precedes each record's write; only `NoRotation` returns `true`.
-A new strategy must not opt in unless its `before_write` is genuinely free of
-record-dependent side effects.
+`RotationStrategy::groups_records()` is the permission that lets the file
+worker group records. Its default is `false`, which keeps the per-record path
+where `before_write` precedes each record's write; only `NoRotation` returns
+`true`. A new strategy must not opt in unless its `before_write` is genuinely
+free of record-dependent side effects.
 
 ### Reproducible handler batching benchmarks
 

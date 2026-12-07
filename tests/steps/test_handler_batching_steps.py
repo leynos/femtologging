@@ -15,6 +15,9 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from femtologging import FemtoFileHandler
 
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
 FEATURES = Path(__file__).resolve().parents[1] / "features"
 
 scenarios(str(FEATURES / "handler_batching.feature"))
@@ -47,7 +50,7 @@ def _build_handler(path: Path) -> FemtoFileHandler:
     )
 
 
-def _log(handler: FemtoFileHandler, messages: typ.Iterable[str]) -> Logged:
+def _log(handler: FemtoFileHandler, messages: cabc.Iterable[str]) -> Logged:
     """Log each message at INFO from ``core`` and return the pairs."""
     logged: Logged = []
     for message in messages:
@@ -121,7 +124,9 @@ def then_every_record_appears_once(run: _Run) -> None:
     )
 
 
-@given("a file handler with accepted records waiting in its queue", target_fixture="run")
+@given(
+    "a file handler with accepted records waiting in its queue", target_fixture="run"
+)
 def given_queued_records(tmp_path: Path) -> _Run:
     """Accept records without flushing, leaving them for close to drain."""
     path = tmp_path / "batching-close.log"

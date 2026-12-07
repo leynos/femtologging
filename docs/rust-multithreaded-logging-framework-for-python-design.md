@@ -1034,9 +1034,9 @@ batches rather than one by one.
 
 [ADR 0004](./adrs/adr-0004-batching-optimizations-in-consumer-threads.md)
 formalizes the analysis of batching strategies. The chosen direction is
-drain-loop batching with `crossbeam-channel` `try_recv()` (Option A). Drain-loop
-batching preserves zero added latency under light traffic while amortizing I/O
-costs under sustained load.
+drain-loop batching with `crossbeam-channel` `try_recv()` (Option A).
+Drain-loop batching preserves zero added latency under light traffic while
+amortizing I/O costs under sustained load.
 
 Roadmap item 2.3.4 extends that choice to real writes. The file and stream
 workers collect a drained batch into a bounded segment — at most 64 records and
@@ -1045,8 +1045,8 @@ workers collect a drained batch into a bounded segment — at most 64 records an
 `rust_extension/src/handlers/batch_io.rs`. The helper advances by the accepted
 byte count rather than replaying a prefix, so a short write is safe on writers
 that implement only the scalar fallback as well as on real files. The earlier
-plan to buffer a contiguous `Vec<u8>` and call `write_all` was superseded before
-implementation; `write_all_vectored` remains unstable and is not used.
+plan to buffer a contiguous `Vec<u8>` and call `write_all` was superseded
+before implementation; `write_all_vectored` remains unstable and is not used.
 
 A file rotation strategy that inspects each record keeps the per-record path:
 `RotationStrategy::groups_records()` defaults to `false`, and only `NoRotation`

@@ -11,16 +11,18 @@ inheriting the developer's shell, so a local variable cannot change the result.
 
 from __future__ import annotations
 
-import subprocess
+import subprocess  # ruff: ignore[suspicious-subprocess-import] the fixed child script is passed as argv, never through a shell
 import sys
 import typing as typ
-from pathlib import Path
 
 import pytest
 
 from femtologging import FemtoFileHandler, StreamHandlerBuilder
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+    from pathlib import Path
+
     from syrupy.assertion import SnapshotAssertion
 
 # Records logged by the snapshot and subprocess cases.
@@ -33,7 +35,7 @@ _MESSAGES = [
 ]
 
 
-def _expected_lines(messages: typ.Iterable[str]) -> list[str]:
+def _expected_lines(messages: cabc.Iterable[str]) -> list[str]:
     """Render the lines the default formatter produces for ``messages``."""
     return [f"core [INFO] {message}" for message in messages]
 
@@ -77,7 +79,10 @@ def test_message_only_output_matches_snapshot(
     assert handler.flush() is True, "the snapshot flush must be acknowledged"
     handler.close()
 
-    assert path.read_text(encoding="utf-8") == snapshot
+    rendered = path.read_text(encoding="utf-8")
+    assert rendered == snapshot, (
+        f"the batched handler's bytes diverged from the snapshot: {rendered!r}"
+    )
 
 
 @pytest.mark.parametrize("capacity", [64, 1024])
@@ -91,10 +96,15 @@ def test_capacity_does_not_change_output(tmp_path: Path, capacity: int) -> None:
     assert handler.flush() is True, "the flush must be acknowledged"
     handler.close()
 
-    assert path.read_text(encoding="utf-8").splitlines() == _expected_lines(messages)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert lines == _expected_lines(messages), (
+        f"capacity {capacity} changed the persisted records: {lines!r}"
+    )
 
 
-def test_stream_handler_keeps_order_through_a_burst(capfd: pytest.CaptureFixture[str]) -> None:
+def test_stream_handler_keeps_order_through_a_burst(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
     """Assert a batched stderr burst reaches the captured descriptor in order."""
     handler = StreamHandlerBuilder.stderr().build()
     messages = [f"stream-{index:04d}" for index in range(200)]
@@ -104,7 +114,9 @@ def test_stream_handler_keeps_order_through_a_burst(capfd: pytest.CaptureFixture
     handler.close()
 
     captured = capfd.readouterr().err.splitlines()
-    assert captured == _expected_lines(messages)
+    assert captured == _expected_lines(messages), (
+        f"a batched stream burst must keep logging order: {captured!r}"
+    )
 
 
 _CHILD_SCRIPT = """
@@ -129,7 +141,9 @@ def test_subprocess_writes_real_file_and_stderr(tmp_path: Path) -> None:
     scratch = tmp_path / "home"
     scratch.mkdir()
     record_count = 300
-    result = subprocess.run(  # ruff: ignore[suspicious-subprocess-import]
+    # The argv list runs a fixed script with the current interpreter; there is
+    # no shell, so no untrusted string is parsed as a command.
+    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
         [sys.executable, "-c", _CHILD_SCRIPT, str(path), str(record_count)],
         env=_minimal_environment(scratch),
         cwd=tmp_path,
@@ -139,14 +153,17 @@ def test_subprocess_writes_real_file_and_stderr(tmp_path: Path) -> None:
         check=False,
     )
     assert result.returncode == 0, f"the child failed: {result.stderr}"
-    assert result.stdout.strip() == f"accepted={record_count}"
+    assert result.stdout.strip() == f"accepted={record_count}", (
+        f"the child must report {record_count} accepted records: {result.stdout!r}"
+    )
 
     lines = path.read_text(encoding="utf-8").splitlines()
     expected = _expected_lines(
-        [f"child-{index:04d}" for index in range(record_count)]
-        + ["written to stderr"]
+        [f"child-{index:04d}" for index in range(record_count)] + ["written to stderr"]
     )
     assert lines == expected, (
         f"the child's file must hold {record_count + 1} records exactly once"
     )
-    assert len(lines) == record_count + 1
+    assert len(lines) == record_count + 1, (
+        f"expected {record_count + 1} lines, got {len(lines)}"
+    )

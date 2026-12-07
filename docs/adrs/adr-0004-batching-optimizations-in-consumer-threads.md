@@ -183,19 +183,20 @@ the file and stream handlers.
 until `write_all_vectored` stabilized, and proposed a contiguous `Vec<u8>` plus
 `write_all` as the interim write path. That interim step was not implemented.
 The `Write::write_vectored` method itself has been stable since Rust 1.36 and
-its contract explicitly permits short writes, so the handlers now use it through
-a small completion helper rather than waiting for the all-buffers convenience
-method. The contiguous-buffer choice is retained here as history: it was the
-intended interim step, not a shipped design, and nothing in the code depends on
-it.
+its contract explicitly permits short writes, so the handlers now use it
+through a small completion helper rather than waiting for the all-buffers
+convenience method. The contiguous-buffer choice is retained here as history:
+it was the intended interim step, not a shipped design, and nothing in the code
+depends on it.
 
 The helper, `rust_extension/src/handlers/batch_io.rs`, offers formatted lines as
-`IoSlice`s in chunks of at most 64 nonempty slices, advances a cursor of (record
-index, byte offset) by the count the writer accepts, retries `Interrupted`
-without advancing, reports zero progress as `WriteZero`, and returns other
-errors rather than spinning. A terminal error reports the accepted prefix, the
-count of whole records, and the first unfinished record; the worker drops that
-record and resumes at its successor rather than replaying accepted bytes.
+`IoSlice`s in chunks of at most 64 nonempty slices, advances a cursor of
+(record index, byte offset) by the count the writer accepts, retries
+`Interrupted` without advancing, reports zero progress as `WriteZero`, and
+returns other errors rather than spinning. A terminal error reports the
+accepted prefix, the count of whole records, and the first unfinished record;
+the worker drops that record and resumes at its successor rather than replaying
+accepted bytes.
 
 Phase 1's remaining entries below are still open: this amendment covers the
 file and stream write path and its benchmarks, not HTTP, socket, or logger

@@ -604,18 +604,18 @@ drain collects before dispatching them. It lives in
 is shared by both workers. It is deliberately separate from `capacity`:
 
 - `capacity` is the bounded queue between callers and the worker. It governs
-  backpressure and overflow, so a full queue makes `handle` drop, block, or time
-  out according to the overflow policy.
+  backpressure and overflow, so a full queue makes `handle` drop, block, or
+  time out according to the overflow policy.
 - The batch bound limits only how many already-queued commands one wake-up
   gathers. Exceeding it is never an error and never drops a record; the worker
   simply returns for the remainder on its next pass.
 
 Neither the Rust builders nor the Python surface exposes a batch setting. Tests
 and benchmarks that need a different bound use the test-only seams
-(`TestConfig.batch` for the file handler and
-`StreamHandlerConfig::with_batch` for the stream handler), both gated behind
-`test-util`. Formatted segments are separately bounded to 64 records and
-256 KiB so a large configured drain cannot become an unbounded allocation.
+(`TestConfig.batch` for the file handler and `StreamHandlerConfig::with_batch`
+for the stream handler), both gated behind `test-util`. Formatted segments are
+separately bounded to 64 records and 256 KiB so a large configured drain cannot
+become an unbounded allocation.
 
 ### 1.4. Class diagram
 

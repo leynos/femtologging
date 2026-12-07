@@ -586,26 +586,25 @@ measure actual OS-backed sinks separately.
   and counts only completed records. `FlushTracker` moved to
   `handlers/file/flush_tracker.rs` so `worker.rs` stays within 400 lines. New
   evidence: 13 rstest grouping cases (intervals 0/1/2/3/64, capped writers,
-  rotation permission, failing-record resumption, explicit-flush reset),
-  three rstest-bdd scenarios driven through the public handler, and an insta
-  snapshot of deterministic message-only output. The no-default-features lane,
-  which CI had failed on at the checkpoint, now compiles and passes.
+  rotation permission, failing-record resumption, explicit-flush reset), three
+  rstest-bdd scenarios driven through the public handler, and an insta snapshot
+  of deterministic message-only output. The no-default-features lane, which CI
+  had failed on at the checkpoint, now compiles and passes.
 - [x] (2026-12-07) EP-M3 stream batching and cross-language workflows
   implemented. The stream worker uses the same `Segment` and vectored
   submission, splits at flush commands, flushes a segment once when at least
   one record completed, and drops wholly failed segments without a redundant
   flush. Python evidence: `tests/test_handler_batching.py` (snapshot, burst
   ordering, capacity independence, captured stderr, subprocess with explicit
-  environment and reopened file) and
-  `tests/features/handler_batching.feature` with pytest-bdd steps. All eight
-  Python cases pass.
+  environment and reopened file) and `tests/features/handler_batching.feature`
+  with pytest-bdd steps. All eight Python cases pass.
 - [ ] EP-M4 measured improvement, documentation, and roadmap closure complete.
   Documentation now describes the implemented behaviour (users guide sections
   for file and stream writes, configuration-design batch-versus-queue
   distinction, ADR 0004 amendment, design section 5.4, developers-guide
   partial-progress and benchmark sections). Benchmark evidence is pending a
-  quieter host: an initial paired run showed a strong stream improvement at
-  32 and 256 bytes but no significant file change at 256 bytes, with very wide
+  quieter host: an initial paired run showed a strong stream improvement at 32
+  and 256 bytes but no significant file change at 256 bytes, with very wide
   confidence intervals while other agents were compiling. Roadmap closure
   remains open until the paired comparison is conclusive.
 
