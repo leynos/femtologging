@@ -1689,6 +1689,12 @@ operator can allocate a large intermediate string before it returns.
 - `scripts/measure_message_boundary.py` records caller costs with `pyperf`. It
   is a narrow caller-only experiment, not the release benchmark workstream, and
   it asserts the expected text and a zero drop and failure count for every case.
+  `pyperf` comes from the locked development group, so run the experiment with
+  the locked environment:
+
+```bash
+uv run --locked python scripts/measure_message_boundary.py --rigorous -o /tmp/measure-after.json
+```
 
 ## Exception schema version validation
 

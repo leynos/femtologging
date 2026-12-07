@@ -320,8 +320,12 @@ is a queue-drop counter.
 
 A message whose conversion logs again cannot recurse: while a conversion or a
 failure-sentinel dispatch is active on a thread, a nested call that would need
-conversion is counted and dropped before any record is built. A no-argument
-string message bypasses conversion entirely, so it is always safe.
+conversion is counted and dropped before any record is built. Recursion through
+a synchronous filter is not covered: a filter that logs another literal through
+the same logger can still recurse, because the guard covers conversion and
+failure-sentinel dispatch, not filter execution. A no-argument string message
+bypasses message-conversion hooks, but that is not a general recursion
+exemption.
 
 ### Control levels
 

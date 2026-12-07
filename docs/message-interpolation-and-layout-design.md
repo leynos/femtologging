@@ -175,8 +175,12 @@ over-budget valid scalar establishes truncation, ignore the remaining suffix;
 an unencodable code point there does not change truncation into failure. Encode
 chunks only up to the first over-budget scalar so chunk size cannot make a
 later error override truncation. Tests place lone surrogates before, at, and
-after the boundary and vary chunk sizes. The legacy no-argument string path
-keeps its existing extraction behaviour.
+after the boundary and compare the scalar-at-a-time output reader with a
+scalar-order oracle; the output reader's chunk size does not vary.
+Template-admission chunk sizes are tested separately in
+`rust_extension/src/message_interpolation/tests/chunking.rs`, without surrogate
+cases, and those tests are not output-precedence evidence. The legacy
+no-argument string path keeps its existing extraction behaviour.
 
 Keep template and output budgets separate, each with the specified 64 KiB
 limit; this is not a new shared 64 KiB allowance for their combined lifetime.

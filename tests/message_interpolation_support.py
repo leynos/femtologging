@@ -1,4 +1,3 @@
-# ruff: file-ignore[assert] Test support helpers assert on their callers' behalf.
 """Shared fixtures and helpers for the message interpolation test suites.
 
 Purpose
@@ -94,7 +93,7 @@ def record_message(rendered: str | None, name: str = LOGGER_NAME) -> str | None:
     if rendered is None:
         return None
     prefix = f"{name} [INFO] "
-    assert rendered.startswith(prefix), (
+    assert rendered.startswith(prefix), (  # ruff: ignore[assert] caller contract
         f"expected the default layout prefix {prefix!r}; got {rendered!r}"
     )
     return rendered[len(prefix) :]

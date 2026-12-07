@@ -166,12 +166,13 @@ def test_argument_is_released_and_mutation_cannot_change_output(
 def test_queued_record_is_owned_and_unaffected_by_later_mutation(
     tmp_path: Path,
 ) -> None:
-    """A still-queued record was materialized, not retained as a Python object.
+    """A record queued behind a blocked worker retains no Python objects.
 
-    A blocking handler holds the worker inside ``handle``, so the record is
-    still being processed when the argument is mutated and released. The text
-    read after the handler is allowed to finish must be the original, and the
-    argument must already be unreachable.
+    The worker is held inside an earlier record's ``emit``; the target record
+    is then submitted and its argument mutated and deleted while the target
+    still awaits processing. The weak reference must clear before the blocker
+    is released, proving the target was materialized at call time, and the
+    text eventually emitted must be the original.
     """
     import threading
 
@@ -181,19 +182,22 @@ def test_queued_record_is_owned_and_unaffected_by_later_mutation(
     release = threading.Event()
 
     class BlockingHandler(logging.Handler):
-        """Block the worker inside ``emit`` until the test releases it."""
+        """Block the worker on the first record until the test releases it."""
 
         def __init__(self) -> None:
-            """Prepare the record slot and block the handler."""
+            """Prepare the record slot and the one-shot block state."""
             super().__init__()
             self.messages: list[str] = []
+            self.blocked = False
 
         def emit(self, record: logging.LogRecord) -> None:
-            """Signal entry, wait, then store the record's message."""
-            entered.set()
-            if not release.wait(10.0):
-                message = "the test never released the blocking handler"
-                raise AssertionError(message)
+            """Block once, then store each record's message."""
+            if not self.blocked:
+                self.blocked = True
+                entered.set()
+                if not release.wait(10.0):
+                    message = "the test never released the blocking handler"
+                    raise AssertionError(message)
             self.messages.append(record.getMessage())
 
     handler = BlockingHandler()
@@ -213,20 +217,22 @@ def test_queued_record_is_owned_and_unaffected_by_later_mutation(
             """Return the current text, or an empty string when unset."""
             return self.value or ""
 
-    argument = Mutable()
-    reference = weakref.ref(argument)
     try:
-        logger.info("value %s", argument)
+        # Block the worker on an earlier record so the target stays queued.
+        logger.info("blocker")
         assert entered.wait(10.0), "the worker never entered the blocking handler"
-        # The record is still inside `emit` on the worker: mutate and release
-        # the argument, then check ownership *before* letting the handler finish.
+        argument = Mutable()
+        reference = weakref.ref(argument)
+        logger.info("value %s", argument)
+        # The target record still awaits processing: mutate and release the
+        # argument, then check ownership *before* letting the worker continue.
         argument.value = "mutated"
         del argument
         assert reference() is None, "the queued record retained the argument"
     finally:
         # Always release the worker, so a failed assertion above cannot strand it.
         release.set()
-    assert logger.flush_handlers(), "the queued record was not flushed"
-    assert handler.messages == ["value original"], (
-        f"the queued record followed the mutation: {handler.messages!r}"
+    assert logger.flush_handlers(), "the queued records were not flushed"
+    assert handler.messages == ["blocker", "value original"], (
+        f"the queued records followed the mutation: {handler.messages!r}"
     )

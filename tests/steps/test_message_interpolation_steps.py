@@ -197,10 +197,12 @@ def when_handler_drained(interpolation_ctx: InterpolationContext) -> None:
 def then_emitted_message(
     interpolation_ctx: InterpolationContext, expected: str
 ) -> None:
-    """Assert the handler's file contains exactly *expected* as its message."""
+    """Assert the handler's file holds exactly the expected formatted record."""
     contents = _read_output(interpolation_ctx)
-    assert expected in contents, (
-        f"the emitted output should contain {expected!r}; file held {contents!r}"
+    expected_line = f"{interpolation_ctx.logger_name} [INFO] {expected}\n"
+    assert contents == expected_line, (
+        f"the emitted output should be exactly {expected_line!r}; "
+        f"file held {contents!r}"
     )
 
 

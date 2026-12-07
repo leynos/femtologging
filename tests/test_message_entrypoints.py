@@ -271,16 +271,31 @@ def test_enabled_numeric_format_is_the_witness(
     assert "str" in recorder.events, '"str" in recorder.events should hold'
 
 
-def test_32_arguments_are_admitted_before_visit(
-    disabled_logger: FemtoLogger, recorder: HookRecorder
+def test_32_arguments_are_admitted_and_interpolated(
+    disabled_logger: FemtoLogger,
 ) -> None:
-    """Exactly 32 arguments are admitted; the 32nd is never visited while disabled."""
+    """Exactly 32 plain arguments interpolate in order, in both styles."""
     disabled_logger.set_level("INFO")
-    arguments = tuple(RaisingArgument(recorder) for _ in range(32))
-    # Enabled, so conversion runs and the sentinel is emitted; the point here is
-    # that admission accepts 32 and only then visits.
-    assert disabled_logger.info("%s" * 1, *arguments) is not None, (
-        'disabled_logger.info("%s" * 1, *arguments) is n... should hold'
+    arguments = tuple(range(32))
+    expected = " ".join(str(value) for value in arguments)
+    errors_before = disabled_logger.get_message_format_errors()
+
+    percent = _message(disabled_logger.info(" ".join(["%s"] * 32), *arguments))
+    assert percent == expected, (
+        f"percent interpolation should render {expected!r}, got {percent!r}"
+    )
+    assert "<message formatting failed>" not in percent, (
+        "a successful 32-argument call must not emit the failure sentinel"
+    )
+
+    brace = _message(
+        disabled_logger.info(" ".join(["{}"] * 32), *arguments, message_style="{")
+    )
+    assert brace == expected, (
+        f"brace interpolation should render {expected!r}, got {brace!r}"
+    )
+    assert disabled_logger.get_message_format_errors() == errors_before, (
+        "successful 32-argument calls must not count formatting errors"
     )
 
 

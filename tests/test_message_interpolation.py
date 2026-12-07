@@ -108,8 +108,8 @@ def test_percent_empty_mapping_stays_positional(logger: FemtoLogger) -> None:
     )
 
 
-def test_percent_string_subclass_template_uses_its_str(logger: FemtoLogger) -> None:
-    """A string subclass with arguments converts through its ``__str__``."""
+def test_userstring_template_is_converted_once(logger: FemtoLogger) -> None:
+    """A ``UserString`` message is converted once, then interpolated."""
 
     class Prefixed(collections.UserString):
         """A ``UserString`` whose ``__str__`` prefixes the underlying text."""
@@ -208,9 +208,13 @@ def test_brace_empty_mapping_is_supported(logger: FemtoLogger) -> None:
         record_message(logger.info("no fields here", message_style="{"))
         == "no fields here"
     ), 'record_message(logger.info("no fields here", message_... should hold'
-    assert (
-        record_message(logger.info("{missing}", {}, message_style="{")) != "{missing}"
-    ), 'record_message(logger.info("{missing}", {}, message_s... should hold'
+    errors_before = logger.get_message_format_errors()
+    assert record_message(logger.info("{missing}", {}, message_style="{")) == (
+        "<message formatting failed>"
+    ), "a missing mapping key must emit the failure sentinel"
+    assert logger.get_message_format_errors() == errors_before + 1, (
+        "a missing mapping key must count one formatting error"
+    )
 
 
 def test_brace_without_arguments_is_literal(logger: FemtoLogger) -> None:
@@ -359,17 +363,21 @@ def test_message_mapping_is_not_merged_into_extra(logger: FemtoLogger) -> None:
 
 
 def test_more_than_32_arguments_fails_without_visiting(logger: FemtoLogger) -> None:
-    """33 positional arguments yield the sentinel before any argument is read."""
+    """33 positional arguments are refused before any argument converts."""
+    conversions: list[str] = []
 
-    class Explodes:
-        """An argument whose conversion must never be attempted."""
+    class Recording:
+        """An argument whose conversion records that it ran."""
 
-        def __str__(self) -> str:  # pragma: no cover - must never run
-            """Fail if the boundary ever stringifies this argument."""
-            message = "argument conversion must not run"
-            raise AssertionError(message)
+        def __str__(self) -> str:
+            """Record the conversion and return some text."""
+            conversions.append("converted")
+            return "converted"
 
-    args: tuple[object, ...] = tuple(Explodes() for _ in range(33))
+    args: tuple[object, ...] = tuple(Recording() for _ in range(33))
     assert record_message(logger.info("%s", *args)) == "<message formatting failed>", (
         'record_message(logger.info("%s", *args)) == "<message... should hold'
+    )
+    assert not conversions, (
+        "the argument-count guard must run before any argument converts"
     )

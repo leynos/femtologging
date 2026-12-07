@@ -404,7 +404,8 @@ Proposed `rust_extension/tests/features/message_accounting.feature`, bound by
 `rust_extension/src/message_interpolation/tests/behaviour.rs` so private
 production helpers need no public export, and
 `tests/features/message_interpolation.feature`, bound by
-`tests/test_message_interpolation_bdd.py`, include these acceptance scenarios:
+`tests/steps/test_message_interpolation_steps.py`, include these acceptance
+scenarios:
 
 ```gherkin
 Feature: Bounded message accounting
@@ -591,7 +592,7 @@ UV_CONFIG_FILE="$PWD/.github/uv-test-util.toml" uv run --locked pytest -q tests/
 UV_CONFIG_FILE="$PWD/.github/uv-test-util.toml" uv run --locked pytest -q tests/test_message_entrypoints.py
 UV_CONFIG_FILE="$PWD/.github/uv-test-util.toml" uv run --locked pytest -q tests/test_message_interpolation_properties.py
 UV_CONFIG_FILE="$PWD/.github/uv-test-util.toml" uv run --locked pytest -q tests/test_message_interpolation_failures.py
-UV_CONFIG_FILE="$PWD/.github/uv-test-util.toml" uv run --locked pytest -q tests/test_message_interpolation_bdd.py
+UV_CONFIG_FILE="$PWD/.github/uv-test-util.toml" uv run --locked pytest -q tests/steps/test_message_interpolation_steps.py
 ```
 
 Acceptance requires non-zero intended test counts, all cases passing, reviewed
@@ -644,15 +645,18 @@ generated coverage replaced it. No proof machinery, logging framework, or
 unrelated refactor was added, and modules were trimmed to stay within the
 400-line cap.
 
-Compare implementation changes to baseline
-`f77b4c2bc3ef947f0c7fccaac5211ca521582bb7`, excluding every ExecPlan from all
+Compare implementation changes to the live target
+`7161008a247d9d67115cf1cd376de401d5c2cf32`, excluding every ExecPlan from all
 counts. Use `git diff --numstat BASE -- . ':!docs/execplans/**'` and
 `git diff --name-only BASE -- . ':!docs/execplans/**'`, substituting that SHA.
-Count additions plus deletions (churn), including staged/unstaged work and new
-files after staging them for review. Classify whole files once: source, tests,
-features, snapshots, and executable scripts are code; manifests, lockfiles, and
-declarative settings are configuration; remaining guides/design prose are
-documentation. Generated lockfiles and snapshots are not excluded.
+The original planning baseline `f77b4c2bc3ef947f0c7fccaac5211ca521582bb7` is
+historical context only; measuring against it inflates every figure with the
+commits the target has since absorbed. Count additions plus deletions (churn),
+including staged/unstaged work and new files after staging them for review.
+Classify whole files once: source, tests, features, snapshots, and executable
+scripts are code; manifests, lockfiles, and declarative settings are
+configuration; remaining guides/design prose are documentation. Generated
+lockfiles and snapshots are not excluded.
 
 The surveyed implementation allows 40 code files/3,500 lines of code churn
 (about 2,800 expected plus 700 contingency for fixtures and file splitting), 4
@@ -871,6 +875,21 @@ contract, property generator, or gate to stay inside a tolerance.
   substitute. The status line was corrected to say the current assessment finds
   no outstanding defect and that earlier rounds did find production defects.
   The churn was re-measured at 54 code files and 6,660 lines.
+- [x] (2026-12-07) Formal review remediation. CodeRabbit's first ready-PR
+  review requested changes, all applied: the 32-argument tests now interpolate
+  distinct plain values in both styles, the 33-argument witness records that no
+  conversion ran, the empty-mapping case asserts the sentinel and error count,
+  the `UserString` test is renamed to match its path, the queued-ownership test
+  blocks on an earlier record and proves release while the target waits, the
+  BDD step compares the complete formatted line, and the support module's
+  file-wide Ruff suppression became one inline exemption. Documentation was
+  corrected for recursion limits, chunking versus output precedence, the live
+  churn baseline, the implemented BDD module, the logger module list, the
+  measurement command, the 0.2.0 migration guide, and the README status. The
+  Rust side gained a trybuild signature fixture, a const-context pin for
+  `failure_sentinel`, an unused `py` parameter removed from `read_bounded`, and
+  explicit rejection of message arguments and capture options in the non-Python
+  build with tests for each case.
 - [x] (2026-12-07) Maintainer decisions recorded. The maintainer authorized a
   budget exception raising the code line ceiling from 3,500 to 7,000 (the
   measured 6,672 lines are within it), accepted the scalar-order oracle as

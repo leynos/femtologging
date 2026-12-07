@@ -66,11 +66,12 @@ now splits responsibilities between:
 1. `mod.rs` — the public `FemtoLogger` surface, shared state, and PyO3 methods.
 2. `producer/mod.rs` — producer-path level checks, filter evaluation, handler
    snapshotting, and dispatch. The logging entry points (`log`,
-   `log_with_metadata`, `log_with_explicit_metadata`) live in
-   `producer/entry.rs`, the invalid-context diagnostic in
-   `producer/drop_diagnostic.rs`, admission classification in
-   `producer/admission.rs`, and the handler-filter chain in
-   `producer/handler_filters.rs`.
+   `log_with_metadata`) live in `producer/entry.rs`, the invalid-context
+   diagnostic in `producer/drop_diagnostic.rs`, admission classification in
+   `producer/admission.rs`, the handler-filter chain in
+   `producer/handler_filters.rs`, and `producer/boundary.rs` materializes
+   Python message calls after the level gate, applies the message-format-error
+   and truncation counters, and hands owned text to `log_record_with_capture`.
 3. `worker.rs` — the logger's construction path: it resolves the shared pool
    and stores the shard the logger was assigned.
 4. `dispatcher/mod.rs` — the process-wide pool of dispatch shards, its fallible
@@ -90,6 +91,11 @@ now splits responsibilities between:
    single shard and has no pool to hold a list of them. Including the module
    there would leave it with no caller, and the Loom Clippy lane denies
    warnings.
+7. `message_interpolation/` — the bounded Python message boundary: template and
+   output byte accounting, Python interpolation operations, caller-thread
+   guards, and the materializer that hands owned text to the producer. See
+   [the developer guide](developers-guide.md#bounded-python-message-interpolation)
+   for the contract and its evidence.
 
 The split matters beyond file size: shard cardinality is now a property of the
 machine rather than of the logger count, so `dispatcher/mod.rs` is where the
