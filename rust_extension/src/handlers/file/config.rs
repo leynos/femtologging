@@ -10,6 +10,9 @@
 use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
+// Only the test-only `TestConfig` names the batch bound; production
+// construction uses the worker's default.
+#[cfg(any(test, feature = "test-util"))]
 use crate::handlers::batching::BatchConfig;
 
 /// Default bounded channel capacity for `FemtoFileHandler`.

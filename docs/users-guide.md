@@ -672,6 +672,17 @@ default is one second. It limits both calls that wait for the worker:
 - `close()` stops accepting records and waits, up to the same timeout, for the
   worker to write what is already queued. If the time runs out, `close()`
   returns anyway and the worker goes on writing to the stream in the background.
+
+The stream worker also groups records that are already queued when it wakes and
+submits them with one vectored write. This changes when a record becomes
+visible, not what is written: output keeps logging order and the exact bytes
+each record always produced. A batch is cut at every `flush()` request, so an
+acknowledged flush still covers every record logged before it, and a run of
+records with no flush between them is followed by one automatic flush. That
+means a record may wait until the drain that collected it submits the whole
+group, rather than being flushed on its own. A lone record is unaffected: the
+worker only groups what is already waiting when it wakes, so light traffic
+still writes each record as it arrives.
   `close()` returns `None` in both cases, so the result does not show which
   happened.
 
@@ -702,7 +713,22 @@ with open("app.log", encoding="utf-8") as log_file:
 
 `FemtoFileHandler(path, capacity=1024, flush_interval=1, policy="drop")`
 appends to `path`, creating it if needed. `flush_interval` counts _records_,
-not seconds: the worker flushes the file after that many writes.
+not seconds: the worker flushes the file after that many completed writes.
+
+The worker groups records that are already queued when it wakes and submits
+them with one vectored write, so a burst costs far fewer write calls than a
+record-at-a-time loop. The grouping changes neither the recorded bytes nor the
+flush points: every record still appears once, in logging order, with the
+trailing newline it always had, and a periodic flush still occurs after exactly
+`flush_interval` completed records. No delay is added to a lone record: the
+grouping only collects what is already waiting.
+
+`flush()` keeps its meaning. A `True` result acknowledges that the worker has
+written everything queued before the call and flushed the underlying file; it
+does not promise that the storage device has made those bytes durable. A record
+that the operating system rejects is dropped with a warning on standard error,
+and the worker continues with the next record rather than retrying a failing
+one forever.
 
 `policy` decides what happens when the handler's queue is full:
 

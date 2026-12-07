@@ -1034,10 +1034,27 @@ batches rather than one by one.
 
 [ADR 0004](./adrs/adr-0004-batching-optimizations-in-consumer-threads.md)
 formalizes the analysis of batching strategies. The chosen direction is
-drain-loop batching with `crossbeam-channel` `try_recv()` (Option A). Vectored
-scatter-gather I/O for file and stream handlers (Option C) is deferred until
-`write_all_vectored` is stable. Drain-loop batching preserves zero added
-latency under light traffic while amortizing I/O costs under sustained load.
+drain-loop batching with `crossbeam-channel` `try_recv()` (Option A). Drain-loop
+batching preserves zero added latency under light traffic while amortizing I/O
+costs under sustained load.
+
+Roadmap item 2.3.4 extends that choice to real writes. The file and stream
+workers collect a drained batch into a bounded segment — at most 64 records and
+256 KiB of completed formatted bytes — and submit it through stable
+`Write::write_vectored` via the completion helper in
+`rust_extension/src/handlers/batch_io.rs`. The helper advances by the accepted
+byte count rather than replaying a prefix, so a short write is safe on writers
+that implement only the scalar fallback as well as on real files. The earlier
+plan to buffer a contiguous `Vec<u8>` and call `write_all` was superseded before
+implementation; `write_all_vectored` remains unstable and is not used.
+
+A file rotation strategy that inspects each record keeps the per-record path:
+`RotationStrategy::groups_records()` defaults to `false`, and only `NoRotation`
+opts into grouped submission. Periodic file flushing still counts completed
+records, so the flush points are identical to the per-record path. The stream
+handler makes each nonempty segment visible with one automatic flush, which
+means a record may wait until the drain that collected it submits the segment.
+HTTP, socket, and logger-dispatch batching remain separate roadmap items.
 
 Dynamic filtering, while a desirable feature for operational flexibility, also
 has performance implications. If filters are complex or numerous, evaluating

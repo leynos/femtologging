@@ -1,7 +1,4 @@
-//! Test-only prototype for vectored byte submission.
-//!
-//! EP-M2 will integrate this helper with the file and stream workers. Until
-//! then, only its contract tests compile it; production workers do not use it.
+//! Vectored byte submission shared by the file and stream workers.
 //!
 //! A drained batch of records is a sequence of formatted lines. Submitting them
 //! with one [`Write::write_vectored`] call lets a writer that supports scatter-
@@ -189,6 +186,136 @@ pub(crate) fn write_vectored_all<W: Write + ?Sized>(
         }
     }
     Submission::Complete
+}
+
+/// Maximum records one formatted segment retains before it is submitted.
+///
+/// The drain bound already caps a batch at [`DEFAULT_BATCH_CAPACITY`] commands,
+/// but flushes split those batches and a caller may configure a larger drain,
+/// so the segment carries its own record ceiling.
+///
+/// [`DEFAULT_BATCH_CAPACITY`]: super::batching::DEFAULT_BATCH_CAPACITY
+pub(crate) const MAX_SEGMENT_RECORDS: usize = 64;
+
+/// Maximum completed formatted bytes one segment retains.
+///
+/// Peak formatted storage is therefore one bounded segment plus the single
+/// record currently being formatted. An oversized record is still valid: it is
+/// submitted alone rather than split or rejected.
+pub(crate) const MAX_SEGMENT_BYTES: usize = 256 * 1024;
+
+/// Bounded group of formatted lines awaiting one submission.
+///
+/// Each line already carries the trailing newline the handler has always
+/// written, so the bytes a segment submits are exactly the bytes the per-record
+/// path produced.
+#[derive(Default)]
+pub(crate) struct Segment {
+    /// Formatted lines in record order.
+    lines: Vec<Vec<u8>>,
+    /// Total bytes across `lines`.
+    bytes: usize,
+}
+
+impl Segment {
+    /// Create an empty segment.
+    pub(crate) const fn new() -> Self {
+        Self {
+            lines: Vec::new(),
+            bytes: 0,
+        }
+    }
+
+    /// Report whether the segment holds no records.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+
+    /// Return the number of records held.
+    pub(crate) fn len(&self) -> usize {
+        self.lines.len()
+    }
+
+    /// Try to retain `line`, honouring `record_cap` and the byte ceiling.
+    ///
+    /// An empty segment always accepts the line, so one record larger than the
+    /// byte ceiling is still submitted — alone, as its own segment. Otherwise a
+    /// line that would exceed either bound is handed back for the caller to
+    /// retry after submitting the current segment.
+    ///
+    /// # Errors
+    ///
+    /// Returns the line unchanged when the segment is full.
+    pub(crate) fn push(&mut self, line: Vec<u8>, record_cap: usize) -> Result<(), Vec<u8>> {
+        let is_full = self.lines.len() >= record_cap;
+        let would_overflow = !self.lines.is_empty() && self.bytes + line.len() > MAX_SEGMENT_BYTES;
+        if is_full || would_overflow {
+            return Err(line);
+        }
+        self.bytes += line.len();
+        self.lines.push(line);
+        Ok(())
+    }
+
+    /// Remove and return the buffered lines, leaving the segment empty.
+    pub(crate) fn take(&mut self) -> Vec<Vec<u8>> {
+        self.bytes = 0;
+        std::mem::take(&mut self.lines)
+    }
+}
+
+/// Outcome of submitting one segment.
+#[derive(Debug)]
+pub(crate) struct SegmentOutcome {
+    /// Records whose bytes, including the newline, were all accepted.
+    pub(crate) completed_records: usize,
+    /// First terminal error, if any record was discarded.
+    pub(crate) first_error: Option<io::Error>,
+}
+
+/// Submit every record, discarding each record that fails and resuming at its
+/// successor.
+///
+/// Bytes a writer accepted before an error are never replayed, and the failing
+/// record's remainder is dropped rather than retried, so a persistently failing
+/// writer terminates after at most one attempt per record. The caller decides
+/// how to warn and whether a flush follows; completed records are reported so
+/// periodic flushing counts only whole records.
+pub(crate) fn submit_segment<W: Write + ?Sized>(
+    writer: &mut W,
+    lines: &[Vec<u8>],
+) -> SegmentOutcome {
+    let mut completed_records = 0;
+    let mut first_error = None;
+    let mut start = 0;
+    while let Some(remaining) = lines.get(start..) {
+        if remaining.is_empty() {
+            break;
+        }
+        match write_vectored_all(writer, remaining) {
+            Submission::Complete => {
+                completed_records += remaining.len();
+                break;
+            }
+            Submission::Failed {
+                records_written,
+                error,
+                ..
+            } => {
+                completed_records += records_written;
+                // Keep the first error for the caller's warning; later failures
+                // in the same segment are consequences of the same fault.
+                first_error.get_or_insert_with(|| io::Error::from(error));
+                // Discard exactly the unfinished record and resume at its
+                // successor, whatever prefix of it the writer accepted.
+                start += records_written + 1;
+            }
+        }
+    }
+    SegmentOutcome {
+        completed_records,
+        first_error,
+    }
 }
 
 #[cfg(test)]

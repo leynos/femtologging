@@ -1,0 +1,11 @@
+# serializer version: 1
+# name: test_message_only_output_matches_snapshot
+  '''
+  core [INFO] plain
+  core [INFO] 
+  core [INFO] unicode — café 你好
+  core [INFO] embedded\nnewline
+  core [INFO] trailing spaces   
+  
+  '''
+# ---

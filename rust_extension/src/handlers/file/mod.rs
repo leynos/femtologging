@@ -15,6 +15,7 @@
 mod builder_options;
 mod config;
 mod flush;
+mod flush_tracker;
 mod handler_impl;
 mod io_utils;
 pub(crate) mod policy;

@@ -12,8 +12,6 @@ use thiserror::Error;
 
 use crate::handler::FemtoHandlerTrait;
 
-// EP-M2 prototype: only the contract tests call this helper until integration.
-#[cfg(test)]
 pub(crate) mod batch_io;
 pub(crate) mod batching;
 mod builder_macros;

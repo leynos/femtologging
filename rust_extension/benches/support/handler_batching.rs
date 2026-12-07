@@ -9,14 +9,28 @@
 //! acknowledged flush. Timing therefore covers the work a caller can observe —
 //! formatting, submission, and the flush that makes it durable — rather than
 //! the far cheaper cost of enqueueing records a worker has not yet touched.
-//! Worker startup, file creation, record generation, and cleanup all happen
+//! Worker startup, sink creation, record generation, and cleanup all happen
 //! outside the timed region.
+//!
+//! Both arms write to real operating-system sinks, because a counting writer
+//! answers a different question. The file arm uses the production
+//! `BufWriter<File>` stack over a temporary file, with a counting layer beneath
+//! the buffer so trait calls and underlying writes are reported separately: a
+//! `BufWriter` coalesces bytes regardless of how many `write` calls it sees, so
+//! fewer trait calls alone would prove nothing. The stream arm uses a Unix
+//! socket pair with a draining reader thread, so the writer's `write_vectored`
+//! reaches the operating system rather than a stub.
 
 #![cfg(feature = "test-util")]
 
 use std::{
-    io::{self, BufWriter, Write},
-    sync::Arc,
+    fs::{File, OpenOptions},
+    io::{self, BufWriter, Read, Seek, SeekFrom, Write},
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -29,39 +43,44 @@ use criterion::{BenchmarkId, Criterion, Throughput};
 /// Records enqueued per measured iteration.
 ///
 /// Large enough that drain batching has a queue to collect, small enough that a
-/// sample still completes quickly on an unoptimized test build.
+/// sample still completes quickly on a debug-built worker.
 const RECORDS_PER_ITERATION: usize = 256;
 
 /// Declared workload message sizes in bytes.
 const MESSAGE_SIZES: &[usize] = &[32, 256, 4096];
 
 /// Queue capacity shared by both handler arms so only the drain bound differs.
-const QUEUE_CAPACITY: usize = 1024;
+const QUEUE_CAPACITY: usize = 4096;
 
 /// File periodic-flush interval for the acceptance workload.
 ///
 /// The default of 1 flushes every record and hides most batching gains; the
-/// plan keeps that default and publishes it as a separate control rather than
-/// changing it.
+/// plan keeps that default and publishes interval 1 as a separate control
+/// rather than changing it.
 const FILE_FLUSH_INTERVAL: usize = 64;
 
-/// Report a setup or submission error at Criterion's non-fallible boundary.
-///
-/// Invalid benchmark runs must fail rather than contribute timing samples.
+/// Logger name every benchmark record is logged from.
+const BENCH_LOGGER: &str = "bench";
+
+/// Bytes the default formatter prepends to every message from `BENCH_LOGGER`.
+const FORMAT_PREFIX_BYTES: usize = "bench [INFO] ".len();
+
+/// Criterion callbacks cannot return setup errors, so this named helper is the
+/// single panic boundary for an invalid benchmark environment.
 ///
 /// # Examples
 ///
 /// ```ignore
-/// let directory = expect_bench(tempfile::tempdir(), "benchmark directory");
+/// bench_ok(OpenOptions::new().open(path), "opening the benchmark log");
 /// ```
-fn expect_bench<T, E: std::fmt::Debug>(result: Result<T, E>, context: &str) -> T {
+fn bench_ok<T, E: std::fmt::Debug>(result: Result<T, E>, context: &str) -> T {
     match result {
         Ok(value) => value,
         Err(error) => panic!("{context}: {error:?}"),
     }
 }
 
-/// Build a payload of `len` ASCII bytes.
+/// Build a payload of exactly `len` ASCII bytes.
 fn payload(len: usize, suffix: usize) -> String {
     let mut message = format!("record-{suffix:06}-");
     while message.len() < len {
@@ -72,15 +91,11 @@ fn payload(len: usize, suffix: usize) -> String {
 }
 
 /// Enqueue `count` records then flush, returning whether the flush succeeded.
-///
-/// The records are generated before the loop body's timed work only in the
-/// sense that formatting happens on the worker; the caller's own enqueue cost
-/// is part of what a producer observes, so it stays inside the measured region.
 fn drive_records(handler: &dyn FemtoHandlerTrait, count: usize, record_len: usize) -> bool {
     for index in 0..count {
         let message = payload(record_len, index);
-        let record = FemtoLogRecord::new("bench", FemtoLevel::Info, &message);
-        expect_bench(
+        let record = FemtoLogRecord::new(BENCH_LOGGER, FemtoLevel::Info, &message);
+        bench_ok(
             handler.handle(record),
             "the benchmark queue must accept every record",
         );
@@ -88,11 +103,106 @@ fn drive_records(handler: &dyn FemtoHandlerTrait, count: usize, record_len: usiz
     handler.flush()
 }
 
-/// Time `iterations` bursts against a freshly built handler.
+/// Expected formatted bytes for `iterations` bursts of `record_len` messages.
+fn expected_bytes(iterations: u64, record_len: usize) -> u64 {
+    iterations * RECORDS_PER_ITERATION as u64 * (FORMAT_PREFIX_BYTES + record_len + 1) as u64
+}
+
+/// A file that counts the writes and bytes that reach it.
 ///
-/// The handler is built once per sample so worker startup and sink creation sit
-/// outside the timed loop, while each burst includes its own acknowledged
-/// flush.
+/// The counter sits beneath the handler's `BufWriter`, so it reports the writes
+/// that survive buffering rather than the calls the worker made.
+struct CountingFile {
+    /// The real file receiving the bytes.
+    file: File,
+    /// Writes that reached the file.
+    writes: Arc<AtomicUsize>,
+    /// Bytes that reached the file.
+    bytes: Arc<AtomicUsize>,
+}
+
+impl Write for CountingFile {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.writes.fetch_add(1, Ordering::Relaxed);
+        let written = self.file.write(buf)?;
+        self.bytes.fetch_add(written, Ordering::Relaxed);
+        Ok(written)
+    }
+
+    fn write_vectored(&mut self, bufs: &[io::IoSlice<'_>]) -> io::Result<usize> {
+        self.writes.fetch_add(1, Ordering::Relaxed);
+        let written = self.file.write_vectored(bufs)?;
+        self.bytes.fetch_add(written, Ordering::Relaxed);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl Seek for CountingFile {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        self.file.seek(pos)
+    }
+}
+
+/// Counters read back after a timed run.
+#[derive(Clone, Default)]
+struct Counters {
+    /// Writes that reached the underlying sink.
+    writes: Arc<AtomicUsize>,
+    /// Bytes that reached the underlying sink.
+    bytes: Arc<AtomicUsize>,
+}
+
+impl Counters {
+    /// Return `(writes, bytes)` observed so far.
+    fn snapshot(&self) -> (usize, usize) {
+        (
+            self.writes.load(Ordering::Relaxed),
+            self.bytes.load(Ordering::Relaxed),
+        )
+    }
+}
+
+/// Build a file handler over a real temporary file with the production stack.
+fn build_file_handler(path: &Path, batch_capacity: usize, counters: &Counters) -> FemtoFileHandler {
+    let file = bench_ok(
+        OpenOptions::new().create(true).append(true).open(path),
+        "opening the benchmark log file",
+    );
+    let counting = CountingFile {
+        file,
+        writes: Arc::clone(&counters.writes),
+        bytes: Arc::clone(&counters.bytes),
+    };
+    let mut test_config = TestConfig::new(BufWriter::new(counting), DefaultFormatter);
+    test_config.capacity = QUEUE_CAPACITY;
+    test_config.flush_interval = FILE_FLUSH_INTERVAL;
+    test_config.overflow_policy = OverflowPolicy::Block;
+    test_config.batch = bench_ok(
+        BatchConfig::new(batch_capacity),
+        "the benchmark batch capacity is non-zero",
+    );
+    FemtoFileHandler::with_writer_for_test(test_config)
+}
+
+/// Build a stream handler over an OS-backed writer.
+fn build_stream_handler<W>(writer: W, batch_capacity: usize) -> FemtoStreamHandler
+where
+    W: Write + Send + 'static,
+{
+    let config = StreamHandlerConfig::default()
+        .with_capacity(QUEUE_CAPACITY)
+        .with_batch(bench_ok(
+            BatchConfig::new(batch_capacity),
+            "the benchmark batch capacity is non-zero",
+        ));
+    FemtoStreamHandler::with_test_config(writer, DefaultFormatter, config)
+}
+
+/// Time `iterations` bursts against a handler built once per sample.
 fn time_bursts<H, Build>(iterations: u64, record_len: usize, build: Build) -> Duration
 where
     H: FemtoHandlerTrait,
@@ -110,97 +220,105 @@ where
     elapsed
 }
 
-/// Build a file handler over a real temporary file with the production stack.
-fn build_file_handler(batch_capacity: usize) -> FemtoFileHandler {
-    // The owned temporary file supplies the write capability and removes its
-    // path when the worker drops it, outside the measured interval.
-    let file = expect_bench(tempfile::NamedTempFile::new(), "benchmark log file");
-    let mut test_config = TestConfig::new(BufWriter::new(file), DefaultFormatter);
-    test_config.capacity = QUEUE_CAPACITY;
-    test_config.flush_interval = FILE_FLUSH_INTERVAL;
-    test_config.overflow_policy = OverflowPolicy::Block;
-    test_config.batch = expect_bench(
-        BatchConfig::new(batch_capacity),
-        "the benchmark batch capacity is non-zero",
-    );
-    FemtoFileHandler::with_writer_for_test(test_config)
-}
-
-/// Build a stream handler over a non-terminal counting sink.
-fn build_stream_handler(sink: CountingSink, batch_capacity: usize) -> FemtoStreamHandler {
-    let config = StreamHandlerConfig::default()
-        .with_capacity(QUEUE_CAPACITY)
-        .with_batch(expect_bench(
-            BatchConfig::new(batch_capacity),
-            "non-zero batch capacity",
-        ));
-    FemtoStreamHandler::with_test_config(sink, DefaultFormatter, config)
-}
-
 /// Benchmark the file handler writing to a real file on the normal filesystem.
 pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
     let mut group = c.benchmark_group("handler_batching_file");
+    group.sample_size(20);
     group.throughput(Throughput::Elements(RECORDS_PER_ITERATION as u64));
     for &record_len in MESSAGE_SIZES {
         let id = format!("records_{record_len}_bytes");
         group.bench_with_input(BenchmarkId::new("file", &id), &record_len, |b, &len| {
             b.iter_custom(|iterations| {
-                time_bursts(iterations, len, || build_file_handler(batch_capacity))
+                let counters = Counters::default();
+                let dir = bench_ok(
+                    tempfile::tempdir(),
+                    "creating the temporary directory for the benchmark",
+                );
+                let path = dir.path().join("batching.log");
+                let elapsed = time_bursts(iterations, len, || {
+                    build_file_handler(&path, batch_capacity, &counters)
+                });
+                let (writes, bytes) = counters.snapshot();
+                assert_eq!(
+                    bytes as u64,
+                    expected_bytes(iterations, len),
+                    "the file must receive every formatted byte (writes={writes})",
+                );
+                assert!(
+                    writes < (iterations as usize) * RECORDS_PER_ITERATION,
+                    "buffering must coalesce the worker's submissions: writes={writes}, \
+                     records={}",
+                    (iterations as usize) * RECORDS_PER_ITERATION,
+                );
+                bench_ok(dir.close(), "removing the benchmark directory");
+                elapsed
             });
         });
     }
     group.finish();
 }
 
-/// Benchmark the stream handler writing to a non-terminal sink.
+/// Read until the writer closes, returning `(bytes, reads)`.
+///
+/// A read error other than an interruption ends the drain: the benchmark has
+/// already asserted the byte count it expects, and a broken pipe would fail
+/// that assertion rather than needing a second report.
+fn drain_reader(reader: &mut impl Read) -> (usize, usize) {
+    let mut bytes = 0usize;
+    let mut reads = 0usize;
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(count) => {
+                bytes += count;
+                reads += 1;
+            }
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    (bytes, reads)
+}
+
+/// Benchmark the stream handler writing to an OS-backed pipe.
+#[cfg(unix)]
 pub fn stream_workloads(c: &mut Criterion, batch_capacity: usize) {
+    use std::os::unix::net::UnixStream;
+    use std::thread;
+
     let mut group = c.benchmark_group("handler_batching_stream");
+    group.sample_size(20);
     group.throughput(Throughput::Elements(RECORDS_PER_ITERATION as u64));
     for &record_len in MESSAGE_SIZES {
         let id = format!("records_{record_len}_bytes");
         group.bench_with_input(BenchmarkId::new("stream", &id), &record_len, |b, &len| {
             b.iter_custom(|iterations| {
-                time_bursts(iterations, len, || {
-                    build_stream_handler(CountingSink::default(), batch_capacity)
-                })
+                let (writer, mut reader) = bench_ok(
+                    UnixStream::pair(),
+                    "creating a socket pair for the benchmark",
+                );
+                let drain = thread::spawn(move || drain_reader(&mut reader));
+                let elapsed = time_bursts(iterations, len, || {
+                    build_stream_handler(writer, batch_capacity)
+                });
+                let (bytes, reads) = bench_ok(drain.join(), "the draining reader must finish");
+                assert_eq!(
+                    bytes as u64,
+                    expected_bytes(iterations, len),
+                    "the stream must receive every formatted byte (reads={reads})",
+                );
+                elapsed
             });
         });
     }
     group.finish();
 }
 
-/// Sink that accepts and discards bytes, counting calls for diagnostics.
-#[derive(Clone, Default)]
-struct CountingSink {
-    /// Shared counters so a test thread can read them after the worker stops.
-    counters: Arc<std::sync::Mutex<SinkCounters>>,
-}
-
-/// Write and flush call counts for one sink.
-#[derive(Default)]
-struct SinkCounters {
-    /// Number of `write` calls.
-    writes: usize,
-    /// Number of `flush` calls.
-    flushes: usize,
-}
-
-impl Write for CountingSink {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        // Recover from poisoning: the counters remain valid data.
-        self.counters
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .writes += 1;
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        // Recover from poisoning: the counters remain valid data.
-        self.counters
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .flushes += 1;
-        Ok(())
-    }
+/// Benchmark the stream handler writing to an OS-backed pipe (non-Unix stub).
+#[cfg(not(unix))]
+pub fn stream_workloads(c: &mut Criterion, _batch_capacity: usize) {
+    // The acceptance workload is defined on Linux; other hosts keep the target
+    // buildable but publish no stream result.
+    let _ = c;
 }

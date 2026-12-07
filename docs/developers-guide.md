@@ -1142,6 +1142,76 @@ otherwise separate, and this ordering is a shared contract rather than an
 incidental similarity; the protocol concerns crossbeam channels, not either
 transport. A change to the helper affects both handlers.
 
+### Batched handler writes and partial-progress conventions
+
+The file and stream workers share two modules:
+
+- `rust_extension/src/handlers/batching.rs` owns `BatchConfig` and
+  `recv_batch`. The first command arrives by blocking receive; further commands
+  are taken only while the channel is nonempty, so batching adds no dwell time.
+  `BatchConfig::DEFAULT` is available in constant position for worker
+  configuration.
+- `rust_extension/src/handlers/batch_io.rs` owns `Segment`, `submit_segment`,
+  and `write_vectored_all`. A segment retains at most 64 formatted lines and
+  256 KiB, so peak formatted storage is one bounded segment plus the record
+  being formatted. An oversized record is valid and is submitted alone.
+
+`write_vectored_all` must never replay an accepted byte. It offers at most 64
+nonempty slices per call, advances a cursor of (record index, byte offset) by
+the count the writer reports, retries `Interrupted` without advancing, and maps
+zero progress with bytes remaining to `WriteZero`. Other errors, including
+`WouldBlock`, are returned rather than retried.
+
+`submit_segment` applies the per-record best-effort rule. On a terminal error it
+drops exactly the unfinished record — whatever prefix of it the writer
+accepted — warns once through the handler's existing path, and resumes at that
+record's successor. Bytes before the failure are never rolled back or replayed,
+so a persistently failing writer terminates after at most one attempt per
+record.
+
+Both conventions are easy to break silently, so two kinds of test guard them:
+`rust_extension/src/handlers/batch_io_tests.rs` compares the helper against a
+flattened-byte oracle with proptest over short-write and interruption schedules,
+and `rust_extension/src/handlers/file/worker_grouping_tests.rs` pins the flush
+points, rotation permission, and error resumption with rstest tables. A cursor
+seeded from the wrong position duplicates bytes and fails the oracle; counting
+one submission as one record fails the flush-point table.
+
+`RotationStrategy::groups_records()` is the permission that lets the file worker
+group records. Its default is `false`, which keeps the per-record path where
+`before_write` precedes each record's write; only `NoRotation` returns `true`.
+A new strategy must not opt in unless its `before_write` is genuinely free of
+record-dependent side effects.
+
+### Reproducible handler batching benchmarks
+
+The two entrypoints share `rust_extension/benches/support/handler_batching.rs`
+and register identical benchmark IDs, differing only in the drain capacity
+passed to that support code:
+
+```bash
+cargo bench --manifest-path rust_extension/Cargo.toml \
+  --no-default-features --features python,test-util \
+  --bench handler_batching_single -- --save-baseline single-pair-1
+cargo bench --manifest-path rust_extension/Cargo.toml \
+  --no-default-features --features python,test-util \
+  --bench handler_batching -- --baseline single-pair-1
+```
+
+The file arm writes through the production `BufWriter<File>` stack over a real
+temporary file, with a counting layer beneath the buffer so wrapper calls and
+underlying writes are reported separately; a `BufWriter` coalesces either way,
+so fewer trait calls alone would not establish fewer system calls. The stream
+arm uses a Unix socket pair with a draining reader thread so `write_vectored`
+reaches the operating system. Both arms assert the exact number of formatted
+bytes outside the timed region, and each sample creates and removes its own
+temporary directory.
+
+Criterion only compares benchmarks registered under the same ID, which is why
+the two entrypoints differ by capacity rather than by name. Alternate the order
+between comparison pairs and keep each pair's output before the next run
+overwrites it.
+
 ### Timed rotation boundary
 
 `TimedFileRotationStrategy`
