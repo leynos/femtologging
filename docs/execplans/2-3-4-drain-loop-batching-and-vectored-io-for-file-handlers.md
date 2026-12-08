@@ -243,6 +243,25 @@ milestone. If a later design introduces a pure contractual kernel requiring
 proof, seek approval for a revised milestone with its exact verification
 command, executable bridge, satisfiable premises, and negative control.
 
+D7 (2026-12-07, implemented): represent the accepted prefix as a `Cursor` of
+(record index, byte offset) rather than as a separate byte count. D3 asked for
+"the accepted-byte prefix, completed-record count, and first unfinished record
+index"; `Submission::Failed` returns the completed-record count, the first
+unfinished record index, and that record's accepted offset. The byte count is
+derivable from the cursor and the segment, and carrying both would create two
+accounts of one position that could disagree. The worker consumes record
+granularity only: it drops the unfinished record and resumes at its successor.
+
+D8 (2026-12-07, implemented): the acceptance benchmark adds a preloaded, gated
+saturated-consumer case as EP-M4 specifies, alongside the end-to-end producer
+case. `benches/support/handler_batching_gated.rs` closes a gate the worker must
+pass before its first write, enqueues a full burst, waits until the worker is
+provably blocked, starts timing, releases the gate, and stops at the flush
+acknowledgement. Without this case the measurement includes producer enqueue
+cost, which dominates at 256-byte records and hides the consumer-side effect
+batching exists to produce. The end-to-end case remains reported separately as
+a diagnostic.
+
 ## Verification plan
 
 The abstract input is a FIFO sequence of record and flush commands, a positive

@@ -1,0 +1,296 @@
+//! Preloaded, gated saturated-consumer benchmarks.
+//!
+//! The end-to-end workloads time a producer enqueueing a burst and waiting for
+//! the acknowledged flush, so producer cost is part of the measurement and can
+//! dominate it. This module isolates the consumer instead, which is the
+//! question drain-loop batching actually answers:
+//!
+//! 1. Close a gate the worker must pass through before its first write.
+//! 2. Enqueue a full burst while the worker is held at the gate.
+//! 3. Wait until the worker is demonstrably blocked there.
+//! 4. Start timing, release the gate, and stop when the flush acknowledgement
+//!    arrives.
+//!
+//! Worker startup, sink creation, and record generation are outside the timed
+//! region, as the plan requires. Both entrypoints register the same IDs, so a
+//! saved baseline from capacity 1 compares directly with capacity 64.
+
+#![cfg(feature = "test-util")]
+
+use std::{
+    fs::OpenOptions,
+    io::{self, BufWriter, Seek, SeekFrom, Write},
+    sync::{Arc, Condvar, Mutex},
+    time::{Duration, Instant},
+};
+
+use _femtologging_rs::{FemtoHandlerTrait, FemtoLevel, FemtoLogRecord};
+use criterion::{BenchmarkId, Criterion, Throughput};
+
+use crate::support::{
+    BENCH_LOGGER, Counters, MESSAGE_SIZES, RECORDS_PER_ITERATION, bench_ok, build_stream_handler,
+    counting_file, drain_reader, expected_bytes, file_handler_over, payload,
+};
+
+/// How long a test waits for the worker to reach or leave the gate.
+///
+/// Generous enough for a loaded host; a passing run reaches the gate almost
+/// immediately.
+const GATE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Shared state behind the gate.
+#[derive(Default)]
+struct GateState {
+    /// Whether the worker may pass.
+    is_open: bool,
+    /// Whether the worker has arrived at the gate since it was closed.
+    entered: bool,
+}
+
+/// A re-armable gate the worker blocks on before its first write.
+#[derive(Default)]
+struct Gate {
+    /// Open/entered state, guarded by one mutex.
+    state: Mutex<GateState>,
+    /// Signalled when the gate opens or the worker enters.
+    changed: Condvar,
+}
+
+impl Gate {
+    /// Create a gate that is initially open.
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(GateState {
+                is_open: true,
+                entered: false,
+            }),
+            changed: Condvar::new(),
+        }
+    }
+
+    /// Hold the next writer call until [`Gate::open`] runs.
+    fn close(&self) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.is_open = false;
+        state.entered = false;
+    }
+
+    /// Release every waiter and every later arrival.
+    fn open(&self) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.is_open = true;
+        self.changed.notify_all();
+    }
+
+    /// Block the caller until the gate opens, recording its arrival.
+    fn pass(&self) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.is_open {
+            return;
+        }
+        state.entered = true;
+        self.changed.notify_all();
+        while !state.is_open {
+            state = self
+                .changed
+                .wait(state)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+    }
+
+    /// Wait until the worker has arrived at a closed gate.
+    fn wait_entered(&self) -> bool {
+        let deadline = Instant::now() + GATE_TIMEOUT;
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while !state.entered {
+            let now = Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            let (next, _) = self
+                .changed
+                .wait_timeout(state, deadline - now)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state = next;
+        }
+        true
+    }
+}
+
+/// Writer that blocks on `gate` before delegating to its inner writer.
+struct GatedWriter<W> {
+    /// The real sink.
+    inner: W,
+    /// Gate the worker must pass before each write.
+    gate: Arc<Gate>,
+}
+
+impl<W> GatedWriter<W> {
+    /// Wrap `inner` so its writes pass through `gate`.
+    fn new(inner: W, gate: Arc<Gate>) -> Self {
+        Self { inner, gate }
+    }
+}
+
+impl<W: Write> Write for GatedWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.gate.pass();
+        self.inner.write(buf)
+    }
+
+    fn write_vectored(&mut self, bufs: &[io::IoSlice<'_>]) -> io::Result<usize> {
+        self.gate.pass();
+        self.inner.write_vectored(bufs)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+impl<W: Seek> Seek for GatedWriter<W> {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        self.inner.seek(pos)
+    }
+}
+
+/// Enqueue one burst at `record_len`, then time the consumer from release to
+/// acknowledged flush.
+fn time_gated_burst<H>(handler: &H, gate: &Gate, record_len: usize) -> Duration
+where
+    H: FemtoHandlerTrait,
+{
+    gate.close();
+    for index in 0..RECORDS_PER_ITERATION {
+        let message = payload(record_len, index);
+        bench_ok(
+            handler.handle(FemtoLogRecord::new(
+                BENCH_LOGGER,
+                FemtoLevel::Info,
+                &message,
+            )),
+            "the benchmark queue must accept every record",
+        );
+    }
+    assert!(
+        gate.wait_entered(),
+        "the worker never reached the closed gate within {GATE_TIMEOUT:?}",
+    );
+
+    std::thread::scope(|scope| {
+        let (result_tx, result_rx) = std::sync::mpsc::channel();
+        scope.spawn(move || {
+            let _sent = result_tx.send(handler.flush());
+        });
+        let start = Instant::now();
+        gate.open();
+        let is_acknowledged = bench_ok(
+            result_rx.recv_timeout(GATE_TIMEOUT),
+            "the worker must acknowledge the gated flush",
+        );
+        let elapsed = start.elapsed();
+        assert!(is_acknowledged, "the gated flush must be acknowledged");
+        elapsed
+    })
+}
+
+/// Benchmark the file handler's saturated consumer over a real file.
+pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
+    let mut group = c.benchmark_group("handler_batching_file_gated");
+    group.sample_size(50);
+    group.throughput(Throughput::Elements(RECORDS_PER_ITERATION as u64));
+    for &record_len in MESSAGE_SIZES {
+        let id = format!("records_{record_len}_bytes");
+        group.bench_with_input(BenchmarkId::new("file", &id), &record_len, |b, &len| {
+            b.iter_custom(|iterations| {
+                let counters = Counters::default();
+                let dir = bench_ok(
+                    tempfile::tempdir(),
+                    "creating the temporary directory for the benchmark",
+                );
+                let path = dir.path().join("batching-gated.log");
+                let file = bench_ok(
+                    OpenOptions::new().create(true).append(true).open(&path),
+                    "opening the benchmark log file",
+                );
+                let counting = counting_file(file, &counters);
+                let gate = Arc::new(Gate::new());
+                let writer = GatedWriter::new(BufWriter::new(counting), Arc::clone(&gate));
+                let handler = file_handler_over(writer, batch_capacity);
+
+                let mut elapsed = Duration::ZERO;
+                for _ in 0..iterations {
+                    elapsed += time_gated_burst(&handler, &gate, len);
+                }
+                drop(handler);
+                let (writes, bytes) = counters.snapshot();
+                assert_eq!(
+                    bytes as u64,
+                    expected_bytes(iterations, len),
+                    "the file must receive every formatted byte (writes={writes})",
+                );
+                bench_ok(dir.close(), "removing the benchmark directory");
+                elapsed
+            });
+        });
+    }
+    group.finish();
+}
+
+/// Benchmark the stream handler's saturated consumer over an OS pipe.
+#[cfg(unix)]
+pub fn stream_workloads(c: &mut Criterion, batch_capacity: usize) {
+    use std::os::unix::net::UnixStream;
+    use std::thread;
+
+    let mut group = c.benchmark_group("handler_batching_stream_gated");
+    group.sample_size(50);
+    group.throughput(Throughput::Elements(RECORDS_PER_ITERATION as u64));
+    for &record_len in MESSAGE_SIZES {
+        let id = format!("records_{record_len}_bytes");
+        group.bench_with_input(BenchmarkId::new("stream", &id), &record_len, |b, &len| {
+            b.iter_custom(|iterations| {
+                let (writer, mut reader) = bench_ok(
+                    UnixStream::pair(),
+                    "creating a socket pair for the benchmark",
+                );
+                let drain = thread::spawn(move || drain_reader(&mut reader));
+                let gate = Arc::new(Gate::new());
+                let gated = GatedWriter::new(writer, Arc::clone(&gate));
+                let handler = build_stream_handler(gated, batch_capacity);
+
+                let mut elapsed = Duration::ZERO;
+                for _ in 0..iterations {
+                    elapsed += time_gated_burst(&handler, &gate, len);
+                }
+                drop(handler);
+                let (bytes, reads) = bench_ok(drain.join(), "the draining reader must finish");
+                assert_eq!(
+                    bytes as u64,
+                    expected_bytes(iterations, len),
+                    "the stream must receive every formatted byte (reads={reads})",
+                );
+                elapsed
+            });
+        });
+    }
+    group.finish();
+}
+
+/// Benchmark the stream handler's saturated consumer (non-Unix stub).
+#[cfg(not(unix))]
+pub fn stream_workloads(c: &mut Criterion, _batch_capacity: usize) {
+    let _ = c;
+}

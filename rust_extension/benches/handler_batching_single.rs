@@ -18,6 +18,9 @@
 
 #[path = "support/handler_batching.rs"]
 mod support;
+// The preloaded, gated consumer case shares the end-to-end helpers.
+#[path = "support/handler_batching_gated.rs"]
+mod support_gated;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 
@@ -28,6 +31,8 @@ const BATCH_CAPACITY: usize = 1;
 fn benchmark_handler_batching_single(c: &mut Criterion) {
     support::file_workloads(c, BATCH_CAPACITY);
     support::stream_workloads(c, BATCH_CAPACITY);
+    support_gated::file_workloads(c, BATCH_CAPACITY);
+    support_gated::stream_workloads(c, BATCH_CAPACITY);
 }
 
 criterion_group!(benches, benchmark_handler_batching_single);
