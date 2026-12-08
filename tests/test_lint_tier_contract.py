@@ -53,6 +53,7 @@ _PYLINT_TOKENS: typ.Final = (
     "--from",
     "pylint==$(PYLINT_VERSION)",
     "pylint",
+    "--jobs=0",
 )
 _DF12_PYLINT_TOKENS: typ.Final = (
     "$(UV_ENV)",
@@ -66,6 +67,7 @@ _DF12_PYLINT_TOKENS: typ.Final = (
     "--with",
     "$(DF12_PYTHON_LINTS)",
     "pylint",
+    "--jobs=0",
     "--disable=all",
     "--load-plugins=df12_python_lints",
     "--enable=$(DF12_PYLINT_MESSAGES)",
@@ -125,7 +127,7 @@ _PYLINT_PYTHON_TOKENS: typ.Final = ("pypy@3.12",)
 # Pins with no CI counterpart to sync against; assert they stay pinned at all.
 _PINNED_REVISIONS: typ.Final = (
     ("PYLINT_VERSION", "4.0.7"),
-    ("DF12_PYTHON_LINTS_REF", "4cf41736cce2f7ba2778882a5c629c044568a0e5"),
+    ("DF12_PYTHON_LINTS_REF", "390ab091270cc3f70ac013deee8ed16f5180d802"),
     ("INTERROGATE_VERSION", "1.7.0"),
 )
 

@@ -3428,8 +3428,8 @@ its addendum records the addition of the docstring-coverage tier below.
    handling, and subprocess safety.
 4. **`df12-python-lints`** and its companion **`ambrleaks`** — run under
    CPython 3.14 so the house-rule parser stays ahead of the project's 3.12
-   syntax baseline. `df12-python-lints` is pinned to a specific commit of the
-   `v0.3.0` release and enables the message set
+   syntax baseline. `df12-python-lints` is pinned to the commit that stops
+   `--jobs` repeating each message once per worker, and enables the message set
    `R9101,C9102,R9103,R9104,C9105,C9106,C9107,R9108,R9109,R9110,R9111,R9112,C9112`.
    `ambrleaks` sweeps Syrupy `.ambr` snapshots under `tests` and
    `femtologging/unittests` for unredacted secrets.
@@ -3458,21 +3458,21 @@ make interrogate
 
 
 # Tier 3: Pylint under managed PyPy
-uv tool run --managed-python --python pypy@3.12 --from 'pylint==4.0.7' pylint \
+uv tool run --managed-python --python pypy@3.12 --from 'pylint==4.0.7' pylint --jobs=0 \
   femtologging tests scripts
 
 
 # Tier 4: df12-python-lints
 uv tool run --python 3.14 --from 'pylint==4.0.7' \
-  --with 'git+https://github.com/leynos/df12-python-lints.git@4cf41736cce2f7ba2778882a5c629c044568a0e5' \
-  pylint --disable=all --load-plugins=df12_python_lints \
+  --with 'git+https://github.com/leynos/df12-python-lints.git@390ab091270cc3f70ac013deee8ed16f5180d802' \
+  pylint --jobs=0 --disable=all --load-plugins=df12_python_lints \
   --enable=R9101,C9102,R9103,R9104,C9105,C9106,C9107,R9108,R9109,R9110,R9111,R9112,C9112 \
   femtologging tests scripts
 
 
 # Tier 4: ambrleaks (same df12-python-lints package, different entry point)
 uv tool run --python 3.14 \
-  --from 'git+https://github.com/leynos/df12-python-lints.git@4cf41736cce2f7ba2778882a5c629c044568a0e5' \
+  --from 'git+https://github.com/leynos/df12-python-lints.git@390ab091270cc3f70ac013deee8ed16f5180d802' \
   ambrleaks tests femtologging/unittests
 
 

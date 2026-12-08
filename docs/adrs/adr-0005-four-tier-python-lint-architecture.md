@@ -268,3 +268,12 @@ assertions live in `tests/makeutil_contract.py`.
 downloads the release binary for their architecture, verifies it against the
 matching `.sha256` file and installs it as `makeutil`. No Rust toolchain is
 required.
+
+## Addendum: parallel df12 pass (2026-12-07)
+
+The `df12-python-lints` pin in decision item 3 moved from the `v0.3.0` commit
+to commit `390ab091270cc3f70ac013deee8ed16f5180d802`. That revision registers
+the plugin's checkers idempotently, so a multi-worker Pylint run reports each
+message once instead of once per worker. Both Pylint passes now run with
+`--jobs=0` (every core); the enabled message set is unchanged. On a two-vCPU
+runner the df12 pass fell from 46.3 s to 33.6 s.
