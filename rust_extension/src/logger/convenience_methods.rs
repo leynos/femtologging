@@ -52,7 +52,11 @@ pub(crate) fn validate_message_call(
             "message arguments are not supported in this build",
         ));
     }
-    if exc_info.is_some() || matches!(stack_info, Some(true)) || extra.is_some() {
+    let capture_requested = matches!(
+        (exc_info, stack_info, extra),
+        (Some(_), _, _) | (_, Some(true), _) | (_, _, Some(_))
+    );
+    if capture_requested {
         return Err(pyo3::exceptions::PyNotImplementedError::new_err(
             "exc_info, stack_info and extra are not supported in this build",
         ));

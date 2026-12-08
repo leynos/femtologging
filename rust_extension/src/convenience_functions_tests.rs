@@ -305,6 +305,8 @@ fn invalid_merged_context_is_dropped_and_counted(unique_logger_name: LoggerName)
 }
 
 mod message_call_validation {
+    //! Tests for the message-call validation shared by every feature lane.
+
     use super::*;
     use crate::logger::convenience_methods::validate_message_call;
     use crate::message_style::MessageStyle;

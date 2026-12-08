@@ -356,6 +356,8 @@ pub(crate) const fn failure_sentinel() -> &'static str {
 
 #[cfg(test)]
 mod const_pins {
+    //! Const-context pins for crate-private `const fn`s.
+
     use super::failure_sentinel;
 
     /// Pins `failure_sentinel` as a `const fn`: losing the qualifier fails the
