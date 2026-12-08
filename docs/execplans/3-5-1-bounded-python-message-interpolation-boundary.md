@@ -607,19 +607,21 @@ test gates.
 
 **Authorized budget exception (2026-12-07).** Against the live target
 `7161008a247d9d67115cf1cd376de401d5c2cf32`, excluding ExecPlans, the candidate
-changes 54 code files with 6,672 lines of code churn. The maintainer authorized
+changes 57 code files with 6,935 lines of code churn. The maintainer authorized
 a budget exception raising the line ceiling from 3,500 to 7,000; the measured
-churn is within that ceiling. The 40-file guideline is also exceeded (54), and
+churn is within that ceiling. The 40-file guideline is also exceeded (57), and
 the same authorization accepts the measured overrun. Configuration (851 lines
-of 900) and documentation (209 lines of 500) remain within budget. Earlier
-measurements during the review rounds rose from 49 files/5,557 lines to this
-figure as repair rounds added their own witnesses; a comparison taken against
-the plan's original `f77b4c2b` baseline instead of the live target would
-inflate every figure with the target's own commits and must not be attributed
-to this PR.
+of 900) is within budget. Documentation is 272 lines of 500, but 9 files
+against the 6-file guideline; the extra files are the README and migration
+guide the formal review required, and no unrelated documentation was added.
+Earlier measurements during the review rounds rose from 49 files/5,557 lines
+through 54 files/6,880 lines to this figure as repair rounds added their own
+witnesses; a comparison taken against the plan's original `f77b4c2b` baseline
+instead of the live target would inflate every figure with the target's own
+commits and must not be attributed to this PR.
 
-**Spend.** Production sources account for 2,025 lines, below the survey's
-~2,800 production projection. The other 4,647 lines are tests, fixtures,
+**Spend.** Production sources account for 2,184 lines, below the survey's
+~2,800 production projection. The other 4,751 lines are tests, fixtures,
 feature files, snapshots, and the benchmark script. The spend is in-scope
 evidence: the plan's V1–V5 matrix plus the witnesses the hosted completeness
 assessment required (mapping-truthiness order, a non-string boundary, a
@@ -889,10 +891,16 @@ contract, property generator, or gate to stay inside a tolerance.
   Rust side gained a trybuild signature fixture, a const-context pin for
   `failure_sentinel`, an unused `py` parameter removed from `read_bounded`, and
   explicit rejection of message arguments and capture options in the non-Python
-  build with tests for each case.
+  build with tests for each case. The fixture's first form described
+  `FemtoLogger.log` without its positional `level` and used a stand-in type;
+  the incremental review caught that, and the fixture now mirrors the
+  level-first signature and pins `FemtoLogger::py_log` through an exact Rust
+  function pointer, with an in-crate test repeating the pin. The churn was
+  re-measured at 57 code files and 6,935 lines, within the authorized
+  7,000-line ceiling.
 - [x] (2026-12-07) Maintainer decisions recorded. The maintainer authorized a
   budget exception raising the code line ceiling from 3,500 to 7,000 (the
-  measured 6,672 lines are within it), accepted the scalar-order oracle as
+  measured 6,935 lines are within it), accepted the scalar-order oracle as
   substitute chunk evidence (D6), and accepted the indicative cost comparison
   (D7). The plan moves from BLOCKED to APPROVED. The branch was rebased onto
   the live target `7161008a` (main had advanced through PRs #720, #739, #755,
