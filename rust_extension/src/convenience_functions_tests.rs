@@ -314,6 +314,7 @@ mod signature_pin {
     use super::*;
     use crate::level::FemtoLevel;
 
+    /// The exact Rust signature of the production logger binding.
     type PyLogFn = fn(
         &FemtoLogger,
         Python<'_>,
