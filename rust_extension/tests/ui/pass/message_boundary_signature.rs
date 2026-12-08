@@ -25,6 +25,9 @@ struct LoggerLike;
 
 #[pymethods]
 impl LoggerLike {
+    // @codescene(disable:"Excess Number of Function Arguments") the fixture
+    // pins the public Python signature; grouping these parameters would stop
+    // it matching the API under test.
     #[pyo3(signature = (message, /, *args, message_style="%", exc_info=None, stack_info=false, extra=None))]
     fn log(
         &self,
