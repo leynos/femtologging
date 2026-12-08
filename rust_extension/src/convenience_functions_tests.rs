@@ -304,6 +304,34 @@ fn invalid_merged_context_is_dropped_and_counted(unique_logger_name: LoggerName)
     });
 }
 
+mod signature_pin {
+    //! Pins the production `FemtoLogger::py_log` Rust signature.
+    //!
+    //! The external trybuild fixture mirrors the Python-visible signature; this
+    //! in-crate pin names the production binding itself, so a parameter-order
+    //! or type drift fails here even when trybuild is not run.
+
+    use super::*;
+    use crate::level::FemtoLevel;
+
+    type PyLogFn = fn(
+        &FemtoLogger,
+        Python<'_>,
+        FemtoLevel,
+        &Bound<'_, pyo3::types::PyAny>,
+        &Bound<'_, pyo3::types::PyTuple>,
+        &str,
+        Option<&Bound<'_, pyo3::types::PyAny>>,
+        Option<bool>,
+        Option<&Bound<'_, pyo3::types::PyAny>>,
+    ) -> PyResult<Option<String>>;
+
+    #[test]
+    fn py_log_signature_pin() {
+        let _pin: PyLogFn = FemtoLogger::py_log;
+    }
+}
+
 mod message_call_validation {
     //! Tests for the message-call validation shared by every feature lane.
 
