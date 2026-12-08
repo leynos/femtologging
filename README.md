@@ -138,11 +138,12 @@ Femtologging 0.2.0 is in beta. The logging runtime, handlers, configuration
 APIs, and structured context are in place, and every example in this README and
 the guides is executed by the test suite. Logger methods accept a message,
 positional arguments, a single mapping, or a non-string message;
-`message_style` selects `%` (the default) or `{`. `$`-style layouts are not
-supported. The public API may still change before a stable release. Pin the
-version you depend on, and read the [changelog][changelog] and
-[migration guide][migration] when you upgrade. Journald and OpenTelemetry
-integrations are planned; see the [roadmap][roadmap].
+`message_style` selects `%` (the default) or `{`. These message features are
+available from the next release; the published 0.2.0b1 still accepts only a
+single string message. `$`-style layouts are not supported. The public API may
+still change before a stable release. Pin the version you depend on, and read
+the [changelog][changelog] and [migration guide][migration] when you upgrade.
+Journald and OpenTelemetry integrations are planned; see the [roadmap][roadmap].
 
 ______________________________________________________________________
 
