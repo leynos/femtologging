@@ -617,15 +617,31 @@ measure actual OS-backed sinks separately.
   ordering, capacity independence, captured stderr, subprocess with explicit
   environment and reopened file) and `tests/features/handler_batching.feature`
   with pytest-bdd steps. All eight Python cases pass.
-- [ ] EP-M4 measured improvement, documentation, and roadmap closure complete.
+- [ ] EP-M4 measured improvement, documentation, and roadmap closure complete
+  (BLOCKED on the acceptance decision recorded under Outcomes).
   Documentation now describes the implemented behaviour (users guide sections
   for file and stream writes, configuration-design batch-versus-queue
   distinction, ADR 0004 amendment, design section 5.4, developers-guide
-  partial-progress and benchmark sections). Benchmark evidence is pending a
-  quieter host: an initial paired run showed a strong stream improvement at 32
-  and 256 bytes but no significant file change at 256 bytes, with very wide
-  confidence intervals while other agents were compiling. Roadmap closure
-  remains open until the paired comparison is conclusive.
+  partial-progress and benchmark sections). The preloaded gated case D8 was
+  added and measured against a capacity-one baseline:
+  - Valid pair at host loads 23.9 and 18.2 (single first): file throughput
+    improvement +24.3% to +69.5% (time -41.0% to -17.0%, p < 0.05); stream
+    throughput +121.2% to +198.8% (time -66.5% to -54.8%, p < 0.05). Both
+    declared workloads show a strictly positive lower bound.
+  - A reverse-order pair at loads 17.5 and 18.7 was contaminated: the single
+    arm's gated time rose about fivefold while its own confidence interval
+    stayed tight, which is scheduler interference, not a code effect. It is
+    excluded rather than counted.
+  - The host load stood between 10 and 120 for the whole measurement window
+    (other agents compiling), and a peer process sharing this worktree removed
+    `rust_extension/target/release` at 12:03, forcing full rebuilds between
+    arms. Three clean pairs, as the acceptance requires, could not be
+    completed.
+  The end-to-end producer case remains a diagnostic: at 256-byte records the
+  producer's enqueue cost dominates, and file results there are at parity or
+  noise (reverse-order pair: batched-vs-single throughput -3.3%, CI
+  [-12.5%, +4.3%]), consistent with a `BufWriter` that already coalesces the
+  syscalls batching would otherwise save.
 
 ## Surprises & discoveries
 
@@ -652,6 +668,30 @@ verification obligations, and measurable completion criteria. No
 implementation, performance gain, or feature completion has been claimed.
 Record review resolutions, validation evidence, and milestone outcomes here as
 they occur.
+
+Implementation of EP-M1 to EP-M3 is complete and pushed. Their evidence is
+recorded in Progress. EP-M4's documentation is complete; its measured
+acceptance is partially demonstrated and is blocked on a design decision.
+
+Design review of the file measurement (2026-12-08): under the declared
+workload the file worker owns a `BufWriter<File>` whose 8 KiB buffer already
+coalesces small writes, so capacity one already issues about one kernel write
+per 8 KiB and capacity 64 issues about one `writev` per 17 KiB segment. The
+system-call counts are the same order; batching saves worker dispatch, not
+I/O. The stream worker has no such buffer, so each record at capacity one is a
+kernel write and the gain is large and reproducible. The gated consumer case
+isolates this correctly and showed both workers improving in the one pair whose
+arms saw comparable load.
+
+The acceptance rule ("the lower bound of the throughput improvement exceeds
+zero for both declared workloads in each pair") therefore needs a quiet host to
+resolve the few-percent file effect. It could not be satisfied in three pairs
+here. The options are to keep the criterion and obtain three quiet-host pairs,
+to amend the file criterion with explicit approval (for example: no regression
+beyond the measured interval, plus strictly fewer submission calls), or to
+deliver with EP-M4 open and roadmap 2.3.4 unchecked. Changing an approved
+acceptance criterion is not the implementation's decision to make, so this
+plan remains BLOCKED at EP-M4 until one of those is chosen.
 
 ## References
 
