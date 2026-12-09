@@ -622,7 +622,7 @@ witnesses; a comparison taken against the plan's original `f77b4c2b` baseline
 instead of the live target would inflate every figure with the target's own
 commits and must not be attributed to this PR.
 
-**Spend.** Production sources account for 2,184 lines, below the survey's
+**Spend.** Production sources account for 2,185 lines, below the survey's
 ~2,800 production projection. The other 4,751 lines are tests, fixtures,
 feature files, snapshots, and the benchmark script. The spend is in-scope
 evidence: the plan's V1–V5 matrix plus the witnesses the hosted completeness
