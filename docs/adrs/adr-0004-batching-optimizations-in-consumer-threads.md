@@ -202,6 +202,28 @@ Phase 1's remaining entries below are still open: this amendment covers the
 file and stream write path and its benchmarks, not HTTP, socket, or logger
 dispatch batching.
 
+**Measured results (2026-12-09).** The file and stream workers were compared at
+capacity 64 against 1 with 256-byte records, a file flush interval of 64, the
+production `BufWriter<File>` over a temporary file, and a socket pair with a
+draining reader for the stream. A before-receive hook holds the worker while a
+burst is queued; timing runs from release to the acknowledged flush, and each
+cycle verifies the sink's exact formatted byte count. Criterion used 50 samples
+with a 5 s measurement. Three valid pairs, alternating arm order:
+
+| Pair  | Host loads    | File throughput  | Stream throughput  |
+| ----- | ------------- | ---------------- | ------------------ |
+| fix14 | 13.14 / 10.01 | +30.5% to +40.5% | +236.7% to +256.9% |
+| fix16 | 10.01 / 10.58 | +8.1% to +14.7%  | +254.7% to +275.3% |
+| fix17 | 11.30 / 12.37 | +3.8% to +13.7%  | +24.0% to +76.3%   |
+
+The stream gain is large because each record otherwise costs a kernel write.
+The file gain is smaller, as the rationale predicted: the `BufWriter` already
+coalesces kernel writes, so batching removes worker dispatch instead. An
+experiment that capped segments at 16 records to stay inside the buffer removed
+the occasional file regression seen with larger segments on a loaded host, but
+its own acceptance set was null in two pairs and it was reverted. The adopted
+64-record ceiling meets the acceptance criterion on the measured workload.
+
 **Rationale:**
 
 Option A provides the best trade-off between implementation simplicity,

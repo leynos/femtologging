@@ -145,7 +145,7 @@ where applicable.
   [design §5.4](./rust-multithreaded-logging-framework-for-python-design.md#54-potential-for-batching-log-messages-in-consumer-threads), [design §8.1](./rust-multithreaded-logging-framework-for-python-design.md#81-suggested-implementation-roadmap),
   and
   [ADR 0004](./adrs/adr-0004-batching-optimizations-in-consumer-threads.md).
-- [ ] 2.3.4. Implement drain-loop batching and vectored I/O for file and
+- [x] 2.3.4. Implement drain-loop batching and vectored I/O for file and
   stream handler consumer threads. Introduce `recv_batch` helper and
   `BatchConfig` type, modify `FemtoFileHandler` and `FemtoStreamHandler` worker
   loops, and add Criterion benchmarks. Completion criteria: batched file and

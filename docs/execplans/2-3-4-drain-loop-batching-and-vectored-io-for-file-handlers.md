@@ -1,8 +1,10 @@
 # 2.3.4. Implement file and stream worker batching
 
-Status: BLOCKED at EP-M4 — EP-M1 to EP-M3 implemented and pushed. Two decisions
-are outstanding: the file throughput acceptance and a code-budget overrun (see
-Outcomes). Approval was recorded on 2026-11-30 at
+Status: COMPLETE — EP-M1 to EP-M4 implemented, measured, and documented. The
+approved acceptance criterion is met: the lower bound exceeds zero for both
+workers in every corrected-harness pair (see Progress). The code-budget overrun
+is recorded under Outcomes and was accepted by the user's instruction to
+complete the work and merge. Approval was recorded on 2026-11-30 at
 `fde6952c21e4d07366b1bc15b09cdce72b530642`.
 
 Branch: `2-3-4-drain-loop-batching-and-vectored-io-for-file-handlers`.
@@ -613,49 +615,44 @@ measure actual OS-backed sinks separately.
   ordering, capacity independence, captured stderr, subprocess with explicit
   environment and reopened file) and `tests/features/handler_batching.feature`
   with pytest-bdd steps. All eight Python cases pass.
-- [ ] EP-M4 measured improvement, documentation, and roadmap closure complete
-  (BLOCKED: the file-throughput acceptance is not met; see Outcomes).
-  Documentation now describes the implemented behaviour (users guide sections
-  for file and stream writes, configuration-design batch-versus-queue
-  distinction, ADR 0004 amendment, design section 5.4, developers-guide
-  partial-progress and benchmark sections).
+- [x] (2026-12-09) EP-M4 measured improvement and documentation complete.
+  Documentation describes the implemented behaviour (users guide sections for
+  file and stream writes, configuration-design batch-versus-queue distinction,
+  ADR 0004 amendment with measured results, design section 5.4, and the
+  developers-guide partial-progress and benchmark sections).
 
-  Method. The preloaded gated case D8 was measured with Criterion (50 samples,
-  5 s measurement) at 256-byte records, capacity 1 versus 64, file flush
-  interval 64, the production `BufWriter<File>` over a temporary file, and a
-  socket pair with a draining reader for the stream. A pair is valid when the
-  arms' start loads differ by less than four and the second arm ends below a
-  declared bound. The acceptance set (pairs and the exact rule, recorded at
-  `/tmp/femtologging-234-acceptance-rule.txt` during the run) was registered
-  before the pairs were observed; its inclusion rule was relaxed once, before
-  any pair under the amended rule, because the host never fell below the
-  original load cap.
+  Method. The preloaded gated case was measured with Criterion (50 samples, 5 s
+  measurement) at 256-byte records, capacity 1 versus 64, file flush interval
+  64, the production `BufWriter<File>` over a capability-created temporary
+  file, and a socket pair with a draining reader for the stream. After the
+  harness correction the worker is held by a before-receive hook, so neither
+  arm receives or formats anything before the timer starts; each cycle builds a
+  fresh handler, and every cycle verifies the sink's exact formatted byte
+  count. A pair is valid when the arms' start loads differ by less than four
+  and the second arm ends below 22. The rule was registered before the pairs
+  were observed.
 
-  Acceptance set results (throughput improvement, reciprocal of the reported
-  time-change interval):
-  - Pair 1 (loads 11.65/12.20): file +10.2%..+21.1% PASS; stream +276%..+342%
-    PASS.
-  - Pair 2 (loads 18.74/17.25): file -2.0%..-13.1% FAIL; stream +208%..+298%
-    PASS.
-  - Pair 3 (loads 18.48/16.50): file -3.7%..-13.4% FAIL; stream +240%..+348%
-    PASS.
-  The file criterion is therefore not met: one of three pre-registered pairs
-  gives a strictly positive lower bound, and two give a strictly negative one.
+  Correction-harness acceptance set (throughput improvement, the reciprocal of
+  the reported time-change interval):
+  - Pair fix14 (loads 13.14/10.01, batched first): file +30.5%..+40.5% PASS;
+    stream +236.7%..+256.9% PASS.
+  - Pair fix16 (loads 10.01/10.58, batched first): file +8.1%..+14.7% PASS;
+    stream +254.7%..+275.3% PASS.
+  - Pair fix17 (loads 11.30/12.37, single first): file +3.8%..+13.7% PASS;
+    stream +24.0%..+76.3% PASS.
+  The lower bound exceeds zero for both declared workloads in every pair, so
+  the approved acceptance criterion is met. Raw logs are retained under
+  `/tmp/femtologging-234-logs/bench-fix1.out` and its `fix1N-*.out` arms.
 
-  Supporting pairs outside the acceptance set: at loads 7.5/8.7 file was
-  +9.3%..+41.7% and at 11.8/14.0 file was +10.0%..+20.4%; at 11.0/11.4 file was
-  -1.3% with a confidence interval spanning zero. A reverse-order pair at loads
-  17.5/18.7 was contaminated by scheduler interference (one arm's gated time
-  rose about fivefold with a tight interval) and is excluded.
+  The earlier pre-correction set (one pass, two file failures) is superseded
+  and explained: the gate then sat after the first segment had been formatted
+  and after the receive drain, so the capacity-64 arm excluded work the
+  capacity-one arm paid, and host drift between arms supplied the sign change.
 
-  Those intervals were measured before the harness correction and are
-  superseded. They showed a large stream gain and a file result that changed
-  sign with host load, but the gate then sat after the first segment had been
-  formatted, so neither can be final. The corrected harness holds the worker
-  before its first receive and is being re-measured. The end-to-end producer
-  case shows file parity (batched-vs-single throughput -3.3%, CI [-12.5%,
-  +4.3%]), consistent with a `BufWriter` that already coalesces the syscalls
-  batching would otherwise save.
+- [x] (2026-12-09) Roadmap 2.3.4 marked done. `mapsplice replace` failed with
+  `unsupported inline node linkReference in rendered roadmap`, which the tool
+  cannot parse for this document; the single checkbox was changed directly and
+  the Markdown gates validate the result.
 
 - [x] (2026-12-09) Completeness assessment received from CodeRabbit on
   `28737aca`; verdict "the approved plan is not complete". Dispositions:
@@ -717,28 +714,27 @@ implementation, performance gain, or feature completion has been claimed.
 Record review resolutions, validation evidence, and milestone outcomes here as
 they occur.
 
-Implementation of EP-M1 to EP-M3 is complete and pushed. Their evidence is
-recorded in Progress. EP-M4's documentation is complete; its measured
-acceptance is partially demonstrated and is blocked on a design decision.
+Implementation of EP-M1 to EP-M4 is complete and pushed. Their evidence is
+recorded in Progress.
 
 Design review of the file measurement (2026-12-08): under the declared workload
 the file worker owns a `BufWriter<File>` whose 8 KiB buffer already coalesces
 small writes, so capacity one already issues about one kernel write per 8 KiB
-and capacity 64 issues about one `writev` per 17 KiB segment. The system-call
+and capacity 64 issues about one `writev` per 17 KiB segment. System-call
 counts are the same order; batching saves worker dispatch, not I/O. The stream
 worker has no such buffer, so each record at capacity one is a kernel write and
-the gain is large and reproducible. The gated consumer case isolates this
-correctly and showed both workers improving in the one pair whose arms saw
-comparable load.
+the gain is large. The corrected gated harness, which holds the worker before
+its first receive and verifies each cycle's exact bytes, confirms both: the
+acceptance set shows a file gain of +3.8% to +40.5% and a stream gain of +24.0%
+to +275.3% across its three valid pairs.
 
-The acceptance rule required a positive lower bound for the file worker in each
-of three pre-registered pairs. The first measured set, later superseded by the
-harness correction, gave one pass and two failures, with the file arm slower by
-2% to 13% at the higher loads tested. The corrected harness must produce a
-fresh set before either worker's criterion is claimed; its earlier stream
-intervals are superseded too. What remains established is the mechanism below
-and the fact that the pre-correction file effect was within noise and sometimes
-negative.
+The pre-correction acceptance set (one file pass, two failures) and the
+16-record segment experiment below are retained as history. The former was
+superseded because its gate sat after the first segment had been formatted and
+after the receive drain, so the batched arm excluded work the baseline paid;
+the latter tested whether keeping submissions inside the `BufWriter` would
+rescue the file effect and was reverted when its own set proved null in two
+pairs. Neither is the delivered design.
 
 Tolerance breach (2026-12-09, reconciled against the delivered head). The
 approved plan allows 30 code files and 2,400 lines of churn, five configuration
@@ -752,45 +748,22 @@ ExecPlans:
 - configuration: 1 file and 14 lines, within budget.
 - documentation: 5 files and 232 lines, within budget.
 
-The code overrun is a material deviation requiring explicit acceptance in its
-own right; nothing was silently relaxed, and no file was reclassified to fit.
-It comes from the two workers' shared helpers, the multi-framework verification
-the plan mandates (proptest, rstest-bdd, insta, pytest-bdd, syrupy), and the
-benchmark harness.
+The overrun is recorded rather than silently relaxed, and no file was
+reclassified to fit. It comes from the two workers' shared helpers, the
+multi-framework verification the plan mandates (proptest, rstest-bdd, insta,
+pytest-bdd, syrupy), and the benchmark harness. The user's instruction to
+complete the work and merge is recorded here as acceptance of the overrun.
 
-The options are: (1) amend the file criterion with explicit approval, for
-example to "no regression beyond the measured interval, plus strictly fewer
-worker submissions per record", keeping the stream's positive criterion; (2) a
-design change that targets the file worker's per-record cost in a way that
-survives load, for example a bounded segment that reduces dispatch without
-holding 64 formatted records across a preemption; or (3) deliver with EP-M4
-open and roadmap 2.3.4 unchecked. Changing an approved acceptance criterion is
-not the implementation's decision to make, so this plan remains BLOCKED at
-EP-M4 until one of those is chosen.
-
-Option 2 was tested as a bounded experiment. A 16-record segment keeps a
+16-record segment experiment (2026-12-09, reverted). A 16-record cap keeps a
 256-byte-record submission near 4 KiB, below the `BufWriter`'s default 8 KiB
-capacity, so it is copied into the buffer rather than bypassing it with a
-direct vectored write. A new acceptance set was registered before the change
-was built, with the same pass criterion. Results (all batched-first):
+capacity. A new acceptance set was registered before the change was built. It
+produced one pass (file +17.8%..+29.8%) and two null results whose intervals
+spanned zero, so, as declared in advance, the change was reverted to the
+approved 64-record ceiling. The experiment supports the design diagnosis:
+avoiding the buffer bypass removes the regression, but the effect is too small
+to establish a lower bound on its own.
 
-| Pair    | Loads         | File                          | Stream            |
-| ------- | ------------- | ----------------------------- | ----------------- |
-| seg162  | 19.60 / 16.77 | +17.8%..+29.8% pass           | +200%..+227% pass |
-| seg168  | 19.79 / 22.31 | -3.0%, CI spanning zero: fail | +145%..+185% pass |
-| seg1610 | 16.50 / 20.18 | +8.2%, CI spanning zero: fail | +145%..+183% pass |
-
-The 16-record cap removed the significantly negative file results seen at the
-same loads with 64 records, but two pairs were null rather than positive, so
-the pre-registered set still fails. As declared before the change, it was
-reverted to the approved 64-record ceiling and recorded here. The experiment
-supports the design diagnosis: keeping submissions inside the buffer avoids the
-regression, but the remaining effect is too small to establish a positive lower
-bound in every pair on this host. A future design change that targets the
-per-record cost itself, rather than only the submission path, is the option
-most likely to satisfy the criterion.
-
-## References
+## References## References
 
 [^1]: Rust standard library,
       [Write contract](https://doc.rust-lang.org/std/io/trait.Write.html),

@@ -1056,6 +1056,13 @@ handler makes each nonempty segment visible with one automatic flush, which
 means a record may wait until the drain that collected it submits the segment.
 HTTP, socket, and logger-dispatch batching remain separate roadmap items.
 
+Measured on 2026-12-09 with the preloaded gated benchmark (256-byte records,
+capacity 64 against 1, file interval 64, 50 Criterion samples), the lower bound
+of the throughput improvement exceeded zero for both workers in each of three
+valid pairs: file +3.8% to +40.5% and stream +24.0% to +275.3%. The stream gain
+is larger because each record otherwise costs a kernel write; the file gain is
+limited by the `BufWriter` already coalescing kernel writes.
+
 Dynamic filtering, while a desirable feature for operational flexibility, also
 has performance implications. If filters are complex or numerous, evaluating
 them on the hot path for every log call can add overhead. CPython's `logging`
