@@ -647,17 +647,17 @@ measure actual OS-backed sinks separately.
   gives a strictly positive lower bound, and two give a strictly negative one.
 
   Supporting pairs outside the acceptance set: at loads 7.5/8.7 file was
-  +9.3%..+41.7% and at 11.8/14.0 file was +10.0%..+20.4%; at 11.0/11.4 file
-  was -1.3% with a confidence interval spanning zero. A reverse-order pair at
-  loads 17.5/18.7 was contaminated by scheduler interference (one arm's gated
-  time rose about fivefold with a tight interval) and is excluded.
+  +9.3%..+41.7% and at 11.8/14.0 file was +10.0%..+20.4%; at 11.0/11.4 file was
+  -1.3% with a confidence interval spanning zero. A reverse-order pair at loads
+  17.5/18.7 was contaminated by scheduler interference (one arm's gated time
+  rose about fivefold with a tight interval) and is excluded.
 
   The stream result is large, positive, and reproducible in every pair. The
   file result changes sign with host load and does not support the plan's
   "lower bound exceeds zero in each pair" requirement. The end-to-end producer
-  case shows file parity (batched-vs-single throughput -3.3%, CI
-  [-12.5%, +4.3%]), consistent with a `BufWriter` that already coalesces the
-  syscalls batching would otherwise save.
+  case shows file parity (batched-vs-single throughput -3.3%, CI [-12.5%,
+  +4.3%]), consistent with a `BufWriter` that already coalesces the syscalls
+  batching would otherwise save.
 
 ## Surprises & discoveries
 
@@ -689,20 +689,20 @@ Implementation of EP-M1 to EP-M3 is complete and pushed. Their evidence is
 recorded in Progress. EP-M4's documentation is complete; its measured
 acceptance is partially demonstrated and is blocked on a design decision.
 
-Design review of the file measurement (2026-12-08): under the declared
-workload the file worker owns a `BufWriter<File>` whose 8 KiB buffer already
-coalesces small writes, so capacity one already issues about one kernel write
-per 8 KiB and capacity 64 issues about one `writev` per 17 KiB segment. The
-system-call counts are the same order; batching saves worker dispatch, not
-I/O. The stream worker has no such buffer, so each record at capacity one is a
-kernel write and the gain is large and reproducible. The gated consumer case
-isolates this correctly and showed both workers improving in the one pair whose
-arms saw comparable load.
+Design review of the file measurement (2026-12-08): under the declared workload
+the file worker owns a `BufWriter<File>` whose 8 KiB buffer already coalesces
+small writes, so capacity one already issues about one kernel write per 8 KiB
+and capacity 64 issues about one `writev` per 17 KiB segment. The system-call
+counts are the same order; batching saves worker dispatch, not I/O. The stream
+worker has no such buffer, so each record at capacity one is a kernel write and
+the gain is large and reproducible. The gated consumer case isolates this
+correctly and showed both workers improving in the one pair whose arms saw
+comparable load.
 
-The acceptance rule required a positive lower bound for the file worker in
-each of three pre-registered pairs. The measured acceptance set gives one pass
-and two failures, with the file arm slower by 2% to 13% at the higher loads
-tested. The stream criterion is met overwhelmingly. The file implementation is
+The acceptance rule required a positive lower bound for the file worker in each
+of three pre-registered pairs. The measured acceptance set gives one pass and
+two failures, with the file arm slower by 2% to 13% at the higher loads tested.
+The stream criterion is met overwhelmingly. The file implementation is
 therefore not demonstrated to improve completed-work throughput under the
 declared workload; the sign change with host load shows the effect is within
 measurement noise and, at higher load, negative.
@@ -723,21 +723,21 @@ capacity, so it is copied into the buffer rather than bypassing it with a
 direct vectored write. A new acceptance set was registered before the change
 was built, with the same pass criterion. Results (all batched-first):
 
-| Pair | Loads | File | Stream |
-| ---- | ----- | ---- | ------ |
-| seg162 | 19.60 / 16.77 | +17.8%..+29.8% pass | +200%..+227% pass |
-| seg168 | 19.79 / 22.31 | -3.0%, CI spanning zero: fail | +145%..+185% pass |
+| Pair    | Loads         | File                          | Stream            |
+| ------- | ------------- | ----------------------------- | ----------------- |
+| seg162  | 19.60 / 16.77 | +17.8%..+29.8% pass           | +200%..+227% pass |
+| seg168  | 19.79 / 22.31 | -3.0%, CI spanning zero: fail | +145%..+185% pass |
 | seg1610 | 16.50 / 20.18 | +8.2%, CI spanning zero: fail | +145%..+183% pass |
 
 The 16-record cap removed the significantly negative file results seen at the
 same loads with 64 records, but two pairs were null rather than positive, so
 the pre-registered set still fails. As declared before the change, it was
 reverted to the approved 64-record ceiling and recorded here. The experiment
-supports the design diagnosis: keeping submissions inside the buffer avoids
-the regression, but the remaining effect is too small to establish a positive
-lower bound in every pair on this host. A future design change that targets
-the per-record cost itself, rather than only the submission path, is the
-option most likely to satisfy the criterion.
+supports the design diagnosis: keeping submissions inside the buffer avoids the
+regression, but the remaining effect is too small to establish a positive lower
+bound in every pair on this host. A future design change that targets the
+per-record cost itself, rather than only the submission path, is the option
+most likely to satisfy the criterion.
 
 ## References
 
