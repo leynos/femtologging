@@ -717,6 +717,28 @@ open and roadmap 2.3.4 unchecked. Changing an approved acceptance criterion is
 not the implementation's decision to make, so this plan remains BLOCKED at
 EP-M4 until one of those is chosen.
 
+Option 2 was tested as a bounded experiment. A 16-record segment keeps a
+256-byte-record submission near 4 KiB, below the `BufWriter`'s default 8 KiB
+capacity, so it is copied into the buffer rather than bypassing it with a
+direct vectored write. A new acceptance set was registered before the change
+was built, with the same pass criterion. Results (all batched-first):
+
+| Pair | Loads | File | Stream |
+| ---- | ----- | ---- | ------ |
+| seg162 | 19.60 / 16.77 | +17.8%..+29.8% pass | +200%..+227% pass |
+| seg168 | 19.79 / 22.31 | -3.0%, CI spanning zero: fail | +145%..+185% pass |
+| seg1610 | 16.50 / 20.18 | +8.2%, CI spanning zero: fail | +145%..+183% pass |
+
+The 16-record cap removed the significantly negative file results seen at the
+same loads with 64 records, but two pairs were null rather than positive, so
+the pre-registered set still fails. As declared before the change, it was
+reverted to the approved 64-record ceiling and recorded here. The experiment
+supports the design diagnosis: keeping submissions inside the buffer avoids
+the regression, but the remaining effect is too small to establish a positive
+lower bound in every pair on this host. A future design change that targets
+the per-record cost itself, rather than only the submission path, is the
+option most likely to satisfy the criterion.
+
 ## References
 
 [^1]: Rust standard library,
