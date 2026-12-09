@@ -5,7 +5,7 @@
 //! event sequence. The generated model compares those positions with a
 //! sequential model of the same command stream.
 
-use std::io::{self, IoSlice, Write};
+use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
 
 use proptest::prelude::*;
@@ -208,8 +208,6 @@ fn command_sequence() -> impl Strategy<Value = Vec<Generated>> {
         0..12,
     )
 }
-
-use proptest::prelude::*;
 
 proptest! {
     /// Every acknowledged flush follows the submission of the records queued
