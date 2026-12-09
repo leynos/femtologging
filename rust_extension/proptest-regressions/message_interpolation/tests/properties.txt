@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 42a15a4e99e9aac5822de8c5b0c605d88de9c1c565f15afcd17a92f4543b6d58 # shrinks to (limit, chunks) = (11, ["aéé😀aé"])
+cc a21d4803f42cf5d1133f7cf5b655810e208cea6a7004b0604ff81052ce21e709 # shrinks to (limit, chunks) = (36, ["€ é 😀a😀 éé€ ", "aaa€€", " é"])

@@ -66,6 +66,7 @@ raises `RuntimeError` while the first `close()` is waiting. The
 | Review if enabled  | [Untrusted configuration](#20-refuse-filter-factories-in-untrusted-configuration)       | Pass `allow_factories=False` to `dictConfig()` for untrusted configuration                          |
 | Review if enabled  | [Bounded tracing field and span capture](users-guide.md#tracing-capture-limits)         | Expect truncation, omitted fields or spans, and rate-limited warnings on standard error             |
 | Recommended        | [Handler filters](#21-move-application-wide-enrichment-to-the-handler)                  | Attach application-wide enrichment to the shared handler                                            |
+| Review if called   | [Message interpolation](#27-stop-relying-on-typeerror-for-message-arguments)            | Remove fallbacks that caught `TypeError` from logger calls with message arguments                   |
 | Optional           | [New features](#22-adopt-the-new-features)                                              | Adopt structured fields, formatters, rotation, and runtime changes as needed                        |
 
 *Table 1: Obligations when moving from v0.1.0 to v0.2.0.*
@@ -1042,6 +1043,20 @@ Point `fileConfig()` at a regular file no larger than 1 MiB. If a configuration
 must be generated, write it to a temporary regular file rather than passing a
 device or FIFO.
 
+## 27. Stop relying on `TypeError` for message arguments
+
+Logger methods and the module-level `debug()`, `info()`, `warn()`, and
+`error()` functions now accept the standard library's message shape: a message,
+optional positional arguments, a single mapping, or a non-string object.
+`message_style` selects `%` (the default) or `{`. Version 0.1 raised
+`TypeError` for these calls, because only a single string message was accepted.
+
+Code that used that `TypeError` to detect an unsupported call, or to fall back
+to manual formatting, can now pass the arguments directly. See
+[Message arguments](users-guide.md#message-arguments) and
+[Message limits and failures](users-guide.md#message-limits-and-failures) for
+the accepted shapes, the 65,536-byte limits, and the failure sentinel.
+
 ## What does not need to change
 
 Valid logger names and the hierarchy, levels, the `basicConfig()` signature,
@@ -1097,6 +1112,8 @@ the [0.1.0 migration guide](v0-1-0-migration-guide.md).
 - [ ] Consider moving application-wide enrichment to handler filters.
 - [ ] Expect bounded tracing capture: truncated values, omitted fields or
   spans, and a rate-limited warning on standard error.
+- [ ] Remove fallbacks that caught `TypeError` from logger calls before passing
+  message arguments; those calls are accepted now.
 
 ## Common errors and fixes
 

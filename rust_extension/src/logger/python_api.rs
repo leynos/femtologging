@@ -174,6 +174,26 @@ impl FemtoLogger {
         self.disabled_dropped_records.load(Ordering::Relaxed)
     }
 
+    /// Return how many message conversions failed ordinarily.
+    ///
+    /// Each contained failure increments this once, including a conversion
+    /// that exceeded the template budget, exceeded the argument count, or was
+    /// refused because another conversion was already active on the calling
+    /// thread. Fatal exceptions propagate instead and are not counted here.
+    #[pyo3(text_signature = "(self)")]
+    pub fn get_message_format_errors(&self) -> u64 {
+        self.message_format_errors.load(Ordering::Relaxed)
+    }
+
+    /// Return how many successful messages were clipped by the output budget.
+    ///
+    /// A clipped message still reaches the pipeline, ending in the `...`
+    /// truncation marker. This counter records the clipping, not a failure.
+    #[pyo3(text_signature = "(self)")]
+    pub fn get_message_truncations(&self) -> u64 {
+        self.message_truncations.load(Ordering::Relaxed)
+    }
+
     /// Flush all handlers attached to this logger, releasing the GIL while the
     /// worker and handlers finish.
     ///

@@ -2,12 +2,17 @@
 
 ## Status and scope
 
-This is the proposed implementation contract for
+This is the implementation contract for
 [ADR 0012](adrs/adr-0012-message-interpolation-and-layout-styles.md) and
-[issue #697](https://github.com/leynos/femtologging/issues/697). None of the
-new APIs below exists in 0.2.0-beta1. That release rejects message arguments
-and non-string messages with `TypeError`; its formatter layouts are
-percent-only.
+[issue #697](https://github.com/leynos/femtologging/issues/697).
+
+**Implementation status.** Caller-side message interpolation, as specified in
+[Python call contract](#python-call-contract), [Caller-to-worker data flow](#caller-to-worker-data-flow),
+and [Bounds and failure model](#bounds-and-failure-model), is implemented
+(roadmap task 3.5.1) in `rust_extension/src/message_interpolation/`. The
+sections on brace *record layouts*, configuration reachability, and
+network-handler restrictions remain proposals for roadmap tasks 3.5.3–3.5.9 and
+are not implemented.
 
 Message interpolation produces the record's `message`. Record layout later
 combines that text with logger name, level, time, and structured fields.
@@ -44,7 +49,7 @@ examples:
 | `logger.info("{user}", {"user": "Ada"}, message_style="{")` | `Ada`                |
 | `logger.info("100% ready; {}")`                             | `100% ready; {}`     |
 
-_Table 1: Proposed message syntax, independent of record layout._
+*Table 1: Proposed message syntax, independent of record layout.*
 
 ### Percent and brace semantics
 
@@ -140,7 +145,7 @@ New interpolation and non-string-message paths use these fixed initial limits:
 | Error detail retained      | None; only fixed text and integer counters.                                          |
 | Nested message conversion  | One active conversion per caller thread; recursive attempts are counted and dropped. |
 
-_Table 2: Proposed retained-data and entry bounds._
+*Table 2: Proposed retained-data and entry bounds.*
 
 The no-argument `str` path preserves the existing complete string without a new
 limit. This exception is necessary for additive compatibility; it means the
@@ -156,6 +161,26 @@ introduce parallel ad hoc counters or saturating arithmetic for these byte
 limits. The argument-count limit and recursion guard remain separate controls;
 they are not byte quantities. Adding the dependency belongs to implementation
 task 3.5.1, not this documentation PR.
+
+The implementation work is tracked in the
+[3.5.1 ExecPlan](execplans/3-5-1-bounded-python-message-interpolation-boundary.md).
+It uses one caller-side materializer for logger methods, the exception
+wrapper, and module-level functions. That helper owns the Python conversion
+boundary and hands only final Rust text to the existing record path. It uses
+public PyO3/Python Unicode operations to inspect and encode bounded pieces,
+avoiding an additional full-size UTF-8 buffer for oversized results. Process
+output in scalar order: an unencodable code point encountered before capacity
+exhaustion follows the ordinary formatting-failure policy. Once the first
+over-budget valid scalar establishes truncation, ignore the remaining suffix;
+an unencodable code point there does not change truncation into failure. Encode
+chunks only up to the first over-budget scalar so chunk size cannot make a
+later error override truncation. Tests place lone surrogates before, at, and
+after the boundary and compare the scalar-at-a-time output reader with a
+scalar-order oracle; the output reader's chunk size does not vary.
+Template-admission chunk sizes are tested separately in
+`rust_extension/src/message_interpolation/tests/chunking.rs`, without surrogate
+cases, and those tests are not output-precedence evidence. The legacy
+no-argument string path keeps its existing extraction behaviour.
 
 Keep template and output budgets separate, each with the specified 64 KiB
 limit; this is not a new shared 64 KiB allowance for their combined lifetime.

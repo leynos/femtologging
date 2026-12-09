@@ -55,22 +55,4 @@ impl FemtoLogger {
             &self.name, level, message, metadata,
         ))
     }
-
-    /// Log a record whose context was captured by the Python caller.
-    ///
-    /// Python task-local context is already present in `metadata`; Rust
-    /// thread-local context is deliberately not merged a second time.
-    #[cfg(feature = "python")]
-    pub(crate) fn log_with_explicit_metadata(
-        &self,
-        level: FemtoLevel,
-        message: &str,
-        metadata: RecordMetadata,
-    ) -> Option<String> {
-        if self.refuse_if_disabled() || !self.is_enabled_for(level) {
-            return None;
-        }
-        let record = FemtoLogRecord::with_metadata(&self.name, level, message, metadata);
-        self.log_record(record)
-    }
 }

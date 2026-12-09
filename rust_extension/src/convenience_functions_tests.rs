@@ -67,8 +67,18 @@ fn log_dispatches_at_specified_level(
             logger.borrow(py).set_level(FemtoLevel::Debug);
         }
 
-        let result = log_at_level(py, level, message, Some(unique_logger_name.as_str()))
-            .expect("should not error");
+        let message_obj = pyo3::types::PyString::new(py, message);
+        let result = log_at_level(
+            py,
+            level,
+            &MessageRequest {
+                message: message_obj.as_any(),
+                args: &pyo3::types::PyTuple::empty(py),
+                style: crate::message_interpolation::python::MessageStyle::Percent,
+            },
+            Some(unique_logger_name.as_str()),
+        )
+        .expect("should not error");
         assert!(result.is_some());
         assert!(logger.borrow(py).flush_handlers());
 
@@ -89,8 +99,17 @@ fn default_logger_is_root() {
         let (root, handler) =
             logger_with_collecting_handler(py, "root").expect("root logger should exist");
 
-        let result =
-            log_at_level(py, FemtoLevel::Info, "root msg", None).expect("should not error");
+        let result = log_at_level(
+            py,
+            FemtoLevel::Info,
+            &MessageRequest {
+                message: pyo3::types::PyString::new(py, "root msg").as_any(),
+                args: &pyo3::types::PyTuple::empty(py),
+                style: crate::message_interpolation::python::MessageStyle::Percent,
+            },
+            None,
+        )
+        .expect("should not error");
         assert!(result.is_some());
         assert!(root.borrow(py).flush_handlers());
 
@@ -119,7 +138,11 @@ fn below_threshold_returns_none(unique_logger_name: LoggerName) {
         let result = log_at_level(
             py,
             FemtoLevel::Debug,
-            "filtered",
+            &MessageRequest {
+                message: pyo3::types::PyString::new(py, "filtered").as_any(),
+                args: &pyo3::types::PyTuple::empty(py),
+                style: crate::message_interpolation::python::MessageStyle::Percent,
+            },
             Some(unique_logger_name.as_str()),
         )
         .expect("should not error");
@@ -140,7 +163,11 @@ fn source_location_falls_back_gracefully(unique_logger_name: LoggerName) {
         let _result = log_at_level(
             py,
             FemtoLevel::Info,
-            "located",
+            &MessageRequest {
+                message: pyo3::types::PyString::new(py, "located").as_any(),
+                args: &pyo3::types::PyTuple::empty(py),
+                style: crate::message_interpolation::python::MessageStyle::Percent,
+            },
             Some(unique_logger_name.as_str()),
         )
         .expect("should not error");
@@ -166,7 +193,11 @@ fn module_function_does_not_merge_rust_scoped_context(unique_logger_name: Logger
         let result = log_at_level(
             py,
             FemtoLevel::Info,
-            "module function",
+            &MessageRequest {
+                message: pyo3::types::PyString::new(py, "module function").as_any(),
+                args: &pyo3::types::PyTuple::empty(py),
+                style: crate::message_interpolation::python::MessageStyle::Percent,
+            },
             Some(unique_logger_name.as_str()),
         )
         .expect("module logging should not fail");
@@ -271,4 +302,97 @@ fn invalid_merged_context_is_dropped_and_counted(unique_logger_name: LoggerName)
 
         log_context::clear_log_context_for_test();
     });
+}
+
+mod signature_pin {
+    //! Pins the production `FemtoLogger::py_log` Rust signature.
+    //!
+    //! The external trybuild fixture mirrors the Python-visible signature; this
+    //! in-crate pin names the production binding itself, so a parameter-order
+    //! or type drift fails here even when trybuild is not run.
+
+    use super::*;
+    use crate::level::FemtoLevel;
+
+    /// The exact Rust signature of the production logger binding.
+    type PyLogFn = fn(
+        &FemtoLogger,
+        Python<'_>,
+        FemtoLevel,
+        &Bound<'_, pyo3::types::PyAny>,
+        &Bound<'_, pyo3::types::PyTuple>,
+        &str,
+        Option<&Bound<'_, pyo3::types::PyAny>>,
+        Option<bool>,
+        Option<&Bound<'_, pyo3::types::PyAny>>,
+    ) -> PyResult<Option<String>>;
+
+    #[test]
+    fn py_log_signature_pin() {
+        let _pin: PyLogFn = FemtoLogger::py_log;
+    }
+}
+
+mod message_call_validation {
+    //! Tests for the message-call validation shared by every feature lane.
+
+    use super::*;
+    use crate::logger::convenience_methods::validate_message_call;
+    use crate::message_style::MessageStyle;
+    use pyo3::exceptions::{PyNotImplementedError, PyTypeError, PyValueError};
+    use pyo3::types::{PyDict, PyString, PyTuple};
+
+    /// A build without the boundary rejects what it cannot honour.
+    #[test]
+    fn unsupported_message_calls_are_rejected() {
+        Python::attach(|py| {
+            let empty = PyTuple::empty(py);
+            let args = PyTuple::new(py, [1_i64]).expect("tuple should be created");
+            let exc_info = PyString::new(py, "traceback");
+            let extra = PyDict::new(py);
+
+            let args_error = validate_message_call("%", &args, None, None, None, false)
+                .expect_err("message arguments must be rejected");
+            assert!(args_error.is_instance_of::<PyTypeError>(py));
+
+            let style_error = validate_message_call("!", &empty, None, None, None, false)
+                .expect_err("an invalid selector must be rejected");
+            assert!(style_error.is_instance_of::<PyValueError>(py));
+
+            let cases = [
+                (Some(exc_info.as_any()), None, None),
+                (None, Some(true), None),
+                (None, None, Some(extra.as_any())),
+            ];
+            for (exc, stack, extra_map) in cases {
+                let error = validate_message_call("%", &empty, exc, stack, extra_map, false)
+                    .expect_err("unsupported capture options must be rejected");
+                assert!(error.is_instance_of::<PyNotImplementedError>(py));
+            }
+        });
+    }
+
+    /// With the boundary compiled in, the selector is the only early check.
+    #[test]
+    fn supported_message_calls_keep_their_selector() {
+        Python::attach(|py| {
+            let empty = PyTuple::empty(py);
+            let args = PyTuple::new(py, [1_i64]).expect("tuple should be created");
+            assert_eq!(
+                validate_message_call("%", &empty, None, None, None, true)
+                    .expect("percent is supported"),
+                MessageStyle::Percent
+            );
+            assert_eq!(
+                validate_message_call("{", &empty, None, None, None, true)
+                    .expect("brace is supported"),
+                MessageStyle::Brace
+            );
+            assert_eq!(
+                validate_message_call("%", &args, None, None, None, true)
+                    .expect("arguments are supported"),
+                MessageStyle::Percent
+            );
+        });
+    }
 }
