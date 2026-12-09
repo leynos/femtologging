@@ -2,12 +2,11 @@
 
 The heavy suite must run the ignored tests once per supported feature
 selection, and every selection must be able to fail the step. That used to be
-an inline shell ``for`` loop: a loop reports only the status of its last
-command, so a rejection in an earlier selection was discarded unless every
-call carried a guard. The workflow now delegates to
-``scripts/run_cargo_feature_tests.py``; these tests hold the wiring in place
-so the matrix cannot quietly shrink, lose its harness selection, or become an
-inline loop again.
+an inline shell ``for`` loop, whose failure propagation depended on the
+workflow's implicit ``bash -e`` rather than on anything the repository tested.
+The workflow now delegates to ``scripts/run_cargo_feature_tests.py``; these
+tests hold the wiring in place so the matrix cannot quietly shrink, lose its
+harness selection, or become an inline loop again.
 
 The assertions are over the parsed workflow document, not over the file's
 text, so re-indenting the workflow or renaming a nearby step cannot break
@@ -265,11 +264,47 @@ def test_the_driver_links_the_setup_python_interpreter() -> None:
     )
 
 
+_CI_WORKFLOW: typ.Final = ".github/workflows/ci.yml"
+_CI_JOB: typ.Final = "build-test"
+_RUNNER_TARGET: typ.Final = "make feature-tests-runner-test"
+
+
+def test_pr_ci_runs_the_driver_tests() -> None:
+    """Scenario: the driver's tests exist but no CI job executes them.
+
+    Invariant: the pull-request workflow runs ``make
+    feature-tests-runner-test`` as a step's whole command, without tolerating
+    its failure. The driver's modules are excluded from ordinary pytest
+    collection because their dependencies live in the script's own ``uv``
+    block, so the coverage action cannot collect them; a green PR would
+    otherwise say nothing about them. The step is guarded to one lane, which
+    is why a lane condition is acceptable here.
+    """
+    job = workflow_job(_CI_WORKFLOW, _CI_JOB)
+    steps = job.get("steps")
+    assert isinstance(steps, list), (
+        f"the {_CI_JOB!r} job in {_CI_WORKFLOW} must have a step list"
+    )
+    matches = [
+        step
+        for step in steps
+        if isinstance(step, dict) and str(step.get("run", "")).strip() == _RUNNER_TARGET
+    ]
+    assert len(matches) == 1, (
+        f"the {_CI_JOB!r} job must run `{_RUNNER_TARGET}` exactly once, "
+        f"found {len(matches)}"
+    )
+    assert matches[0].get("continue-on-error") in {None, False}, (
+        f"the `{_RUNNER_TARGET}` step must not tolerate its own failure"
+    )
+
+
 def test_the_matrix_is_not_an_inline_shell_loop() -> None:
     """Scenario: someone reintroduces the loop the driver replaced.
 
     Invariant: neither the bash array nor the ``for`` loop returns to the
-    step. Both are what let an earlier selection's failure be discarded.
+    step. Both would return the matrix to a shape no repository test can
+    exercise.
     """
     text = run_text()
     for marker in _INLINE_LOOP_MARKERS:

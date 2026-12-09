@@ -1878,16 +1878,21 @@ lanes. The matrix is driven by `scripts/run_cargo_feature_tests.py`, which
 follows the estate scripting standards: a `uv` script block, Cyclopts reading
 `INPUT_`-prefixed environment variables, plumbum invoking Cargo and `pathlib`
 carrying the manifest path. It runs `cargo test` once per selection, stops at
-the first failing selection and names it, so a rejection in an earlier
-selection cannot be discarded the way a shell loop's earlier iteration could.
-`none` is the reserved selection for `--no-default-features` with no
-`--features` flag, because an empty name cannot survive a whitespace-separated
-environment list. The step also pins `PYO3_PYTHON` to the `setup-python`
-interpreter: `uv run --script` puts the script's own interpreter first on
-`PATH`, and PyO3 links whichever Python it finds there.
-`make feature-tests-runner-test` runs the driver's own tests, which use
-`cmd-mox` to shim `cargo`. `tests/test_feature_test_lane_contract.py` holds the
-workflow wiring in place, including that the inline loop does not return.
+the first failing selection and names it. The inline loop it replaced relied on
+the workflow's implicit `bash -e` for that guarantee, so the behaviour was
+untested and a `shell:` template without `-e` would have removed it; the
+contract below now proves the failure propagates under the shell the workflow
+actually declares. The PR workflow runs the driver's own tests in its 3.12
+lane, because `scripts/tests/conftest.py` keeps them out of the ordinary pytest
+collection the coverage action uses. `none` is the reserved selection for
+`--no-default-features` with no `--features` flag, because an empty name cannot
+survive a whitespace-separated environment list. The step also pins
+`PYO3_PYTHON` to the `setup-python` interpreter: `uv run --script` puts the
+script's own interpreter first on `PATH`, and PyO3 links whichever Python it
+finds there. `make feature-tests-runner-test` runs the driver's own tests,
+which use `cmd-mox` to shim `cargo`. `tests/test_feature_test_lane_contract.py`
+holds the workflow wiring in place, including that the inline loop does not
+return.
 
 Whether a failing driver fails the step is asked of bash rather than of the
 step's text. `tests/workflow_step_execution.py` runs the step's own script

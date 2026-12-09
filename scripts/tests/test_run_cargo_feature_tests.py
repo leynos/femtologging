@@ -2,10 +2,11 @@
 
 The driver exists because the heavy suite must run the ignored tests once per
 supported feature selection, and every invocation has to be able to fail the
-step. A shell ``for`` loop reports the status of its last command, so a
-rejection in an earlier selection is discarded unless every call carries a
-guard. These tests pin the failure paths first: a selection that fails must
-fail the run whether it is the first or the last, and the run must name it.
+step. The inline ``for`` loop it replaced relied on the workflow's implicit
+``bash -e`` for that guarantee, which no repository test exercised and a
+``shell:`` template without ``-e`` would have removed. These tests pin the
+failure paths first: a selection that fails must fail the run whether it is the
+first or the last, and the run must name it.
 
 ``cmd-mox`` shims ``cargo`` so no Rust is compiled and no Cargo cache is
 touched. The shim is driven by a handler rather than by per-invocation
@@ -206,8 +207,7 @@ def test_a_failing_first_feature_set_fails_the_run(cmd_mox: CmdMox) -> None:
     """Scenario: the first of two selections rejects the code.
 
     Invariant: the run fails with that selection's exit code and stops before
-    the passing selection. This is the defect the shell loop had, where the
-    later selection's success became the target's exit status.
+    the passing selection, so a later success cannot become the run's status.
     """
     spy = cmd_mox.spy("cargo").runs(rejecting("none"))
 
@@ -224,8 +224,8 @@ def test_a_failing_first_feature_set_fails_the_run(cmd_mox: CmdMox) -> None:
 def test_a_failing_last_feature_set_fails_the_run(cmd_mox: CmdMox) -> None:
     """Scenario: the last of two selections rejects the code.
 
-    Invariant: the run fails. The shell loop got this case right, so it is
-    kept to show the fix did not trade one blind spot for another.
+    Invariant: the run fails. The guard in the first case must not trade one
+    blind spot for another by letting the last selection's success through.
     """
     spy = cmd_mox.spy("cargo").runs(rejecting("python"))
 

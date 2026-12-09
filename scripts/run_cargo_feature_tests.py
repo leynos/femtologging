@@ -8,12 +8,15 @@
 The scheduled heavy suite has to prove the crate builds and passes with every
 supported feature selection: none at all, ``python``, ``log-compat``, and both
 compatibility bridges together. That is one ``cargo test`` invocation per
-selection, and each invocation has to be able to fail the step. A shell ``for``
-loop reports only the status of its last command, so a rejection in an earlier
-selection is discarded unless every call carries a guard — a guard that is easy
-to drop and whose absence leaves a lane that still looks green. Here the
-failure path is the default, the run stops at the first failing selection, and
-the log names it.
+selection, and each invocation has to be able to fail the step.
+
+The workflow used to express that matrix as an inline ``for`` loop. Under
+GitHub Actions' implicit ``bash -e`` a failing call in the loop body did stop
+the step, but that guarantee lived in the workflow's shell default rather than
+in the harness: a ``shell:`` template without ``-e`` would have removed it, and
+the loop could not be exercised without compiling Rust. Here the failure path
+is explicit and covered by tests, the run stops at the first failing selection,
+and the log names it.
 
 ``none`` is the reserved name for ``--no-default-features`` with no
 ``--features`` flag, because an empty name cannot survive a whitespace-separated
