@@ -10,7 +10,7 @@
 
 #[cfg(feature = "python")]
 mod context_snapshot;
-mod convenience_methods;
+pub(crate) mod convenience_methods;
 mod dispatcher;
 mod flush;
 mod flush_clock;
@@ -25,11 +25,11 @@ pub(crate) mod flush_test;
 pub(crate) mod fork_guard_test;
 #[cfg(not(loom))]
 mod pid_reservation;
-mod producer;
+pub(crate) mod producer;
 
 mod py_handler;
 mod python_api;
-mod python_helpers;
+pub(crate) mod python_helpers;
 mod queue;
 #[cfg(feature = "python")]
 mod runtime_mutation;
@@ -127,6 +127,18 @@ pub struct FemtoLogger {
     /// value measures traffic aimed at a disabled logger rather than records
     /// that would have been rejected anyway.
     disabled_dropped_records: AtomicU64,
+    /// Number of calls whose message conversion failed ordinarily.
+    ///
+    /// Each contained failure increments this once, including limit and
+    /// recursive-conversion failures. It is independent of the queue-drop
+    /// counters: a formatting failure still emits the fixed sentinel through
+    /// the normal pipeline.
+    message_format_errors: AtomicU64,
+    /// Number of calls whose successful message was clipped by the output budget.
+    ///
+    /// A clipped message still reaches the pipeline, ending in the truncation
+    /// marker. This counter records that clipping, not a failure.
+    message_truncations: AtomicU64,
     /// Fixed-cardinality accounting for flush barrier outcomes and durations.
     flush_diagnostics: FlushDiagnostics,
     /// Rate limiter for warnings about refused dispatch records.

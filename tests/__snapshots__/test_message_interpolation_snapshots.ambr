@@ -1,0 +1,22 @@
+# serializer version: 1
+# name: test_brace_rendering_matches_snapshot
+  'snapshot.example [INFO] user Ada scored 3'
+# ---
+# name: test_counters_after_one_failure_and_one_truncation
+  dict({
+    'format_errors': 1,
+    'truncations': 1,
+  })
+# ---
+# name: test_literal_rendering_matches_snapshot
+  'snapshot.example [INFO] literal message'
+# ---
+# name: test_percent_rendering_matches_snapshot
+  'snapshot.example [INFO] user Ada scored 3'
+# ---
+# name: test_sentinel_rendering_matches_snapshot
+  'snapshot.example [INFO] <message formatting failed>'
+# ---
+# name: test_truncation_marker_matches_snapshot
+  'aaaaaaa...'
+# ---

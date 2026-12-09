@@ -1621,6 +1621,86 @@ remaining filters in their configured order, sharing one `FilterContext`. No
 filter is reordered. `log_record_with_capture` and `validate_exc_info` are the
 producer-side helpers that drive this flow.
 
+## Bounded Python message interpolation
+
+`rust_extension/src/message_interpolation/` turns a Python call into owned
+UTF-8 text once, on the calling thread, after the level gate. Every Python
+entry point — `log`, the level methods, `_exception_impl`, and the module-level
+`debug`/`info`/`warn`/`error` functions — routes through
+`materialize::materialize`, and only the resulting `String` reaches the record
+path. Nothing in a queued record holds a Python template, argument tuple,
+callable, or traceback.
+
+The module splits by responsibility:
+
+- `accounting.rs` owns the checked byte budgets. It has no Python dependency,
+  so the native lanes compile and test the same source the Python lanes use.
+  `TemplateBudget` admits a converted template in full or fails; it never
+  clips, because clipping a template could change its syntax.
+  `OutputAccumulator` appends only after reserving the exact bytes, and on
+  overflow it retains the longest scalar-aligned prefix that fits alongside a
+  charged three-byte `...` marker. Both wrap `bytebudget::ByteBudget`, whose
+  `ByteCount` exposes checked arithmetic only.
+- `python.rs` is the sole place the boundary calls into Python: style
+  selection, mapping recognition, `str()` conversion, and the native `%` and
+  `str.format`/`str.format_map` operators. Percent and brace interpolation use
+  Python's own operators so conversions, widths, precisions, and escapes follow
+  the interpreter.
+- `guards.rs` holds the two caller-thread re-entry guards. A conversion guard
+  covers materialization and the cleanup of the Python temporaries it created;
+  a sentinel-dispatch guard covers the synchronous filter and dispatch of a
+  record whose message is the failure sentinel. A call that would need
+  conversion while either guard is active is counted once and dropped before
+  any record is built.
+- `materialize.rs` orchestrates the call ordering and the failure policy.
+  `logger/producer/boundary.rs` applies the counters and hands the owned text
+  to the existing `log_record_with_capture` path.
+
+The fixed limits are 32 positional arguments, a 65,536-byte template, and a
+65,536-byte output. A no-argument `str` (or subclass) takes a literal path with
+no cap and no guard, preserving the pre-existing single-string behaviour. An
+ordinary `Exception` becomes `<message formatting failed>` and increments
+`message_format_errors` once; `MemoryError` and exceptions outside `Exception`
+propagate. A clipped success increments `message_truncations`.
+
+Retained-data bounds do not bound CPU or transient memory: a custom `__str__`,
+mapping lookup, or `__format__` can still run arbitrary Python, and a native
+operator can allocate a large intermediate string before it returns.
+
+### Message-boundary testing
+
+- `message_interpolation/tests/accounting.rs` pins the fixed boundaries
+  (65,535/65,536/65,537 bytes, each UTF-8 width, and a multibyte scalar at the
+  cut). `properties.rs` compares the accumulator with an independent reference
+  model on generated input; agreement is evidence only because the model does
+  not call `bytebudget`.
+- `tests/snapshots.rs` holds short `insta` snapshots of the retained text, its
+  charge, and its disposition, so the marker and byte counts stay visible in
+  review. The limit is small on purpose; a 64 KiB blob would hide both.
+- The Rust behavioural scenarios use the `rstest-bdd` and `rstest-bdd-macros`
+  dev-dependencies. `rust_extension/tests/features/message_accounting.feature`
+  holds the Gherkin scenarios and
+  `rust_extension/src/message_interpolation/tests/behaviour.rs` binds them, so
+  the scenarios run in the native lane without an interpreter.
+- Python suites cover the call contract (`test_message_interpolation.py`), the
+  disabled-call gate (`test_message_entrypoints.py`), containment and re-entry
+  (`test_message_interpolation_failures.py`), generated Unicode
+  (`test_message_interpolation_properties.py`), and public snapshots plus
+  ownership (`test_message_interpolation_snapshots.py`). Shared helpers live in
+  `tests/message_interpolation_support.py`.
+- Re-entry runs in a child interpreter via
+  `tests/reentrant_finalizer_support.py`, because a guard that failed to reset
+  would recurse until the stack gave out and take the pytest process with it.
+- `scripts/measure_message_boundary.py` records caller costs with `pyperf`. It
+  is a narrow caller-only experiment, not the release benchmark workstream, and
+  it asserts the expected text and a zero drop and failure count for every case.
+  `pyperf` comes from the locked development group, so run the experiment with
+  the locked environment:
+
+```bash
+uv run --locked python scripts/measure_message_boundary.py --rigorous -o /tmp/measure-after.json
+```
+
 ## Exception schema version validation
 
 `ExceptionPayload::validate_version()` validates the root payload and every
@@ -3456,8 +3536,8 @@ its addendum records the addition of the docstring-coverage tier below.
    handling, and subprocess safety.
 4. **`df12-python-lints`** and its companion **`ambrleaks`** — run under
    CPython 3.14 so the house-rule parser stays ahead of the project's 3.12
-   syntax baseline. `df12-python-lints` is pinned to a specific commit of the
-   `v0.3.0` release and enables the message set
+   syntax baseline. `df12-python-lints` is pinned to the commit that stops
+   `--jobs` repeating each message once per worker, and enables the message set
    `R9101,C9102,R9103,R9104,C9105,C9106,C9107,R9108,R9109,R9110,R9111,R9112,C9112`.
    `ambrleaks` sweeps Syrupy `.ambr` snapshots under `tests` and
    `femtologging/unittests` for unredacted secrets.
@@ -3486,21 +3566,21 @@ make interrogate
 
 
 # Tier 3: Pylint under managed PyPy
-uv tool run --managed-python --python pypy@3.12 --from 'pylint==4.0.7' pylint \
+uv tool run --managed-python --python pypy@3.12 --from 'pylint==4.0.7' pylint --jobs=0 \
   femtologging tests scripts
 
 
 # Tier 4: df12-python-lints
 uv tool run --python 3.14 --from 'pylint==4.0.7' \
-  --with 'git+https://github.com/leynos/df12-python-lints.git@4cf41736cce2f7ba2778882a5c629c044568a0e5' \
-  pylint --disable=all --load-plugins=df12_python_lints \
+  --with 'git+https://github.com/leynos/df12-python-lints.git@390ab091270cc3f70ac013deee8ed16f5180d802' \
+  pylint --jobs=0 --disable=all --load-plugins=df12_python_lints \
   --enable=R9101,C9102,R9103,R9104,C9105,C9106,C9107,R9108,R9109,R9110,R9111,R9112,C9112 \
   femtologging tests scripts
 
 
 # Tier 4: ambrleaks (same df12-python-lints package, different entry point)
 uv tool run --python 3.14 \
-  --from 'git+https://github.com/leynos/df12-python-lints.git@4cf41736cce2f7ba2778882a5c629c044568a0e5' \
+  --from 'git+https://github.com/leynos/df12-python-lints.git@390ab091270cc3f70ac013deee8ed16f5180d802' \
   ambrleaks tests femtologging/unittests
 
 

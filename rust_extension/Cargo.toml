@@ -127,6 +127,11 @@ url = "2.5"
 percent-encoding = "2.3"
 base64 = "0.23"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Checked byte accounting for the bounded Python message boundary. The message
+# design mandates this crate for template admission and output accumulation so
+# the overflow over-release rules live in one reviewed implementation rather
+# than ad-hoc counters. It is a pre-release line; pin the compatible release.
+bytebudget = "0.0.1-rc.1"
 
 # The concurrency seam in `src/sync/mod.rs` resolves to Loom's primitives under
 # `--cfg loom`, so the library itself needs Loom in that configuration. No
@@ -159,6 +164,12 @@ cap-std = { version = "4.0.3", features = ["fs_utf8"] }
 [dev-dependencies]
 criterion = "0.8"
 rstest = "0.28"
+# Behavioural and snapshot tooling for the message boundary. rstest-bdd 0.6
+# builds on rstest, whose 0.28 line this crate already pins; the macros crate
+# supplies the step attributes and the `#[scenario]` binding.
+rstest-bdd = "0.6.0"
+rstest-bdd-macros = "0.6.0"
+insta = "1.49.0"
 logtest = "2.0"
 proptest = "1.0.0"
 loom = "0.7.2"

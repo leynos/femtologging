@@ -5,25 +5,64 @@
 //! `#[pymethods]` impl block, keeping the main `mod.rs` within the
 //! repository's 400-line file limit.
 //!
-//! Unlike the stdlib, these methods accept a pre-formatted `message`
-//! string rather than `*args` / `**kwargs` lazy formatting.
+//! These methods accept the stdlib call shape: a positional message followed
+//! by optional positional arguments and a keyword-only `message_style`. The
+//! message is materialized once, on the calling thread, by the shared
+//! ``message_interpolation`` boundary, and only the final owned text reaches
+//! the record path.
 
 use pyo3::PyAny;
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyBool;
+use pyo3::types::{PyBool, PyTuple};
 #[cfg(not(feature = "python"))]
 use std::collections::BTreeMap;
 
 use crate::level::FemtoLevel;
-use crate::log_context;
+#[cfg(not(feature = "python"))]
 use crate::log_record::{FemtoLogRecord, RecordMetadata};
-#[cfg(feature = "python")]
-use crate::python_context::extract_python_context_map;
 
 use super::FemtoLogger;
 #[cfg(feature = "python")]
-use super::python_helpers;
+use super::producer::boundary::{MessageCall, PreparedContext, prepare_context, prepare_exc_info};
+use crate::message_style::MessageStyle;
+
+/// Validate a message call's selector and, without the Python boundary, its
+/// unsupported options.
+///
+/// The selector is always checked before the level gate. When
+/// `supports_interpolation` is false the build has no message boundary, so
+/// argument interpolation and the capture keywords cannot be honoured; they are
+/// rejected rather than silently ignored. Keeping the decision in one
+/// always-compiled function lets every feature lane test it, even though the
+/// crate's development feature graph enables `python` in every test target.
+pub(crate) fn validate_message_call(
+    message_style: &str,
+    args: &Bound<'_, PyTuple>,
+    exc_info: Option<&Bound<'_, PyAny>>,
+    stack_info: Option<bool>,
+    extra: Option<&Bound<'_, PyAny>>,
+    supports_interpolation: bool,
+) -> PyResult<MessageStyle> {
+    let style = MessageStyle::from_name(message_style)?;
+    if supports_interpolation {
+        return Ok(style);
+    }
+    if !args.is_empty() {
+        return Err(pyo3::exceptions::PyTypeError::new_err(
+            "message arguments are not supported in this build",
+        ));
+    }
+    let capture_requested = matches!(
+        (exc_info, stack_info, extra),
+        (Some(_), _, _) | (_, Some(true), _) | (_, _, Some(_))
+    );
+    if capture_requested {
+        return Err(pyo3::exceptions::PyNotImplementedError::new_err(
+            "exc_info, stack_info and extra are not supported in this build",
+        ));
+    }
+    Ok(style)
+}
 
 #[pymethods]
 impl FemtoLogger {
@@ -65,8 +104,8 @@ impl FemtoLogger {
     /// already being emitted.
     #[pyo3(
         name = "log",
-        signature = (level, message, /, *, exc_info=None, stack_info=false, extra=None),
-        text_signature = "(self, level, message, /, *, exc_info=None, stack_info=False, extra=None)"
+        signature = (level, message, /, *args, message_style="%", exc_info=None, stack_info=false, extra=None),
+        text_signature = "(self, level, message, /, *args, message_style='%', exc_info=None, stack_info=False, extra=None)"
     )]
     #[cfg_attr(
         not(feature = "python"),
@@ -75,60 +114,76 @@ impl FemtoLogger {
             reason = "py parameter is only used when python feature is enabled"
         )
     )]
-    #[cfg_attr(
-        not(feature = "python"),
-        expect(
-            unused_mut,
-            reason = "record is only mutated when python feature is enabled"
-        )
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the PyO3 binding mirrors the public Python signature: the \
+                  interpreter token, level, message, *args, style, exc_info, \
+                  stack_info, and extra are each a distinct parameter"
     )]
+    // @codescene(disable:"Excess Number of Function Arguments") the parameters
+    // are the public Python signature; grouping them would change the API.
     pub fn py_log(
         &self,
         py: Python<'_>,
         level: FemtoLevel,
-        message: &str,
+        message: &Bound<'_, PyAny>,
+        args: &Bound<'_, PyTuple>,
+        message_style: &str,
         exc_info: Option<&Bound<'_, PyAny>>,
         stack_info: Option<bool>,
         extra: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Option<String>> {
         #[cfg(feature = "python")]
-        let mut explicit_key_values = log_context::current_python_context(py)?;
-        #[cfg(not(feature = "python"))]
-        let mut explicit_key_values = BTreeMap::new();
-        #[cfg(feature = "python")]
-        if let Some(extra_mapping) = extra {
-            explicit_key_values.extend(extract_python_context_map(extra_mapping)?);
-        }
-        log_context::validate_context_map(&explicit_key_values)
-            .map_err(|err| PyValueError::new_err(err.to_string()))?;
-        if self.refuse_if_disabled() || !self.is_enabled_for(level) {
-            return Ok(None);
-        }
-
-        // Validate before filtering so a filter cannot swallow the caller's
-        // programming error; capture itself is deferred until the leading
-        // non-inspecting filters have accepted the record.
-        #[cfg(feature = "python")]
-        let capture_exc = python_helpers::validated_exc_info(py, exc_info)?;
-
-        let record = FemtoLogRecord::with_metadata(
-            &self.name,
-            level,
-            message,
-            RecordMetadata {
-                key_values: explicit_key_values,
-                ..Default::default()
-            },
-        );
-
-        #[cfg(feature = "python")]
-        let capture = move |record: &mut FemtoLogRecord| {
-            python_helpers::attach_captured_payloads(py, capture_exc, stack_info, record);
+        let result = {
+            // Context and the style selector are validated before the level
+            // gate, so a disabled call still reports a bad selector or a bad
+            // ``extra`` mapping rather than silently succeeding.
+            let metadata = prepare_context(py, extra)?;
+            let style =
+                validate_message_call(message_style, args, exc_info, stack_info, extra, true)?;
+            if self.refuse_if_disabled() || !self.is_enabled_for(level) {
+                return Ok(None);
+            }
+            // Exception selection precedes conversion and is preserved through a
+            // later conversion failure, as the existing capture contract needs.
+            let capture_exc = prepare_exc_info(py, exc_info)?;
+            let context = PreparedContext {
+                metadata,
+                exc_info: capture_exc,
+                stack_info,
+            };
+            let call = MessageCall {
+                level,
+                message,
+                args,
+                style,
+            };
+            self.py_log_with_boundary(py, &call, context)
         };
         #[cfg(not(feature = "python"))]
-        let capture = |_: &mut FemtoLogRecord| {};
-
-        Ok(self.log_record_with_capture(record, capture))
+        let result = {
+            // Mirror the Python-feature ordering: the selector and the capture
+            // options are validated before the level gate, so a disabled call
+            // still reports them rather than silently succeeding.
+            let _style =
+                validate_message_call(message_style, args, exc_info, stack_info, extra, false)?;
+            let is_enabled = !self.refuse_if_disabled() && self.is_enabled_for(level);
+            if !is_enabled {
+                return Ok(None);
+            }
+            let text = message.extract::<String>()?;
+            let record = FemtoLogRecord::with_metadata(
+                &self.name,
+                level,
+                &text,
+                RecordMetadata {
+                    key_values: BTreeMap::new(),
+                    ..Default::default()
+                },
+            );
+            Ok(self.log_record_with_capture(record, |_| {}))
+        };
+        result
     }
 }
 
@@ -149,18 +204,29 @@ macro_rules! log_method {
             /// validating context or capturing exception and stack data.
             #[pyo3(
                         name = $py_name,
-                        signature = (message, /, *, exc_info=None, stack_info=false, extra=None),
-                        text_signature = "(self, message, /, *, exc_info=None, stack_info=False, extra=None)"
+                        signature = (message, /, *args, message_style="%", exc_info=None, stack_info=false, extra=None),
+                        text_signature = "(self, message, /, *args, message_style='%', exc_info=None, stack_info=False, extra=None)"
                     )]
             pub fn $fn_name(
                 &self,
                 py: Python<'_>,
-                message: &str,
+                message: &Bound<'_, PyAny>,
+                args: &Bound<'_, PyTuple>,
+                message_style: &str,
                 exc_info: Option<&Bound<'_, PyAny>>,
                 stack_info: Option<bool>,
                 extra: Option<&Bound<'_, PyAny>>,
             ) -> PyResult<Option<String>> {
-                self.py_log(py, $level, message, exc_info, stack_info, extra)
+                self.py_log(
+                    py,
+                    $level,
+                    message,
+                    args,
+                    message_style,
+                    exc_info,
+                    stack_info,
+                    extra,
+                )
             }
         }
     };
@@ -300,32 +366,34 @@ impl FemtoLogger {
     /// validating context or capturing exception and stack data.
     #[pyo3(
         name = "_exception_impl",
-        signature = (message, /, *, exc_info=None, stack_info=false),
-        text_signature = "(self, message, /, *, exc_info=True, stack_info=False)"
+        signature = (message, /, *args, message_style="%", exc_info=None, stack_info=false),
+        text_signature = "(self, message, /, *args, message_style='%', exc_info=True, stack_info=False)"
     )]
+    // @codescene(disable:"Excess Number of Function Arguments") the parameters
+    // are the public wrapper signature; grouping them would change the API.
     pub fn py_exception_impl(
         &self,
         py: Python<'_>,
-        message: &str,
+        message: &Bound<'_, PyAny>,
+        args: &Bound<'_, PyTuple>,
+        message_style: &str,
         exc_info: Option<&Bound<'_, PyAny>>,
         stack_info: Option<bool>,
     ) -> PyResult<Option<String>> {
         // Omitted exc_info (Rust None) → default to Python True (auto-capture).
         // Note: PyO3 maps both omitted and explicit exc_info=None from Python to
         // Rust None, so callers should use exc_info=False to suppress capture.
-        exc_info.map_or_else(
-            || {
-                let py_true = PyBool::new(py, true).to_owned().into_any();
-                self.py_log(
-                    py,
-                    FemtoLevel::Error,
-                    message,
-                    Some(&py_true),
-                    stack_info,
-                    None,
-                )
-            },
-            |val| self.py_log(py, FemtoLevel::Error, message, Some(val), stack_info, None),
+        let default_exc = PyBool::new(py, true).to_owned().into_any();
+        let capture = exc_info.unwrap_or(&default_exc);
+        self.py_log(
+            py,
+            FemtoLevel::Error,
+            message,
+            args,
+            message_style,
+            Some(capture),
+            stack_info,
+            None,
         )
     }
 }

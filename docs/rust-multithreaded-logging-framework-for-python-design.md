@@ -2062,12 +2062,16 @@ sequenceDiagram
 
 **Figure: Wrapped standard-library handler level and filter dispatch.**
 
-### 6.6. Message arguments and layout styles (proposed)
+### 6.6. Message arguments and layout styles
 
 [ADR 0012](adrs/adr-0012-message-interpolation-and-layout-styles.md) and the
 [message interpolation design](message-interpolation-and-layout-design.md)
 specify Python percent arguments, explicit brace message syntax, and separate
-compiled brace record layouts. They are a proposal, not current functionality.
+compiled brace record layouts. Caller-side message interpolation shipped in
+roadmap task 3.5.1: `log`, the level methods, the exception wrapper, and the
+module-level helpers accept positional arguments, a single mapping, non-string
+messages, and a keyword-only `message_style`. Brace _record layouts_ remain a
+separate, still-proposed task; `message_style` changes message syntax only.
 
 Interpolation runs on the caller after level admission and before filters;
 workers receive owned final text. This Python-specific contract qualifies the
