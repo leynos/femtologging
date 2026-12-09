@@ -137,6 +137,28 @@ fn would_block_is_reported() {
     );
 }
 
+/// A terminal error discards exactly the record it interrupted.
+///
+/// The writer accepts the first record, fails on the second, then accepts the
+/// rest. The oracle removes only record two: accepted bytes are never replayed
+/// and the record after the failure is still attempted.
+#[test]
+fn submit_segment_discards_only_the_failed_record() {
+    let lines = records(&[b"one\n", b"two\n", b"three\n"]);
+    let mut writer = ScriptedWriter::new(vec![
+        Reply::Accept(4),
+        Reply::Fail(io::ErrorKind::Other),
+        Reply::Accept(usize::MAX),
+    ]);
+    let outcome = submit_segment(&mut writer, &lines);
+    assert_eq!(writer.written, b"one\nthree\n");
+    assert_eq!(outcome.completed_records, 2);
+    assert!(
+        outcome.first_error.is_some(),
+        "the discarded record must be reported",
+    );
+}
+
 /// A batch larger than the per-call bound is split into bounded offers.
 #[test]
 fn large_batches_are_split_into_bounded_offers() {
@@ -228,12 +250,119 @@ fn advance_moves_across_record_boundaries() {
     );
 }
 
+/// Writer that accepts bytes up to a budget, then fails at zero progress.
+struct BudgetWriter {
+    /// Bytes still accepted before the writer starts failing.
+    remaining: usize,
+    /// Bytes accepted so far.
+    written: Vec<u8>,
+    /// Calls that accepted no bytes.
+    stalled_calls: usize,
+}
+
+impl Write for BudgetWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.write_vectored(&[IoSlice::new(buf)])
+    }
+
+    fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> io::Result<usize> {
+        if self.remaining == 0 {
+            self.stalled_calls += 1;
+            return Err(io::Error::from(io::ErrorKind::Other));
+        }
+        let mut accepted = 0;
+        for buf in bufs {
+            let take = self.remaining.saturating_sub(accepted).min(buf.len());
+            self.written.extend_from_slice(&buf[..take]);
+            accepted += take;
+            if accepted == self.remaining {
+                break;
+            }
+        }
+        self.remaining -= accepted;
+        Ok(accepted)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Records the submission counts as completed under `budget`.
+///
+/// Each non-empty record needs its whole length to fit in the remaining
+/// budget; the record that does not fit is discarded and every later
+/// non-empty record then fails at zero progress and is discarded too. Empty
+/// records complete without writing, so they count wherever they appear.
+fn records_within(lines: &[Vec<u8>], budget: usize) -> usize {
+    let mut state = BudgetState {
+        remaining: budget,
+        is_exhausted: false,
+    };
+    lines.iter().filter(|line| state.counts(line)).count()
+}
+
+/// The oracle's running budget while it walks the record list.
+struct BudgetState {
+    /// Bytes the writer will still accept.
+    remaining: usize,
+    /// Whether a record has already failed and later writes report zero.
+    is_exhausted: bool,
+}
+
+impl BudgetState {
+    /// Report whether `line` counts as completed, updating the budget.
+    fn counts(&mut self, line: &[u8]) -> bool {
+        if line.is_empty() {
+            return true;
+        }
+        if self.is_exhausted {
+            return false;
+        }
+        if line.len() > self.remaining {
+            self.is_exhausted = true;
+            return false;
+        }
+        self.remaining -= line.len();
+        self.is_exhausted = self.remaining == 0;
+        true
+    }
+}
+
+proptest! {
+    /// A byte budget that runs out mid-segment never replays accepted bytes,
+    /// discards exactly the unfinished record, and reports the completed count.
+    #[test]
+    fn submit_segment_never_replays_and_counts_completed_records(
+        lines in prop::collection::vec(prop::collection::vec(any::<u8>(), 0..256), 0..128),
+        budget in 0usize..4096,
+    ) {
+        let total: usize = lines.iter().map(Vec::len).sum();
+        let accepted = budget.min(total);
+        let mut writer = BudgetWriter {
+            remaining: accepted,
+            written: Vec::new(),
+            stalled_calls: 0,
+        };
+        let outcome = submit_segment(&mut writer, &lines);
+        let flat = flattened(&lines);
+        prop_assert_eq!(&writer.written, &flat[..accepted], "accepted bytes must be an exact prefix");
+        prop_assert_eq!(outcome.completed_records, records_within(&lines, accepted));
+        if accepted < total {
+            // Each record after the budget is attempted once and discarded;
+            // the writer must not be asked again after that attempt.
+            prop_assert!(outcome.first_error.is_some(), "a terminal error must be reported");
+            prop_assert!(writer.stalled_calls <= lines.len(), "attempts must be bounded by the record count");
+        }
+    }
+}
+
 proptest! {
     /// For any short-write schedule, accepted bytes match the flattened oracle
     /// with no duplication or reordering.
     #[test]
     fn accepted_bytes_match_the_flattened_oracle(
-        lines in prop::collection::vec(prop::collection::vec(any::<u8>(), 0..8), 0..12),
+        lines in prop::collection::vec(prop::collection::vec(any::<u8>(), 0..256), 0..128),
         schedule in schedule(),
     ) {
         let script: Vec<Reply> = schedule

@@ -1,7 +1,8 @@
 # 2.3.4. Implement file and stream worker batching
 
-Status: IN PROGRESS — rebased checkpoint validated; implementation milestones
-remain incomplete. Approval was recorded on 2026-11-30 at
+Status: BLOCKED at EP-M4 — EP-M1 to EP-M3 implemented and pushed. Two decisions
+are outstanding: the file throughput acceptance and a code-budget overrun (see
+Outcomes). Approval was recorded on 2026-11-30 at
 `fde6952c21e4d07366b1bc15b09cdce72b530642`.
 
 Branch: `2-3-4-drain-loop-batching-and-vectored-io-for-file-handlers`.
@@ -584,17 +585,12 @@ measure actual OS-backed sinks separately.
   and terminal validation results will be recorded in the PR.
 - [x] (2026-11-30) Explicit implementation approval recorded; approved commit
   `fde6952c21e4d07366b1bc15b09cdce72b530642`.
-- [ ] (2026-12-03) EP-M1 partially implemented: shared receive contract
-      extracted to
-  `handlers/batching.rs` and wired into both workers. `BatchConfig` and
-  `recv_batch` are generalized over `crate::sync::Receiver<T>`; the per-record
-  file write path remains per-record, but the restored stream work groups bytes
-  into contiguous segments. Vectored submission is not integrated. Baseline
-  focused suites passed before the change (commit `fde6952c2`). Shared-helper
-  and stream-segmentation tests now pass in the full feature matrix, and both
-  Criterion targets pass lint compilation. Post-rebase formatting, lint, type,
-  and test gates pass after the repairs below. This validated checkpoint does
-  not satisfy the remaining milestone acceptance criteria.
+- [x] (2026-12-03, completed 2026-12-07) EP-M1 shared receive contract. The
+  helper and `BatchConfig` live in `handlers/batching.rs` and are wired into
+  both workers; `recv_batch` is generalized over `crate::sync::Receiver<T>`.
+  The per-record I/O this milestone retained was replaced by EP-M2 and EP-M3,
+  whose evidence below covers the same receive path. Baseline focused suites
+  passed before the change at the approved commit.
 - [x] (2026-12-07) EP-M2 vectored file batching implemented.
   `handlers/batch_io.rs` now owns a bounded `Segment` (64 records, 256 KiB), a
   cursor-based `write_vectored_all`, and `submit_segment`, which drops exactly
@@ -659,6 +655,40 @@ measure actual OS-backed sinks separately.
   +4.3%]), consistent with a `BufWriter` that already coalesces the syscalls
   batching would otherwise save.
 
+- [x] (2026-12-09) Completeness assessment received from CodeRabbit on
+  `28737aca`; verdict "the approved plan is not complete". Dispositions:
+  1. EP-M4 file acceptance unmet: retained as the blocking decision above.
+  2. Benchmark asymmetry: confirmed and fixed. The gate now blocks the
+     worker's formatter before its first formatting call
+     (`GatedFormatter`), so every arm stops at the same first-record
+     boundary instead of the capacity-64 arm pre-formatting a segment.
+     Records are built before the timed region in the end-to-end case, and
+     the declared adjacent workloads were added: file flush intervals 0 and
+     1, Unicode payloads, isolated-record latency, and explicit-flush-heavy
+     traffic. A fresh acceptance set must be measured with the corrected
+     harness; the earlier intervals are superseded.
+  3. Fault and barrier verification: the byte-prefix property now generates
+     up to 128 slices of up to 256 bytes; a byte-budget property covers
+     terminal errors with a discard-only-the-failed-record oracle; an rstest
+     pins that discard; a generated command-sequence model compares writer
+     and acknowledgement event positions with a sequential model; and
+     stream partial-error traces cover a completed prefix followed by a
+     terminal error and a zero-progress failure followed by a later record.
+     Mutation evidence, recorded with `make`-free focused runs:
+     a cursor reset (`advance` returning its input) fails
+     `accepted_bytes_match_the_flattened_oracle`; advancing one byte too far
+     fails the same property; the restored source passes. Logs:
+     `/tmp/femtologging-234-logs/mutation-a.log` and `mutation-b2.log`.
+  4. Public flush contract: corrected in the users guide for both handlers.
+     An acknowledgement covers prior submission attempts and the flush
+     result, not delivery of every record.
+  5. Subprocess workflow: a stream-handler child now runs against real
+     stderr, with its output and accepted-record count asserted; the file
+     child's misleading "written to stderr" message is corrected.
+  6. Plan status and budget: the header now states BLOCKED at EP-M4, EP-M1
+     is marked complete, and the code-budget overrun is recorded as a
+     second decision requiring explicit acceptance.
+
 ## Surprises & discoveries
 
 The file receive helper and configuration already exist, but stream receive
@@ -706,6 +736,16 @@ The stream criterion is met overwhelmingly. The file implementation is
 therefore not demonstrated to improve completed-work throughput under the
 declared workload; the sign change with host load shows the effect is within
 measurement noise and, at higher load, negative.
+
+Tolerance breach (2026-12-09). The approved plan allows 30 code files and 2,400
+lines of churn. The candidate changes 33 code or test files and about 3,977
+lines by the plan's own classification, which counts tests, feature
+specifications, benchmarks, and snapshots as code and excludes only ExecPlans.
+Both budgets are exceeded. That is a material deviation requiring explicit
+acceptance in its own right; nothing was silently relaxed, and no file was
+reclassified to fit. The overrun comes from the two workers' shared helpers,
+the multi-framework verification the plan mandates (proptest, rstest-bdd,
+insta, pytest-bdd, syrupy), and the benchmark harness.
 
 The options are: (1) amend the file criterion with explicit approval, for
 example to "no regression beyond the measured interval, plus strictly fewer

@@ -21,6 +21,10 @@ mod support;
 // The preloaded, gated consumer case shares the end-to-end helpers.
 #[path = "support/handler_batching_gated.rs"]
 mod support_gated;
+// Declared adjacent workloads: flush intervals, Unicode, isolated records, and
+// explicit-flush-heavy traffic.
+#[path = "support/handler_batching_workloads.rs"]
+mod support_workloads;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 
@@ -33,6 +37,8 @@ fn benchmark_handler_batching(c: &mut Criterion) {
     support::stream_workloads(c, BATCH_CAPACITY);
     support_gated::file_workloads(c, BATCH_CAPACITY);
     support_gated::stream_workloads(c, BATCH_CAPACITY);
+    support_workloads::file_interval_workloads(c, BATCH_CAPACITY);
+    support_workloads::declared_workloads(c, BATCH_CAPACITY);
 }
 
 criterion_group!(benches, benchmark_handler_batching);

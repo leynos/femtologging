@@ -128,7 +128,7 @@ count = int(count_text)
 handler = FemtoFileHandler(path, capacity=1024, flush_interval=64, policy="block")
 for index in range(count):
     handler.handle("core", "INFO", f"child-{index:04d}")
-handler.handle("core", "INFO", "written to stderr")
+handler.handle("core", "INFO", "final file record")
 assert handler.flush() is True
 handler.close()
 print(f"accepted={count}")
@@ -159,11 +159,50 @@ def test_subprocess_writes_real_file_and_stderr(tmp_path: Path) -> None:
 
     lines = path.read_text(encoding="utf-8").splitlines()
     expected = _expected_lines(
-        [f"child-{index:04d}" for index in range(record_count)] + ["written to stderr"]
+        [f"child-{index:04d}" for index in range(record_count)] + ["final file record"]
     )
     assert lines == expected, (
         f"the child's file must hold {record_count + 1} records exactly once"
     )
     assert len(lines) == record_count + 1, (
         f"expected {record_count + 1} lines, got {len(lines)}"
+    )
+
+
+_STREAM_CHILD_SCRIPT = """
+import sys
+from femtologging import StreamHandlerBuilder
+
+count = int(sys.argv[1])
+handler = StreamHandlerBuilder.stderr().build()
+for index in range(count):
+    handler.handle("core", "INFO", f"stream-{index:04d}")
+assert handler.flush() is True
+handler.close()
+print(f"accepted={count}")
+"""
+
+
+def test_subprocess_stream_writes_real_stderr(tmp_path: Path) -> None:
+    """Run a child stream handler and assert its real stderr bytes."""
+    scratch = tmp_path / "home"
+    scratch.mkdir()
+    record_count = 200
+    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+        [sys.executable, "-c", _STREAM_CHILD_SCRIPT, str(record_count)],
+        env=_minimal_environment(scratch),
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, f"the child failed: {result.stderr}"
+    assert result.stdout.strip() == f"accepted={record_count}", (
+        f"the child must report {record_count} accepted records: {result.stdout!r}"
+    )
+    captured = result.stderr.splitlines()
+    expected = _expected_lines([f"stream-{index:04d}" for index in range(record_count)])
+    assert captured == expected, (
+        f"the child's stderr must hold {record_count} records exactly once"
     )

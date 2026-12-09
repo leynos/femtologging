@@ -90,16 +90,24 @@ pub(crate) fn payload(len: usize, suffix: usize) -> String {
 }
 
 /// Enqueue `count` records then flush, returning whether the flush succeeded.
-pub(crate) fn drive_records(
-    handler: &dyn FemtoHandlerTrait,
-    count: usize,
-    record_len: usize,
-) -> bool {
-    for index in 0..count {
-        let message = payload(record_len, index);
-        let record = FemtoLogRecord::new(BENCH_LOGGER, FemtoLevel::Info, &message);
+/// Build one burst of records before it is timed.
+///
+/// The plan keeps record generation outside the measured region, so payloads
+/// and records are built here and the timed loop only enqueues them.
+pub(crate) fn build_records(count: usize, record_len: usize) -> Vec<FemtoLogRecord> {
+    (0..count)
+        .map(|index| {
+            let message = payload(record_len, index);
+            FemtoLogRecord::new(BENCH_LOGGER, FemtoLevel::Info, &message)
+        })
+        .collect()
+}
+
+/// Enqueue the prepared records then flush, returning whether it succeeded.
+pub(crate) fn drive_records(handler: &dyn FemtoHandlerTrait, records: &[FemtoLogRecord]) -> bool {
+    for record in records {
         bench_ok(
-            handler.handle(record),
+            handler.handle(record.clone()),
             "the benchmark queue must accept every record",
         );
     }
@@ -179,13 +187,19 @@ impl Counters {
 }
 
 /// Build a file handler over `writer` with the declared workload settings.
-pub(crate) fn file_handler_over<W>(writer: W, batch_capacity: usize) -> FemtoFileHandler
+pub(crate) fn file_handler_over<W, F>(
+    writer: W,
+    formatter: F,
+    flush_interval: usize,
+    batch_capacity: usize,
+) -> FemtoFileHandler
 where
     W: Write + Seek + Send + 'static,
+    F: _femtologging_rs::FemtoFormatter + Send + 'static,
 {
-    let mut test_config = TestConfig::new(writer, DefaultFormatter);
+    let mut test_config = TestConfig::new(writer, formatter);
     test_config.capacity = QUEUE_CAPACITY;
-    test_config.flush_interval = FILE_FLUSH_INTERVAL;
+    test_config.flush_interval = flush_interval;
     test_config.overflow_policy = OverflowPolicy::Block;
     test_config.batch = bench_ok(
         BatchConfig::new(batch_capacity),
@@ -216,14 +230,21 @@ pub(crate) fn open_bench_file() -> File {
 pub(crate) fn build_file_handler(counters: &Counters, batch_capacity: usize) -> FemtoFileHandler {
     file_handler_over(
         BufWriter::new(counting_file(open_bench_file(), counters)),
+        DefaultFormatter,
+        FILE_FLUSH_INTERVAL,
         batch_capacity,
     )
 }
 
 /// Build a stream handler over an OS-backed writer.
-pub(crate) fn build_stream_handler<W>(writer: W, batch_capacity: usize) -> FemtoStreamHandler
+pub(crate) fn build_stream_handler<W, F>(
+    writer: W,
+    formatter: F,
+    batch_capacity: usize,
+) -> FemtoStreamHandler
 where
     W: Write + Send + 'static,
+    F: _femtologging_rs::FemtoFormatter + Send + 'static,
 {
     let config = StreamHandlerConfig::default()
         .with_capacity(QUEUE_CAPACITY)
@@ -231,7 +252,7 @@ where
             BatchConfig::new(batch_capacity),
             "the benchmark batch capacity is non-zero",
         ));
-    FemtoStreamHandler::with_test_config(writer, DefaultFormatter, config)
+    FemtoStreamHandler::with_test_config(writer, formatter, config)
 }
 
 /// Time `iterations` bursts against a handler built once per sample.
@@ -243,8 +264,9 @@ where
     let handler = build();
     let mut elapsed = Duration::ZERO;
     for _ in 0..iterations {
+        let records = build_records(RECORDS_PER_ITERATION, record_len);
         let start = Instant::now();
-        let is_flushed = drive_records(&handler, RECORDS_PER_ITERATION, record_len);
+        let is_flushed = drive_records(&handler, &records);
         elapsed += start.elapsed();
         assert!(is_flushed, "every measured flush must be acknowledged");
     }
@@ -324,7 +346,7 @@ pub fn stream_workloads(c: &mut Criterion, batch_capacity: usize) {
                 );
                 let drain = thread::spawn(move || drain_reader(&mut reader));
                 let elapsed = time_bursts(iterations, len, || {
-                    build_stream_handler(writer, batch_capacity)
+                    build_stream_handler(writer, DefaultFormatter, batch_capacity)
                 });
                 let (bytes, reads) = bench_ok(drain.join(), "the draining reader must finish");
                 assert_eq!(

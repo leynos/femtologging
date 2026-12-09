@@ -18,17 +18,20 @@
 #![cfg(feature = "test-util")]
 
 use std::{
-    io::{self, BufWriter, Seek, SeekFrom, Write},
+    io::BufWriter,
     sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
 
-use _femtologging_rs::{FemtoHandlerTrait, FemtoLevel, FemtoLogRecord};
+use _femtologging_rs::{
+    DefaultFormatter, FemtoFormatter, FemtoHandlerTrait, FemtoLevel, FemtoLogRecord,
+};
 use criterion::{BenchmarkId, Criterion, Throughput};
 
 use crate::support::{
-    BENCH_LOGGER, Counters, MESSAGE_SIZES, RECORDS_PER_ITERATION, bench_ok, build_stream_handler,
-    counting_file, drain_reader, expected_bytes, file_handler_over, open_bench_file, payload,
+    BENCH_LOGGER, Counters, FILE_FLUSH_INTERVAL, MESSAGE_SIZES, RECORDS_PER_ITERATION, bench_ok,
+    build_stream_handler, counting_file, drain_reader, expected_bytes, file_handler_over,
+    open_bench_file, payload,
 };
 
 /// How long a test waits for the worker to reach or leave the gate.
@@ -128,40 +131,30 @@ impl Gate {
     }
 }
 
-/// Writer that blocks on `gate` before delegating to its inner writer.
-struct GatedWriter<W> {
-    /// The real sink.
-    inner: W,
-    /// Gate the worker must pass before each write.
+/// Formatter that blocks on `gate` before its first formatting call.
+///
+/// The gate must block *before* the worker formats anything. Blocking the
+/// writer instead would let the capacity-64 arm format its first segment
+/// before timing starts while the capacity-one arm formats one record, which
+/// flatters batching. Every arm now stops on the same first-record boundary.
+struct GatedFormatter<F> {
+    /// The real formatter.
+    inner: F,
+    /// Gate the worker must pass before formatting.
     gate: Arc<Gate>,
 }
 
-impl<W> GatedWriter<W> {
-    /// Wrap `inner` so its writes pass through `gate`.
-    fn new(inner: W, gate: Arc<Gate>) -> Self {
+impl<F> GatedFormatter<F> {
+    /// Wrap `inner` so its first call passes through `gate`.
+    fn new(inner: F, gate: Arc<Gate>) -> Self {
         Self { inner, gate }
     }
 }
 
-impl<W: Write> Write for GatedWriter<W> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+impl<F: FemtoFormatter> FemtoFormatter for GatedFormatter<F> {
+    fn format(&self, record: &FemtoLogRecord) -> String {
         self.gate.pass();
-        self.inner.write(buf)
-    }
-
-    fn write_vectored(&mut self, bufs: &[io::IoSlice<'_>]) -> io::Result<usize> {
-        self.gate.pass();
-        self.inner.write_vectored(bufs)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.inner.flush()
-    }
-}
-
-impl<W: Seek> Seek for GatedWriter<W> {
-    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
-        self.inner.seek(pos)
+        self.inner.format(record)
     }
 }
 
@@ -280,8 +273,13 @@ pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
         |batch, gate| {
             let counters = Counters::default();
             let counting = counting_file(open_bench_file(), &counters);
-            let writer = GatedWriter::new(BufWriter::new(counting), Arc::clone(gate));
-            let handler = file_handler_over(writer, batch);
+            let formatter = GatedFormatter::new(DefaultFormatter, Arc::clone(gate));
+            let handler = file_handler_over(
+                BufWriter::new(counting),
+                formatter,
+                FILE_FLUSH_INTERVAL,
+                batch,
+            );
             let verify = Box::new(move |iterations: u64, len: usize| {
                 let (writes, bytes) = counters.snapshot();
                 assert_eq!(
@@ -318,8 +316,8 @@ pub fn stream_workloads(c: &mut Criterion, batch_capacity: usize) {
                 "creating a socket pair for the benchmark",
             );
             let drain = thread::spawn(move || drain_reader(&mut reader));
-            let gated = GatedWriter::new(writer, Arc::clone(gate));
-            let handler = build_stream_handler(gated, batch);
+            let formatter = GatedFormatter::new(DefaultFormatter, Arc::clone(gate));
+            let handler = build_stream_handler(writer, formatter, batch);
             let verify = Box::new(move |iterations: u64, len: usize| {
                 let (bytes, reads) = bench_ok(drain.join(), "the draining reader must finish");
                 assert_eq!(
