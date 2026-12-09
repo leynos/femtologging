@@ -202,40 +202,35 @@ def test_every_feature_set_passing_succeeds(cmd_mox: CmdMox) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("failing", "expected_calls"),
+    [
+        pytest.param("none", 1, id="first"),
+        pytest.param("python", 2, id="last"),
+    ],
+)
 @manual_lifecycle
-def test_a_failing_first_feature_set_fails_the_run(cmd_mox: CmdMox) -> None:
-    """Scenario: the first of two selections rejects the code.
+def test_a_failing_feature_set_fails_the_run(
+    cmd_mox: CmdMox, failing: str, expected_calls: int
+) -> None:
+    """Scenario: the first or the last of two selections rejects the code.
 
     Invariant: the run fails with that selection's exit code and stops before
-    the passing selection, so a later success cannot become the run's status.
+    any later selection, so a later success cannot become the run's status.
+    The last case guards against trading the first case's blind spot for one
+    that lets a final success through.
     """
-    spy = cmd_mox.spy("cargo").runs(rejecting("none"))
+    spy = cmd_mox.spy("cargo").runs(rejecting(failing))
 
     cmd_mox.replay()
     assert run_feature_sets(("none", "python")) == REJECTED, (
-        "a failing first selection must fail the run"
+        f"a failing {failing!r} selection must fail the run"
     )
     cmd_mox.verify()
 
-    assert spy.call_count == 1, "the run must stop at the failing selection"
-
-
-@manual_lifecycle
-def test_a_failing_last_feature_set_fails_the_run(cmd_mox: CmdMox) -> None:
-    """Scenario: the last of two selections rejects the code.
-
-    Invariant: the run fails. The guard in the first case must not trade one
-    blind spot for another by letting the last selection's success through.
-    """
-    spy = cmd_mox.spy("cargo").runs(rejecting("python"))
-
-    cmd_mox.replay()
-    assert run_feature_sets(("none", "python")) == REJECTED, (
-        "a failing last selection must fail the run"
+    assert spy.call_count == expected_calls, (
+        f"the run must stop after {expected_calls} invocation(s)"
     )
-    cmd_mox.verify()
-
-    assert spy.call_count == 2, "both selections must run before the failure"
 
 
 @manual_lifecycle
