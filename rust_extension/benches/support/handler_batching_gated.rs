@@ -28,7 +28,7 @@ use criterion::{BenchmarkId, Criterion, Throughput};
 
 use crate::support::{
     BENCH_LOGGER, Counters, MESSAGE_SIZES, RECORDS_PER_ITERATION, bench_ok, build_stream_handler,
-    counting_file, drain_reader, expected_bytes, file_handler_over, payload,
+    counting_file, drain_reader, expected_bytes, file_handler_over, open_bench_file, payload,
 };
 
 /// How long a test waits for the worker to reach or leave the gate.
@@ -169,7 +169,7 @@ impl<W: Seek> Seek for GatedWriter<W> {
 /// acknowledged flush.
 fn time_gated_burst<H>(handler: &H, gate: &Gate, record_len: usize) -> Duration
 where
-    H: FemtoHandlerTrait,
+    H: FemtoHandlerTrait + ?Sized,
 {
     gate.close();
     for index in 0..RECORDS_PER_ITERATION {
@@ -205,41 +205,98 @@ where
     })
 }
 
-/// Benchmark the file handler's saturated consumer over a real file.
-pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
-    let mut group = c.benchmark_group("handler_batching_file_gated");
+/// One sample's environment: the handler, its gate, and its sink check.
+struct GatedCase {
+    /// Handler under measurement.
+    handler: Box<dyn FemtoHandlerTrait>,
+    /// Gate the worker is held at before its first write.
+    gate: Arc<Gate>,
+    /// Verifies, after the sample, that the sink received every byte.
+    verify: Box<dyn FnOnce(u64, usize)>,
+}
+
+/// Identifies one gated benchmark family.
+struct GatedBench<'a> {
+    /// Criterion instance the group is registered on.
+    c: &'a mut Criterion,
+    /// Benchmark group name.
+    group_name: &'a str,
+    /// Label distinguishing the file and stream arms.
+    kind: &'a str,
+    /// Drain capacity under measurement.
+    batch_capacity: usize,
+}
+
+/// Register one gated workload for every declared message size.
+///
+/// The file and stream arms differ only in how their sink is built and
+/// checked, so that difference arrives as `build`; the gate lifecycle, timing
+/// loop, and sample configuration live here once.
+fn benchmark_gated<Build>(bench: GatedBench<'_>, build: Build)
+where
+    Build: Fn(usize, &Arc<Gate>) -> GatedCase,
+{
+    let GatedBench {
+        c,
+        group_name,
+        kind,
+        batch_capacity,
+    } = bench;
+    let mut group = c.benchmark_group(group_name);
     group.sample_size(50);
     group.throughput(Throughput::Elements(RECORDS_PER_ITERATION as u64));
     for &record_len in MESSAGE_SIZES {
         let id = format!("records_{record_len}_bytes");
-        group.bench_with_input(BenchmarkId::new("file", &id), &record_len, |b, &len| {
+        group.bench_with_input(BenchmarkId::new(kind, &id), &record_len, |b, &len| {
             b.iter_custom(|iterations| {
-                let counters = Counters::default();
-                // An anonymous temporary file is OS-backed and needs no path
-                // or `std::fs` call, which the capability policy forbids in
-                // benchmark targets as well.
-                let file = bench_ok(tempfile::tempfile(), "creating the benchmark log file");
-                let counting = counting_file(file, &counters);
                 let gate = Arc::new(Gate::new());
-                let writer = GatedWriter::new(BufWriter::new(counting), Arc::clone(&gate));
-                let handler = file_handler_over(writer, batch_capacity);
-
+                let GatedCase {
+                    handler,
+                    gate,
+                    verify,
+                } = build(batch_capacity, &gate);
                 let mut elapsed = Duration::ZERO;
                 for _ in 0..iterations {
-                    elapsed += time_gated_burst(&handler, &gate, len);
+                    elapsed += time_gated_burst(&*handler, &gate, len);
                 }
                 drop(handler);
+                verify(iterations, len);
+                elapsed
+            });
+        });
+    }
+    group.finish();
+}
+
+/// Benchmark the file handler's saturated consumer over a real file.
+pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
+    benchmark_gated(
+        GatedBench {
+            c,
+            group_name: "handler_batching_file_gated",
+            kind: "file",
+            batch_capacity,
+        },
+        |batch, gate| {
+            let counters = Counters::default();
+            let counting = counting_file(open_bench_file(), &counters);
+            let writer = GatedWriter::new(BufWriter::new(counting), Arc::clone(gate));
+            let handler = file_handler_over(writer, batch);
+            let verify = Box::new(move |iterations: u64, len: usize| {
                 let (writes, bytes) = counters.snapshot();
                 assert_eq!(
                     bytes as u64,
                     expected_bytes(iterations, len),
                     "the file must receive every formatted byte (writes={writes})",
                 );
-                elapsed
             });
-        });
-    }
-    group.finish();
+            GatedCase {
+                handler: Box::new(handler),
+                gate: Arc::clone(gate),
+                verify,
+            }
+        },
+    );
 }
 
 /// Benchmark the stream handler's saturated consumer over an OS pipe.
@@ -248,38 +305,36 @@ pub fn stream_workloads(c: &mut Criterion, batch_capacity: usize) {
     use std::os::unix::net::UnixStream;
     use std::thread;
 
-    let mut group = c.benchmark_group("handler_batching_stream_gated");
-    group.sample_size(50);
-    group.throughput(Throughput::Elements(RECORDS_PER_ITERATION as u64));
-    for &record_len in MESSAGE_SIZES {
-        let id = format!("records_{record_len}_bytes");
-        group.bench_with_input(BenchmarkId::new("stream", &id), &record_len, |b, &len| {
-            b.iter_custom(|iterations| {
-                let (writer, mut reader) = bench_ok(
-                    UnixStream::pair(),
-                    "creating a socket pair for the benchmark",
-                );
-                let drain = thread::spawn(move || drain_reader(&mut reader));
-                let gate = Arc::new(Gate::new());
-                let gated = GatedWriter::new(writer, Arc::clone(&gate));
-                let handler = build_stream_handler(gated, batch_capacity);
-
-                let mut elapsed = Duration::ZERO;
-                for _ in 0..iterations {
-                    elapsed += time_gated_burst(&handler, &gate, len);
-                }
-                drop(handler);
+    benchmark_gated(
+        GatedBench {
+            c,
+            group_name: "handler_batching_stream_gated",
+            kind: "stream",
+            batch_capacity,
+        },
+        |batch, gate| {
+            let (writer, mut reader) = bench_ok(
+                UnixStream::pair(),
+                "creating a socket pair for the benchmark",
+            );
+            let drain = thread::spawn(move || drain_reader(&mut reader));
+            let gated = GatedWriter::new(writer, Arc::clone(gate));
+            let handler = build_stream_handler(gated, batch);
+            let verify = Box::new(move |iterations: u64, len: usize| {
                 let (bytes, reads) = bench_ok(drain.join(), "the draining reader must finish");
                 assert_eq!(
                     bytes as u64,
                     expected_bytes(iterations, len),
                     "the stream must receive every formatted byte (reads={reads})",
                 );
-                elapsed
             });
-        });
-    }
-    group.finish();
+            GatedCase {
+                handler: Box::new(handler),
+                gate: Arc::clone(gate),
+                verify,
+            }
+        },
+    );
 }
 
 /// Benchmark the stream handler's saturated consumer (non-Unix stub).

@@ -24,7 +24,6 @@
 #![cfg(feature = "test-util")]
 
 use std::{
-    fs::File,
     io::{self, BufWriter, Read, Seek, SeekFrom, Write},
     sync::{
         Arc,
@@ -37,6 +36,7 @@ use _femtologging_rs::{
     BatchConfig, DefaultFormatter, FemtoFileHandler, FemtoHandlerTrait, FemtoLevel, FemtoLogRecord,
     FemtoStreamHandler, OverflowPolicy, StreamHandlerConfig, TestConfig,
 };
+use cap_std::fs::File;
 use criterion::{BenchmarkId, Criterion, Throughput};
 
 /// Records enqueued per measured iteration.
@@ -70,7 +70,7 @@ pub(crate) const FORMAT_PREFIX_BYTES: usize = "bench [INFO] ".len();
 /// # Examples
 ///
 /// ```ignore
-/// bench_ok(tempfile::tempfile(), "creating the benchmark log file");
+/// bench_ok(open_bench_file(), "creating the benchmark log file");
 /// ```
 pub(crate) fn bench_ok<T, E: std::fmt::Debug>(result: Result<T, E>, context: &str) -> T {
     match result {
@@ -194,16 +194,28 @@ where
     FemtoFileHandler::with_writer_for_test(test_config)
 }
 
-/// Build a file handler over a real temporary file with the production stack.
+/// Create the benchmark's sink through a directory capability.
 ///
-/// `tempfile::tempfile` returns an anonymous file on the normal filesystem, so
-/// the sink is OS-backed while the benchmark never names a path or a
-/// `std::fs` operation; the capability policy the repository enforces applies
-/// to benchmark targets too.
+/// The repository's Dylint policy forbids `std::fs` in every target, so the
+/// benchmark opens a temporary directory with `cap_std` and creates its log
+/// file through that handle. The file is a real file on the normal
+/// filesystem; dropping the directory removes it once the handle closes.
+pub(crate) fn open_bench_file() -> File {
+    let temp = bench_ok(tempfile::tempdir(), "creating the benchmark directory");
+    let dir = bench_ok(
+        cap_std::fs::Dir::open_ambient_dir(temp.path(), cap_std::ambient_authority()),
+        "opening the benchmark directory",
+    );
+    bench_ok(
+        dir.create("batching.log"),
+        "creating the benchmark log file",
+    )
+}
+
+/// Build a file handler over a real temporary file with the production stack.
 pub(crate) fn build_file_handler(counters: &Counters, batch_capacity: usize) -> FemtoFileHandler {
-    let file = bench_ok(tempfile::tempfile(), "creating the benchmark log file");
     file_handler_over(
-        BufWriter::new(counting_file(file, counters)),
+        BufWriter::new(counting_file(open_bench_file(), counters)),
         batch_capacity,
     )
 }
