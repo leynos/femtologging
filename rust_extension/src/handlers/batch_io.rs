@@ -354,5 +354,13 @@ fn attempt<W: Write + ?Sized>(writer: &mut W, remaining: &[Vec<u8>]) -> Option<S
 }
 
 #[cfg(test)]
+#[path = "batch_io_test_support.rs"]
+mod support;
+
+#[cfg(test)]
 #[path = "batch_io_tests.rs"]
 mod batch_io_tests;
+
+#[cfg(test)]
+#[path = "batch_io_property_tests.rs"]
+mod batch_io_property_tests;
