@@ -1677,6 +1677,11 @@ operator can allocate a large intermediate string before it returns.
 - `tests/snapshots.rs` holds short `insta` snapshots of the retained text, its
   charge, and its disposition, so the marker and byte counts stay visible in
   review. The limit is small on purpose; a 64 KiB blob would hide both.
+- The Rust behavioural scenarios use the `rstest-bdd` and `rstest-bdd-macros`
+  dev-dependencies. `rust_extension/tests/features/message_accounting.feature`
+  holds the Gherkin scenarios and
+  `rust_extension/src/message_interpolation/tests/behaviour.rs` binds them, so
+  the scenarios run in the native lane without an interpreter.
 - Python suites cover the call contract (`test_message_interpolation.py`), the
   disabled-call gate (`test_message_entrypoints.py`), containment and re-entry
   (`test_message_interpolation_failures.py`), generated Unicode
