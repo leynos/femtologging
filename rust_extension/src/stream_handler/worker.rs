@@ -161,37 +161,59 @@ fn retain_record<W, F>(
     }
 }
 
-/// Owns the writer and formatter on the background thread until the queue closes.
-pub(super) fn run_stream_worker<W, F>(
-    rx: Receiver<StreamCommand>,
-    writer: W,
-    formatter: F,
-    completion: Arc<ShutdownCompletion>,
-    batch: BatchConfig,
-) where
+/// Everything the background thread owns: its queue, sink, and bounds.
+///
+/// Grouping these lets the construction site hand one value to the worker,
+/// which then owns them until its queue closes.
+pub(super) struct StreamWorker<W, F> {
+    /// Command queue; its disconnection ends the worker's loop.
+    pub(super) rx: Receiver<StreamCommand>,
+    /// Sink mutated only by the worker thread.
+    pub(super) writer: W,
+    /// Formatter invoked on the worker thread.
+    pub(super) formatter: F,
+    /// Broadcast the worker signals when its body ends.
+    pub(super) completion: Arc<ShutdownCompletion>,
+    /// Maximum commands one drain collects.
+    pub(super) batch: BatchConfig,
+}
+
+impl<W, F> StreamWorker<W, F>
+where
     W: Write,
     F: FemtoFormatter,
 {
-    // The guard is declared before the work moves the writer and formatter in,
-    // so those captures drop before completion is reported, including while
-    // the worker unwinds. The work closure exists for exactly that lifetime.
-    run_worker_guarded(completion, move || {
-        let mut writer = writer;
-        loop {
-            match recv_batch(&rx, batch) {
-                Ok(commands) => handle_command_batch(&mut writer, &formatter, commands),
-                Err(BatchStartError::Disconnected) => break,
-                Err(BatchStartError::ZeroCapacity) => {
-                    // The validator refuses a zero capacity at construction, so
-                    // reaching here means a caller bypassed it; stop rather than
-                    // spin on a batch that can never make progress.
-                    warn!("FemtoStreamHandler batch capacity must be greater than zero");
-                    break;
+    /// Owns the writer and formatter until the queue closes.
+    pub(super) fn run(self) {
+        let Self {
+            rx,
+            writer,
+            formatter,
+            completion,
+            batch,
+        } = self;
+        // The guard is declared before the work moves the writer and formatter
+        // in, so those captures drop before completion is reported, including
+        // while the worker unwinds. The work closure exists for exactly that
+        // lifetime.
+        run_worker_guarded(completion, move || {
+            let mut writer = writer;
+            loop {
+                match recv_batch(&rx, batch) {
+                    Ok(commands) => handle_command_batch(&mut writer, &formatter, commands),
+                    Err(BatchStartError::Disconnected) => break,
+                    Err(BatchStartError::ZeroCapacity) => {
+                        // The validator refuses a zero capacity at construction,
+                        // so reaching here means a caller bypassed it; stop
+                        // rather than spin on a batch that cannot progress.
+                        warn!("FemtoStreamHandler batch capacity must be greater than zero");
+                        break;
+                    }
                 }
             }
-        }
-        flush_with_warning(&mut writer);
-    });
+            flush_with_warning(&mut writer);
+        });
+    }
 }
 
 #[cfg(test)]

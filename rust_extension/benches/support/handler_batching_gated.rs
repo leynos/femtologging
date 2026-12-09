@@ -18,7 +18,6 @@
 #![cfg(feature = "test-util")]
 
 use std::{
-    fs::OpenOptions,
     io::{self, BufWriter, Seek, SeekFrom, Write},
     sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
@@ -216,15 +215,10 @@ pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
         group.bench_with_input(BenchmarkId::new("file", &id), &record_len, |b, &len| {
             b.iter_custom(|iterations| {
                 let counters = Counters::default();
-                let dir = bench_ok(
-                    tempfile::tempdir(),
-                    "creating the temporary directory for the benchmark",
-                );
-                let path = dir.path().join("batching-gated.log");
-                let file = bench_ok(
-                    OpenOptions::new().create(true).append(true).open(&path),
-                    "opening the benchmark log file",
-                );
+                // An anonymous temporary file is OS-backed and needs no path
+                // or `std::fs` call, which the capability policy forbids in
+                // benchmark targets as well.
+                let file = bench_ok(tempfile::tempfile(), "creating the benchmark log file");
                 let counting = counting_file(file, &counters);
                 let gate = Arc::new(Gate::new());
                 let writer = GatedWriter::new(BufWriter::new(counting), Arc::clone(&gate));
@@ -241,7 +235,6 @@ pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
                     expected_bytes(iterations, len),
                     "the file must receive every formatted byte (writes={writes})",
                 );
-                bench_ok(dir.close(), "removing the benchmark directory");
                 elapsed
             });
         });

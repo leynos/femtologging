@@ -44,7 +44,7 @@ use waiter::WaitGuard;
 #[cfg(feature = "test-util")]
 pub use waiter::waiting_count;
 use warning::warn_dropped;
-use worker::run_stream_worker;
+use worker::StreamWorker;
 
 /// Commands the worker thread takes from the queue, in order.
 #[expect(
@@ -247,8 +247,16 @@ impl FemtoStreamHandler {
         let completion = ShutdownCompletion::new();
         let worker_completion = Arc::clone(&completion);
         let batch = config.batch;
-        let handle =
-            spawn(move || run_stream_worker(rx, writer, formatter, worker_completion, batch));
+        let handle = spawn(move || {
+            StreamWorker {
+                rx,
+                writer,
+                formatter,
+                completion: worker_completion,
+                batch,
+            }
+            .run();
+        });
 
         Self {
             tx: Mutex::new(Some(tx)),

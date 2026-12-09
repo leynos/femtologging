@@ -24,9 +24,8 @@
 #![cfg(feature = "test-util")]
 
 use std::{
-    fs::{File, OpenOptions},
+    fs::File,
     io::{self, BufWriter, Read, Seek, SeekFrom, Write},
-    path::Path,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -71,7 +70,7 @@ pub(crate) const FORMAT_PREFIX_BYTES: usize = "bench [INFO] ".len();
 /// # Examples
 ///
 /// ```ignore
-/// bench_ok(OpenOptions::new().open(path), "opening the benchmark log");
+/// bench_ok(tempfile::tempfile(), "creating the benchmark log file");
 /// ```
 pub(crate) fn bench_ok<T, E: std::fmt::Debug>(result: Result<T, E>, context: &str) -> T {
     match result {
@@ -196,17 +195,17 @@ where
 }
 
 /// Build a file handler over a real temporary file with the production stack.
-pub(crate) fn build_file_handler(
-    path: &Path,
-    batch_capacity: usize,
-    counters: &Counters,
-) -> FemtoFileHandler {
-    let file = bench_ok(
-        OpenOptions::new().create(true).append(true).open(path),
-        "opening the benchmark log file",
-    );
-    let counting = counting_file(file, counters);
-    file_handler_over(BufWriter::new(counting), batch_capacity)
+///
+/// `tempfile::tempfile` returns an anonymous file on the normal filesystem, so
+/// the sink is OS-backed while the benchmark never names a path or a
+/// `std::fs` operation; the capability policy the repository enforces applies
+/// to benchmark targets too.
+pub(crate) fn build_file_handler(counters: &Counters, batch_capacity: usize) -> FemtoFileHandler {
+    let file = bench_ok(tempfile::tempfile(), "creating the benchmark log file");
+    file_handler_over(
+        BufWriter::new(counting_file(file, counters)),
+        batch_capacity,
+    )
 }
 
 /// Build a stream handler over an OS-backed writer.
@@ -251,13 +250,8 @@ pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
         group.bench_with_input(BenchmarkId::new("file", &id), &record_len, |b, &len| {
             b.iter_custom(|iterations| {
                 let counters = Counters::default();
-                let dir = bench_ok(
-                    tempfile::tempdir(),
-                    "creating the temporary directory for the benchmark",
-                );
-                let path = dir.path().join("batching.log");
                 let elapsed = time_bursts(iterations, len, || {
-                    build_file_handler(&path, batch_capacity, &counters)
+                    build_file_handler(&counters, batch_capacity)
                 });
                 let (writes, bytes) = counters.snapshot();
                 assert_eq!(
@@ -269,7 +263,6 @@ pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
                 // production buffering stack; it is reported with the byte
                 // count rather than asserted, because a `BufWriter` may
                 // legitimately pass a submission straight through.
-                bench_ok(dir.close(), "removing the benchmark directory");
                 elapsed
             });
         });
