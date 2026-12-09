@@ -618,28 +618,44 @@ measure actual OS-backed sinks separately.
   environment and reopened file) and `tests/features/handler_batching.feature`
   with pytest-bdd steps. All eight Python cases pass.
 - [ ] EP-M4 measured improvement, documentation, and roadmap closure complete
-  (BLOCKED on the acceptance decision recorded under Outcomes).
+  (BLOCKED: the file-throughput acceptance is not met; see Outcomes).
   Documentation now describes the implemented behaviour (users guide sections
   for file and stream writes, configuration-design batch-versus-queue
   distinction, ADR 0004 amendment, design section 5.4, developers-guide
-  partial-progress and benchmark sections). The preloaded gated case D8 was
-  added and measured against a capacity-one baseline:
-  - Valid pair at host loads 23.9 and 18.2 (single first): file throughput
-    improvement +24.3% to +69.5% (time -41.0% to -17.0%, p < 0.05); stream
-    throughput +121.2% to +198.8% (time -66.5% to -54.8%, p < 0.05). Both
-    declared workloads show a strictly positive lower bound.
-  - A reverse-order pair at loads 17.5 and 18.7 was contaminated: the single
-    arm's gated time rose about fivefold while its own confidence interval
-    stayed tight, which is scheduler interference, not a code effect. It is
-    excluded rather than counted.
-  - The host load stood between 10 and 120 for the whole measurement window
-    (other agents compiling), and a peer process sharing this worktree removed
-    `rust_extension/target/release` at 12:03, forcing full rebuilds between
-    arms. Three clean pairs, as the acceptance requires, could not be
-    completed.
-  The end-to-end producer case remains a diagnostic: at 256-byte records the
-  producer's enqueue cost dominates, and file results there are at parity or
-  noise (reverse-order pair: batched-vs-single throughput -3.3%, CI
+  partial-progress and benchmark sections).
+
+  Method. The preloaded gated case D8 was measured with Criterion (50 samples,
+  5 s measurement) at 256-byte records, capacity 1 versus 64, file flush
+  interval 64, the production `BufWriter<File>` over a temporary file, and a
+  socket pair with a draining reader for the stream. A pair is valid when the
+  arms' start loads differ by less than four and the second arm ends below a
+  declared bound. The acceptance set (pairs and the exact rule, recorded at
+  `/tmp/femtologging-234-acceptance-rule.txt` during the run) was registered
+  before the pairs were observed; its inclusion rule was relaxed once, before
+  any pair under the amended rule, because the host never fell below the
+  original load cap.
+
+  Acceptance set results (throughput improvement, reciprocal of the reported
+  time-change interval):
+  - Pair 1 (loads 11.65/12.20): file +10.2%..+21.1% PASS; stream +276%..+342%
+    PASS.
+  - Pair 2 (loads 18.74/17.25): file -2.0%..-13.1% FAIL; stream +208%..+298%
+    PASS.
+  - Pair 3 (loads 18.48/16.50): file -3.7%..-13.4% FAIL; stream +240%..+348%
+    PASS.
+  The file criterion is therefore not met: one of three pre-registered pairs
+  gives a strictly positive lower bound, and two give a strictly negative one.
+
+  Supporting pairs outside the acceptance set: at loads 7.5/8.7 file was
+  +9.3%..+41.7% and at 11.8/14.0 file was +10.0%..+20.4%; at 11.0/11.4 file
+  was -1.3% with a confidence interval spanning zero. A reverse-order pair at
+  loads 17.5/18.7 was contaminated by scheduler interference (one arm's gated
+  time rose about fivefold with a tight interval) and is excluded.
+
+  The stream result is large, positive, and reproducible in every pair. The
+  file result changes sign with host load and does not support the plan's
+  "lower bound exceeds zero in each pair" requirement. The end-to-end producer
+  case shows file parity (batched-vs-single throughput -3.3%, CI
   [-12.5%, +4.3%]), consistent with a `BufWriter` that already coalesces the
   syscalls batching would otherwise save.
 
@@ -683,15 +699,23 @@ kernel write and the gain is large and reproducible. The gated consumer case
 isolates this correctly and showed both workers improving in the one pair whose
 arms saw comparable load.
 
-The acceptance rule ("the lower bound of the throughput improvement exceeds
-zero for both declared workloads in each pair") therefore needs a quiet host to
-resolve the few-percent file effect. It could not be satisfied in three pairs
-here. The options are to keep the criterion and obtain three quiet-host pairs,
-to amend the file criterion with explicit approval (for example: no regression
-beyond the measured interval, plus strictly fewer submission calls), or to
-deliver with EP-M4 open and roadmap 2.3.4 unchecked. Changing an approved
-acceptance criterion is not the implementation's decision to make, so this
-plan remains BLOCKED at EP-M4 until one of those is chosen.
+The acceptance rule required a positive lower bound for the file worker in
+each of three pre-registered pairs. The measured acceptance set gives one pass
+and two failures, with the file arm slower by 2% to 13% at the higher loads
+tested. The stream criterion is met overwhelmingly. The file implementation is
+therefore not demonstrated to improve completed-work throughput under the
+declared workload; the sign change with host load shows the effect is within
+measurement noise and, at higher load, negative.
+
+The options are: (1) amend the file criterion with explicit approval, for
+example to "no regression beyond the measured interval, plus strictly fewer
+worker submissions per record", keeping the stream's positive criterion; (2) a
+design change that targets the file worker's per-record cost in a way that
+survives load, for example a bounded segment that reduces dispatch without
+holding 64 formatted records across a preemption; or (3) deliver with EP-M4
+open and roadmap 2.3.4 unchecked. Changing an approved acceptance criterion is
+not the implementation's decision to make, so this plan remains BLOCKED at
+EP-M4 until one of those is chosen.
 
 ## References
 
