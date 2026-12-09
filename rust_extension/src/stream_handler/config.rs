@@ -39,7 +39,7 @@ pub struct HandlerConfig {
     /// Benchmarks use this to hold the consumer before it takes anything from
     /// the queue, so a measured burst excludes no receive work either arm
     /// would pay. Production construction leaves it unset.
-    #[cfg(feature = "test-util")]
+    #[cfg(any(test, feature = "test-util"))]
     pub before_receive: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
@@ -51,7 +51,7 @@ impl Default for HandlerConfig {
             warner: RateLimitedWarner::new(DEFAULT_WARN_INTERVAL),
             clock: system_clock(),
             batch: BatchConfig::default(),
-            #[cfg(feature = "test-util")]
+            #[cfg(any(test, feature = "test-util"))]
             before_receive: None,
         }
     }

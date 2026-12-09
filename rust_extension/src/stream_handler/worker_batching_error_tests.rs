@@ -270,7 +270,7 @@ proptest! {
             }
         }
         prop_assert_eq!(written_bytes(&events), expected);
-        prop_assert_eq!(actual_positions, expected_positions);
+        prop_assert_eq!(&actual_positions, &expected_positions);
         // `handle_flush_command` sends the acknowledgement synchronously,
         // immediately after `writer.flush()` and before returning to the
         // batch loop, so each `Event::Flush` above is also that flush's

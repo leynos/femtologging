@@ -304,7 +304,7 @@ pub fn stream_workloads(c: &mut Criterion, batch_capacity: usize) {
             let verify = Box::new(move || {
                 let (bytes, reads) = bench_ok(drain.join(), "the draining reader must finish");
                 assert_eq!(
-                    bytes,
+                    bytes as u64,
                     expected_bytes(1, len),
                     "the stream must receive exactly one burst's bytes (reads={reads})",
                 );

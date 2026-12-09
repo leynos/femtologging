@@ -177,7 +177,7 @@ pub(super) struct StreamWorker<W, F> {
     /// Maximum commands one drain collects.
     pub(super) batch: BatchConfig,
     /// Optional hook called before every receive.
-    #[cfg(feature = "test-util")]
+    #[cfg(any(test, feature = "test-util"))]
     pub(super) before_receive: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
@@ -194,7 +194,7 @@ where
             formatter,
             completion,
             batch,
-            #[cfg(feature = "test-util")]
+            #[cfg(any(test, feature = "test-util"))]
             before_receive,
         } = self;
         // The guard is declared before the work moves the writer and formatter
@@ -204,7 +204,7 @@ where
         run_worker_guarded(completion, move || {
             let mut writer = writer;
             loop {
-                #[cfg(feature = "test-util")]
+                #[cfg(any(test, feature = "test-util"))]
                 if let Some(hook) = before_receive.as_ref() {
                     hook();
                 }
