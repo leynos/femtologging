@@ -51,7 +51,7 @@ fn unicode_records(count: usize) -> Vec<FemtoLogRecord> {
         .map(|index| {
             let mut message = format!("café 你好 ☃ {index:04} ");
             while message.len() < RECORD_BYTES {
-                message.push_str("é");
+                message.push('é');
             }
             while !message.is_char_boundary(RECORD_BYTES) {
                 message.pop();
