@@ -5,6 +5,9 @@
 
 use std::time::Duration;
 
+#[cfg(feature = "test-util")]
+use std::sync::Arc;
+
 use crate::handlers::batching::BatchConfig;
 use crate::monotonic_clock::{SharedClock, system_clock};
 use crate::rate_limited_warner::{DEFAULT_WARN_INTERVAL, RateLimitedWarner};
@@ -31,6 +34,13 @@ pub struct HandlerConfig {
     /// This is an internal throughput bound, not a user-facing queue size: the
     /// queue capacity above still governs backpressure and overflow.
     pub batch: BatchConfig,
+    /// Optional hook the worker calls before every receive.
+    ///
+    /// Benchmarks use this to hold the consumer before it takes anything from
+    /// the queue, so a measured burst excludes no receive work either arm
+    /// would pay. Production construction leaves it unset.
+    #[cfg(feature = "test-util")]
+    pub before_receive: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl Default for HandlerConfig {
@@ -41,6 +51,8 @@ impl Default for HandlerConfig {
             warner: RateLimitedWarner::new(DEFAULT_WARN_INTERVAL),
             clock: system_clock(),
             batch: BatchConfig::default(),
+            #[cfg(feature = "test-util")]
+            before_receive: None,
         }
     }
 }
@@ -84,6 +96,16 @@ impl HandlerConfig {
     #[cfg(feature = "test-util")]
     pub fn with_batch(mut self, batch: BatchConfig) -> Self {
         self.batch = batch;
+        self
+    }
+
+    /// Set a hook the worker calls before every receive.
+    ///
+    /// Available with the `test-util` feature; production construction never
+    /// sets it.
+    #[cfg(feature = "test-util")]
+    pub fn with_before_receive(mut self, hook: Option<Arc<dyn Fn() + Send + Sync>>) -> Self {
+        self.before_receive = hook;
         self
     }
 

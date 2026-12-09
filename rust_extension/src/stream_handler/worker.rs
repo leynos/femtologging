@@ -176,6 +176,9 @@ pub(super) struct StreamWorker<W, F> {
     pub(super) completion: Arc<ShutdownCompletion>,
     /// Maximum commands one drain collects.
     pub(super) batch: BatchConfig,
+    /// Optional hook called before every receive.
+    #[cfg(feature = "test-util")]
+    pub(super) before_receive: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl<W, F> StreamWorker<W, F>
@@ -191,6 +194,8 @@ where
             formatter,
             completion,
             batch,
+            #[cfg(feature = "test-util")]
+            before_receive,
         } = self;
         // The guard is declared before the work moves the writer and formatter
         // in, so those captures drop before completion is reported, including
@@ -199,6 +204,10 @@ where
         run_worker_guarded(completion, move || {
             let mut writer = writer;
             loop {
+                #[cfg(feature = "test-util")]
+                if let Some(hook) = before_receive.as_ref() {
+                    hook();
+                }
                 match recv_batch(&rx, batch) {
                     Ok(commands) => handle_command_batch(&mut writer, &formatter, commands),
                     Err(BatchStartError::Disconnected) => break,

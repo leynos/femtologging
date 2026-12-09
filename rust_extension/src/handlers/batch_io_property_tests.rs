@@ -186,3 +186,42 @@ fn schedule_boundaries_preserve_the_expected_bytes(
     assert_eq!(oracle(&lines, &schedule), expected);
     assert_eq!(outcome == Submission::Complete, expected.len() == 6);
 }
+
+proptest! {
+    /// A record can fail part-way through and a later record still complete.
+    ///
+    /// The writer accepts everything before the failing record, then a prefix
+    /// of that record, then fails. The oracle keeps the accepted prefix,
+    /// removes only the failed record's remainder, and rejoins the later
+    /// records: no accepted byte is replayed and the successor is attempted.
+    #[test]
+    fn submit_segment_resumes_after_a_partial_failure(
+        lines in proptest::collection::vec(proptest::collection::vec(any::<u8>(), 1..32), 1..9),
+        fail_index in 0usize..8,
+        prefix in 0usize..32,
+    ) {
+        let fail_index = fail_index % lines.len();
+        let prefix = prefix % lines[fail_index].len();
+        let before: usize = lines[..fail_index].iter().map(Vec::len).sum();
+        let mut script = Vec::new();
+        if before > 0 {
+            script.push(Reply::Accept(before));
+        }
+        if prefix > 0 {
+            script.push(Reply::Accept(prefix));
+        }
+        script.push(Reply::Fail(io::ErrorKind::Other));
+        script.push(Reply::Accept(usize::MAX));
+
+        let mut writer = ScriptedWriter::new(script);
+        let outcome = submit_segment(&mut writer, &lines);
+        let flat = flattened(&lines);
+        let mut expected = flat[..before].to_vec();
+        expected.extend_from_slice(&lines[fail_index][..prefix]);
+        expected.extend_from_slice(&flat[before + lines[fail_index].len()..]);
+
+        prop_assert_eq!(writer.written, expected);
+        prop_assert_eq!(outcome.completed_records, lines.len() - 1);
+        prop_assert!(outcome.first_error.is_some());
+    }
+}

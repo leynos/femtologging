@@ -95,27 +95,38 @@ pub struct WorkerConfig {
     pub flush_interval: usize,
     /// Optional barrier for synchronising worker startup in tests.
     pub start_barrier: Option<Arc<Barrier>>,
+    /// Optional hook called before every receive.
+    ///
+    /// Benchmarks hold the consumer here so a measured burst excludes no
+    /// receive work either arm would pay. Production construction leaves it
+    /// unset.
+    #[cfg(any(test, feature = "test-util"))]
+    pub before_receive: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl WorkerConfig {
+    /// Build a configuration with the default batch and no test-only seams.
+    const fn base(capacity: usize, flush_interval: usize) -> Self {
+        Self {
+            capacity,
+            batch: BatchConfig::DEFAULT,
+            flush_interval,
+            start_barrier: None,
+            #[cfg(any(test, feature = "test-util"))]
+            before_receive: None,
+        }
+    }
 }
 
 impl Default for WorkerConfig {
     fn default() -> Self {
-        Self {
-            capacity: super::config::DEFAULT_CHANNEL_CAPACITY,
-            batch: BatchConfig::DEFAULT,
-            flush_interval: 1,
-            start_barrier: None,
-        }
+        Self::base(super::config::DEFAULT_CHANNEL_CAPACITY, 1)
     }
 }
 
 impl From<&HandlerConfig> for WorkerConfig {
     fn from(cfg: &HandlerConfig) -> Self {
-        Self {
-            capacity: cfg.capacity,
-            batch: BatchConfig::DEFAULT,
-            flush_interval: cfg.flush_interval,
-            start_barrier: None,
-        }
+        Self::base(cfg.capacity, cfg.flush_interval)
     }
 }
 
@@ -323,6 +334,8 @@ where
         batch,
         flush_interval,
         start_barrier,
+        #[cfg(any(test, feature = "test-util"))]
+        before_receive,
     } = config;
     let (tx, rx) = bounded(capacity);
     let completion = ShutdownCompletion::new();
@@ -348,6 +361,10 @@ where
         // Keep receive, record, flush, and terminal-shutdown work on the same
         // worker-owned writer so their I/O stays in channel order.
         loop {
+            #[cfg(any(test, feature = "test-util"))]
+            if let Some(hook) = before_receive.as_ref() {
+                hook();
+            }
             match recv_batch(&worker_rx, batch) {
                 Ok(commands) => state.process_batch(&worker_formatter, commands),
                 Err(BatchStartError::Disconnected) => break,

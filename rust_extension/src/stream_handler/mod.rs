@@ -247,6 +247,8 @@ impl FemtoStreamHandler {
         let completion = ShutdownCompletion::new();
         let worker_completion = Arc::clone(&completion);
         let batch = config.batch;
+        #[cfg(feature = "test-util")]
+        let before_receive = config.before_receive;
         let handle = spawn(move || {
             StreamWorker {
                 rx,
@@ -254,6 +256,8 @@ impl FemtoStreamHandler {
                 formatter,
                 completion: worker_completion,
                 batch,
+                #[cfg(feature = "test-util")]
+                before_receive,
             }
             .run();
         });

@@ -22,8 +22,8 @@ use criterion::measurement::WallTime;
 use criterion::{BenchmarkGroup, BenchmarkId, Criterion, Throughput};
 
 use crate::support::{
-    BENCH_LOGGER, Counters, FILE_FLUSH_INTERVAL, RECORDS_PER_ITERATION, bench_ok,
-    build_stream_handler, counting_file, file_handler_over, open_bench_file, payload,
+    BENCH_LOGGER, Counters, FILE_FLUSH_INTERVAL, FORMAT_PREFIX_BYTES, RECORDS_PER_ITERATION,
+    bench_ok, build_stream_handler, counting_file, file_handler_over, open_bench_file, payload,
 };
 
 /// Record size shared by the additional workloads.
@@ -35,19 +35,22 @@ const FLUSH_HEAVY_RECORDS: usize = 32;
 /// Samples per additional workload.
 const SAMPLES: usize = 20;
 
-/// Build ASCII records for one burst.
-fn ascii_records(count: usize) -> Vec<FemtoLogRecord> {
-    (0..count)
+/// Build ASCII records for one burst, with the exact formatted byte count.
+fn ascii_records(count: usize) -> (Vec<FemtoLogRecord>, usize) {
+    let records: Vec<FemtoLogRecord> = (0..count)
         .map(|index| {
             let message = payload(RECORD_BYTES, index);
             FemtoLogRecord::new(BENCH_LOGGER, FemtoLevel::Info, &message)
         })
-        .collect()
+        .collect();
+    let bytes = count * (FORMAT_PREFIX_BYTES + RECORD_BYTES + 1);
+    (records, bytes)
 }
 
-/// Build records whose payload is Unicode, keeping a valid character boundary.
-fn unicode_records(count: usize) -> Vec<FemtoLogRecord> {
-    (0..count)
+/// Build Unicode records for one burst, with the exact formatted byte count.
+fn unicode_records(count: usize) -> (Vec<FemtoLogRecord>, usize) {
+    let mut bytes = 0;
+    let records: Vec<FemtoLogRecord> = (0..count)
         .map(|index| {
             let mut message = format!("café 你好 ☃ {index:04} ");
             while message.len() < RECORD_BYTES {
@@ -56,9 +59,11 @@ fn unicode_records(count: usize) -> Vec<FemtoLogRecord> {
             while !message.is_char_boundary(RECORD_BYTES) {
                 message.pop();
             }
+            bytes += FORMAT_PREFIX_BYTES + message.len() + 1;
             FemtoLogRecord::new(BENCH_LOGGER, FemtoLevel::Info, &message)
         })
-        .collect()
+        .collect();
+    (records, bytes)
 }
 
 /// Enqueue records, flushing after each, and return whether all succeeded.
@@ -112,12 +117,12 @@ struct SharedSink {
 }
 
 impl SharedSink {
-    /// Report whether the worker wrote anything.
-    fn is_empty(&self) -> bool {
+    /// Return how many bytes the worker wrote.
+    fn len(&self) -> usize {
         self.bytes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_empty()
+            .len()
     }
 }
 
@@ -135,61 +140,73 @@ impl Write for SharedSink {
     }
 }
 
-/// A prepared workload: the benchmark ID and its records.
+/// A prepared workload: the benchmark ID, its records, and their byte count.
 struct Case {
     /// Criterion benchmark ID.
     id: BenchmarkId,
     /// Records built before the timed region.
     records: Vec<FemtoLogRecord>,
+    /// Formatted bytes in one burst.
+    burst_bytes: usize,
 }
 
-/// A handler built for one sample, plus the check applied after timing.
-type Sample = (Box<dyn FemtoHandlerTrait>, Box<dyn FnOnce()>);
+/// A handler built for one sample, plus the total-bytes check for its sink.
+type Sample = (Box<dyn FemtoHandlerTrait>, Box<dyn FnOnce(u64)>);
 
-/// Register one workload: build a handler per sample, time it, then check it.
+/// Register one workload: build a handler per sample, time it, then verify
+/// that its sink received exactly one burst per iteration.
 fn register<Build, Drive>(
     group: &mut BenchmarkGroup<'_, WallTime>,
     case: Case,
     build: Build,
     drive: Drive,
 ) where
-    Build: Fn() -> Sample,
+    Build: Fn(usize) -> Sample,
     Drive: Fn(&dyn FemtoHandlerTrait, &[FemtoLogRecord]) -> bool + Copy,
 {
-    let Case { id, records } = case;
+    let Case {
+        id,
+        records,
+        burst_bytes,
+    } = case;
     group.bench_function(id, |b| {
         b.iter_custom(|iterations| {
-            let (handler, verify) = build();
+            let (handler, verify) = build(burst_bytes);
             let elapsed = time_bursts(iterations, &records, handler, drive);
-            verify();
+            verify(iterations);
             elapsed
         });
     });
 }
 
-/// Build a file sample and its byte check.
-fn file_sample(counters: Counters, interval: usize, batch: usize) -> Sample {
+/// Build a file sample and its exact-byte check.
+fn file_sample(counters: Counters, interval: usize, batch: usize, burst_bytes: usize) -> Sample {
     let handler = file_handler_over(
         BufWriter::new(counting_file(open_bench_file(), &counters)),
         DefaultFormatter,
         interval,
         batch,
     );
-    let verify = Box::new(move || {
+    let verify = Box::new(move |iterations: u64| {
         let (writes, bytes) = counters.snapshot();
-        assert!(
-            bytes > 0 && writes > 0,
-            "the file sink must receive bytes (writes={writes}, bytes={bytes})"
+        assert_eq!(
+            bytes as u64,
+            iterations * burst_bytes as u64,
+            "the file must receive every completed record (writes={writes})",
         );
     });
     (Box::new(handler), verify)
 }
 
-/// Build a stream sample over a fresh shared sink and its byte check.
-fn stream_sample(sink: SharedSink, batch: usize) -> Sample {
+/// Build a stream sample over a fresh shared sink and its exact-byte check.
+fn stream_sample(sink: SharedSink, batch: usize, burst_bytes: usize) -> Sample {
     let handler = build_stream_handler(sink.clone(), DefaultFormatter, batch);
-    let verify = Box::new(move || {
-        assert!(!sink.is_empty(), "the stream sink must receive bytes");
+    let verify = Box::new(move |iterations: u64| {
+        assert_eq!(
+            sink.len() as u64,
+            iterations * burst_bytes as u64,
+            "the stream must receive every completed record",
+        );
     });
     (Box::new(handler), verify)
 }
@@ -201,13 +218,15 @@ pub fn file_interval_workloads(c: &mut Criterion, batch_capacity: usize) {
         let mut group = c.benchmark_group(group_name);
         group.sample_size(SAMPLES);
         group.throughput(Throughput::Elements(RECORDS_PER_ITERATION as u64));
+        let (records, burst_bytes) = ascii_records(RECORDS_PER_ITERATION);
         register(
             &mut group,
             Case {
                 id: BenchmarkId::new("file", "records_256_bytes"),
-                records: ascii_records(RECORDS_PER_ITERATION),
+                records,
+                burst_bytes,
             },
-            || file_sample(Counters::default(), interval, batch_capacity),
+            |bytes| file_sample(Counters::default(), interval, batch_capacity, bytes),
             enqueue_then_flush,
         );
         group.finish();
@@ -224,8 +243,8 @@ struct Workload {
     elements: u64,
     /// File periodic-flush interval for this workload.
     file_interval: usize,
-    /// Builds the burst's records.
-    records: fn(usize) -> Vec<FemtoLogRecord>,
+    /// Builds the burst's records and their formatted byte count.
+    records: fn(usize) -> (Vec<FemtoLogRecord>, usize),
     /// Drives one measured burst.
     drive: fn(&dyn FemtoHandlerTrait, &[FemtoLogRecord]) -> bool,
 }
@@ -263,22 +282,33 @@ fn register_workload(c: &mut Criterion, workload: &Workload, batch_capacity: usi
     let mut group = c.benchmark_group(workload.group_name);
     group.sample_size(SAMPLES);
     group.throughput(Throughput::Elements(workload.elements));
+    let (file_records, burst_bytes) = (workload.records)(workload.count);
     register(
         &mut group,
         Case {
             id: BenchmarkId::new("file", "burst"),
-            records: (workload.records)(workload.count),
+            records: file_records,
+            burst_bytes,
         },
-        || file_sample(Counters::default(), workload.file_interval, batch_capacity),
+        |bytes| {
+            file_sample(
+                Counters::default(),
+                workload.file_interval,
+                batch_capacity,
+                bytes,
+            )
+        },
         workload.drive,
     );
+    let (stream_records, _) = (workload.records)(workload.count);
     register(
         &mut group,
         Case {
             id: BenchmarkId::new("stream", "burst"),
-            records: (workload.records)(workload.count),
+            records: stream_records,
+            burst_bytes,
         },
-        || stream_sample(SharedSink::default(), batch_capacity),
+        |bytes| stream_sample(SharedSink::default(), batch_capacity, bytes),
         workload.drive,
     );
     group.finish();

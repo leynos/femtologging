@@ -29,6 +29,9 @@ where
     pub(crate) start_barrier: Option<Arc<Barrier>>,
     /// Maximum commands one worker drain collects before dispatching them.
     pub(crate) batch: BatchConfig,
+    /// Optional hook called before every receive, for tests and benchmarks.
+    #[cfg(any(test, feature = "test-util"))]
+    pub(crate) before_receive: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Retains the writer type at compile time without storing a second writer value.
     _phantom: PhantomData<W>,
 }
@@ -42,6 +45,8 @@ where
             rotation: NoRotation,
             start_barrier: None,
             batch: BatchConfig::DEFAULT,
+            #[cfg(any(test, feature = "test-util"))]
+            before_receive: None,
             _phantom: PhantomData,
         }
     }
@@ -59,6 +64,8 @@ where
             rotation,
             start_barrier,
             batch: BatchConfig::DEFAULT,
+            #[cfg(any(test, feature = "test-util"))]
+            before_receive: None,
             _phantom: PhantomData,
         }
     }

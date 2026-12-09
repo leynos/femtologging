@@ -648,9 +648,11 @@ measure actual OS-backed sinks separately.
   17.5/18.7 was contaminated by scheduler interference (one arm's gated time
   rose about fivefold with a tight interval) and is excluded.
 
-  The stream result is large, positive, and reproducible in every pair. The
-  file result changes sign with host load and does not support the plan's
-  "lower bound exceeds zero in each pair" requirement. The end-to-end producer
+  Those intervals were measured before the harness correction and are
+  superseded. They showed a large stream gain and a file result that changed
+  sign with host load, but the gate then sat after the first segment had been
+  formatted, so neither can be final. The corrected harness holds the worker
+  before its first receive and is being re-measured. The end-to-end producer
   case shows file parity (batched-vs-single throughput -3.3%, CI [-12.5%,
   +4.3%]), consistent with a `BufWriter` that already coalesces the syscalls
   batching would otherwise save.
@@ -730,22 +732,31 @@ correctly and showed both workers improving in the one pair whose arms saw
 comparable load.
 
 The acceptance rule required a positive lower bound for the file worker in each
-of three pre-registered pairs. The measured acceptance set gives one pass and
-two failures, with the file arm slower by 2% to 13% at the higher loads tested.
-The stream criterion is met overwhelmingly. The file implementation is
-therefore not demonstrated to improve completed-work throughput under the
-declared workload; the sign change with host load shows the effect is within
-measurement noise and, at higher load, negative.
+of three pre-registered pairs. The first measured set, later superseded by the
+harness correction, gave one pass and two failures, with the file arm slower by
+2% to 13% at the higher loads tested. The corrected harness must produce a
+fresh set before either worker's criterion is claimed; its earlier stream
+intervals are superseded too. What remains established is the mechanism below
+and the fact that the pre-correction file effect was within noise and sometimes
+negative.
 
-Tolerance breach (2026-12-09). The approved plan allows 30 code files and 2,400
-lines of churn. The candidate changes 33 code or test files and about 3,977
-lines by the plan's own classification, which counts tests, feature
-specifications, benchmarks, and snapshots as code and excludes only ExecPlans.
-Both budgets are exceeded. That is a material deviation requiring explicit
-acceptance in its own right; nothing was silently relaxed, and no file was
-reclassified to fit. The overrun comes from the two workers' shared helpers,
-the multi-framework verification the plan mandates (proptest, rstest-bdd,
-insta, pytest-bdd, syrupy), and the benchmark harness.
+Tolerance breach (2026-12-09, reconciled against the delivered head). The
+approved plan allows 30 code files and 2,400 lines of churn, five configuration
+files and 500 lines, and seven documentation files and 700 lines. Measured as
+the diff from the merge base with `origin/main` to this head, excluding
+ExecPlans:
+
+- code: 37 files and 4,918 lines, counting Rust and Python sources, feature
+  specifications, benchmarks, and the 20 snapshot lines, as the classification
+  requires. Both the file and line budgets are exceeded.
+- configuration: 1 file and 14 lines, within budget.
+- documentation: 5 files and 232 lines, within budget.
+
+The code overrun is a material deviation requiring explicit acceptance in its
+own right; nothing was silently relaxed, and no file was reclassified to fit.
+It comes from the two workers' shared helpers, the multi-framework verification
+the plan mandates (proptest, rstest-bdd, insta, pytest-bdd, syrupy), and the
+benchmark harness.
 
 The options are: (1) amend the file criterion with explicit approval, for
 example to "no regression beyond the measured interval, plus strictly fewer

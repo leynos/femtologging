@@ -73,6 +73,8 @@ pub struct TestConfig<W, F> {
     pub batch: BatchConfig,
     /// Optional barrier the worker waits on before processing, so tests control startup order.
     pub start_barrier: Option<Arc<Barrier>>,
+    /// Optional hook the worker calls before every receive.
+    pub before_receive: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 #[cfg(any(test, feature = "test-util"))]
@@ -88,6 +90,7 @@ impl<W, F> TestConfig<W, F> {
             overflow_policy: OverflowPolicy::Drop,
             batch: BatchConfig::DEFAULT,
             start_barrier: None,
+            before_receive: None,
         }
     }
 }

@@ -3,17 +3,22 @@
 //! The end-to-end workloads time a producer enqueueing a burst and waiting for
 //! the acknowledged flush, so producer cost is part of the measurement and can
 //! dominate it. This module isolates the consumer instead, which is the
-//! question drain-loop batching actually answers:
+//! question drain-loop batching answers:
 //!
-//! 1. Close a gate the worker must pass through before its first write.
-//! 2. Enqueue a full burst while the worker is held at the gate.
+//! 1. Build a worker whose before-receive hook blocks.
+//! 2. Enqueue a full burst while the worker is held before its first receive.
 //! 3. Wait until the worker is demonstrably blocked there.
-//! 4. Start timing, release the gate, and stop when the flush acknowledgement
+//! 4. Start timing, release the hook, and stop when the flush acknowledgement
 //!    arrives.
 //!
-//! Worker startup, sink creation, and record generation are outside the timed
-//! region, as the plan requires. Both entrypoints register the same IDs, so a
-//! saved baseline from capacity 1 compares directly with capacity 64.
+//! The hook sits before the receive, not before the write, so no arm can
+//! exclude receive or format work the other arm pays. Each measured cycle owns
+//! a fresh handler, keeping every cycle's preload symmetric. Worker startup,
+//! sink creation, and record generation stay outside the timed region, as the
+//! plan requires.
+//!
+//! Both entrypoints register the same IDs, so a saved baseline from capacity 1
+//! compares directly with capacity 64.
 
 #![cfg(feature = "test-util")]
 
@@ -24,155 +29,152 @@ use std::{
 };
 
 use _femtologging_rs::{
-    DefaultFormatter, FemtoFormatter, FemtoHandlerTrait, FemtoLevel, FemtoLogRecord,
+    BatchConfig, DefaultFormatter, FemtoFileHandler, FemtoHandlerTrait, FemtoLevel, FemtoLogRecord,
+    FemtoStreamHandler, OverflowPolicy, StreamHandlerConfig, TestConfig,
 };
 use criterion::{BenchmarkId, Criterion, Throughput};
 
 use crate::support::{
-    BENCH_LOGGER, Counters, FILE_FLUSH_INTERVAL, MESSAGE_SIZES, RECORDS_PER_ITERATION, bench_ok,
-    build_stream_handler, counting_file, drain_reader, expected_bytes, file_handler_over,
-    open_bench_file, payload,
+    BENCH_LOGGER, Counters, FILE_FLUSH_INTERVAL, MESSAGE_SIZES, QUEUE_CAPACITY,
+    RECORDS_PER_ITERATION, bench_ok, counting_file, drain_reader, expected_bytes, open_bench_file,
+    payload,
 };
 
-/// How long a test waits for the worker to reach or leave the gate.
-///
-/// Generous enough for a loaded host; a passing run reaches the gate almost
-/// immediately.
+/// How long a test waits for the worker to reach the gate.
 const GATE_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Shared state behind the gate.
-#[derive(Default)]
-struct GateState {
-    /// Whether the worker may pass.
-    is_open: bool,
-    /// Whether the worker has arrived at the gate since it was closed.
-    entered: bool,
-}
-
-/// A re-armable gate the worker blocks on before its first write.
+/// A one-shot gate the worker waits on before its first receive.
 #[derive(Default)]
 struct Gate {
-    /// Open/entered state, guarded by one mutex.
-    state: Mutex<GateState>,
-    /// Signalled when the gate opens or the worker enters.
+    /// Whether the gate has opened; stays open once released.
+    is_open: Mutex<bool>,
+    /// Whether the worker has reached the gate.
+    is_entered: Mutex<bool>,
+    /// Signalled when the worker arrives or the gate opens.
     changed: Condvar,
 }
 
 impl Gate {
-    /// Create a gate that is initially open.
-    fn new() -> Self {
-        Self {
-            state: Mutex::new(GateState {
-                is_open: true,
-                entered: false,
-            }),
-            changed: Condvar::new(),
-        }
+    /// Create a closed gate.
+    fn closed() -> Self {
+        Self::default()
     }
 
-    /// Hold the next writer call until [`Gate::open`] runs.
-    fn close(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.is_open = false;
-        state.entered = false;
-    }
-
-    /// Release every waiter and every later arrival.
+    /// Open the gate and release every waiter.
     fn open(&self) {
-        let mut state = self
-            .state
+        *self
+            .is_open
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.is_open = true;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
         self.changed.notify_all();
     }
 
-    /// Block the caller until the gate opens, recording its arrival.
+    /// Block until the gate opens; later calls return immediately.
     fn pass(&self) {
-        let mut state = self
-            .state
+        let mut is_open = self
+            .is_open
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if state.is_open {
+        if *is_open {
             return;
         }
-        state.entered = true;
+        *self
+            .is_entered
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
         self.changed.notify_all();
-        while !state.is_open {
-            state = self
+        while !*is_open {
+            is_open = self
                 .changed
-                .wait(state)
+                .wait(is_open)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
     }
 
-    /// Wait until the worker has arrived at a closed gate.
+    /// Wait until the worker has arrived at the closed gate.
     fn wait_entered(&self) -> bool {
         let deadline = Instant::now() + GATE_TIMEOUT;
-        let mut state = self
-            .state
+        let mut entered = self
+            .is_entered
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        while !state.entered {
+        while !*entered {
             let now = Instant::now();
             if now >= deadline {
                 return false;
             }
             let (next, _) = self
                 .changed
-                .wait_timeout(state, deadline - now)
+                .wait_timeout(entered, deadline - now)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            state = next;
+            entered = next;
         }
         true
     }
 }
 
-/// Formatter that blocks on `gate` before its first formatting call.
-///
-/// The gate must block *before* the worker formats anything. Blocking the
-/// writer instead would let the capacity-64 arm format its first segment
-/// before timing starts while the capacity-one arm formats one record, which
-/// flatters batching. Every arm now stops on the same first-record boundary.
-struct GatedFormatter<F> {
-    /// The real formatter.
-    inner: F,
-    /// Gate the worker must pass before formatting.
-    gate: Arc<Gate>,
+/// Build the hook that holds a worker at `gate` before every receive.
+fn gate_hook(gate: &Arc<Gate>) -> Arc<dyn Fn() + Send + Sync> {
+    let gate = Arc::clone(gate);
+    Arc::new(move || gate.pass())
 }
 
-impl<F> GatedFormatter<F> {
-    /// Wrap `inner` so its first call passes through `gate`.
-    fn new(inner: F, gate: Arc<Gate>) -> Self {
-        Self { inner, gate }
-    }
+/// Build a file handler over a capability-created file, held at `gate`.
+fn gated_file_handler(
+    gate: &Arc<Gate>,
+    counters: &Counters,
+    interval: usize,
+    batch: usize,
+) -> FemtoFileHandler {
+    let mut config = TestConfig::new(
+        BufWriter::new(counting_file(open_bench_file(), counters)),
+        DefaultFormatter,
+    );
+    config.capacity = QUEUE_CAPACITY;
+    config.flush_interval = interval;
+    config.overflow_policy = OverflowPolicy::Block;
+    config.batch = bench_ok(
+        BatchConfig::new(batch),
+        "the benchmark batch capacity is non-zero",
+    );
+    config.before_receive = Some(gate_hook(gate));
+    FemtoFileHandler::with_writer_for_test(config)
 }
 
-impl<F: FemtoFormatter> FemtoFormatter for GatedFormatter<F> {
-    fn format(&self, record: &FemtoLogRecord) -> String {
-        self.gate.pass();
-        self.inner.format(record)
-    }
-}
-
-/// Enqueue one burst at `record_len`, then time the consumer from release to
-/// acknowledged flush.
-fn time_gated_burst<H>(handler: &H, gate: &Gate, record_len: usize) -> Duration
+/// Build a stream handler over an OS-backed writer, held at `gate`.
+fn gated_stream_handler<W>(writer: W, gate: &Arc<Gate>, batch: usize) -> FemtoStreamHandler
 where
-    H: FemtoHandlerTrait + ?Sized,
+    W: std::io::Write + Send + 'static,
 {
-    gate.close();
-    for index in 0..RECORDS_PER_ITERATION {
-        let message = payload(record_len, index);
+    let config = StreamHandlerConfig::default()
+        .with_capacity(QUEUE_CAPACITY)
+        .with_batch(bench_ok(
+            BatchConfig::new(batch),
+            "the benchmark batch capacity is non-zero",
+        ))
+        .with_before_receive(Some(gate_hook(gate)));
+    FemtoStreamHandler::with_test_config(writer, DefaultFormatter, config)
+}
+
+/// Build a burst's records before it is timed.
+fn build_records(record_len: usize) -> Vec<FemtoLogRecord> {
+    (0..RECORDS_PER_ITERATION)
+        .map(|index| {
+            let message = payload(record_len, index);
+            FemtoLogRecord::new(BENCH_LOGGER, FemtoLevel::Info, &message)
+        })
+        .collect()
+}
+
+/// Time one preloaded burst from gate release to acknowledged flush.
+fn time_preloaded(
+    handler: &dyn FemtoHandlerTrait,
+    gate: &Gate,
+    records: &[FemtoLogRecord],
+) -> Duration {
+    for record in records {
         bench_ok(
-            handler.handle(FemtoLogRecord::new(
-                BENCH_LOGGER,
-                FemtoLevel::Info,
-                &message,
-            )),
+            handler.handle(record.clone()),
             "the benchmark queue must accept every record",
         );
     }
@@ -198,43 +200,23 @@ where
     })
 }
 
-/// One sample's environment: the handler, its gate, and its sink check.
-struct GatedCase {
-    /// Handler under measurement.
-    handler: Box<dyn FemtoHandlerTrait>,
-    /// Gate the worker is held at before its first write.
-    gate: Arc<Gate>,
-    /// Verifies, after the sample, that the sink received every byte.
-    verify: Box<dyn FnOnce(u64, usize)>,
-}
-
-/// Identifies one gated benchmark family.
-struct GatedBench<'a> {
-    /// Criterion instance the group is registered on.
-    c: &'a mut Criterion,
-    /// Benchmark group name.
-    group_name: &'a str,
-    /// Label distinguishing the file and stream arms.
-    kind: &'a str,
-    /// Drain capacity under measurement.
-    batch_capacity: usize,
-}
+/// A handler built for one cycle, plus the check its sink applies after it.
+type Sample = (Box<dyn FemtoHandlerTrait>, Box<dyn FnOnce()>);
 
 /// Register one gated workload for every declared message size.
 ///
-/// The file and stream arms differ only in how their sink is built and
-/// checked, so that difference arrives as `build`; the gate lifecycle, timing
-/// loop, and sample configuration live here once.
-fn benchmark_gated<Build>(bench: GatedBench<'_>, build: Build)
+/// Every measured cycle builds a fresh handler, preloads it while its
+/// before-receive hook is closed, times release to acknowledged flush, and
+/// then checks that the sink received exactly one burst's formatted bytes.
+fn benchmark_gated<Build>(c: &mut Criterion, workload: GatedWorkload<'_>, build: Build)
 where
-    Build: Fn(usize, &Arc<Gate>) -> GatedCase,
+    Build: Fn(&Arc<Gate>, usize, usize) -> Sample,
 {
-    let GatedBench {
-        c,
+    let GatedWorkload {
         group_name,
         kind,
         batch_capacity,
-    } = bench;
+    } = workload;
     let mut group = c.benchmark_group(group_name);
     group.sample_size(50);
     group.throughput(Throughput::Elements(RECORDS_PER_ITERATION as u64));
@@ -242,18 +224,15 @@ where
         let id = format!("records_{record_len}_bytes");
         group.bench_with_input(BenchmarkId::new(kind, &id), &record_len, |b, &len| {
             b.iter_custom(|iterations| {
-                let gate = Arc::new(Gate::new());
-                let GatedCase {
-                    handler,
-                    gate,
-                    verify,
-                } = build(batch_capacity, &gate);
+                let records = build_records(len);
                 let mut elapsed = Duration::ZERO;
                 for _ in 0..iterations {
-                    elapsed += time_gated_burst(&*handler, &gate, len);
+                    let gate = Arc::new(Gate::closed());
+                    let (handler, verify) = build(&gate, batch_capacity, len);
+                    elapsed += time_preloaded(&*handler, &gate, &records);
+                    drop(handler);
+                    verify();
                 }
-                drop(handler);
-                verify(iterations, len);
                 elapsed
             });
         });
@@ -261,38 +240,43 @@ where
     group.finish();
 }
 
+/// One gated workload family.
+struct GatedWorkload<'a> {
+    /// Benchmark group name.
+    group_name: &'a str,
+    /// Label distinguishing the arms.
+    kind: &'a str,
+    /// Drain capacity under measurement.
+    batch_capacity: usize,
+}
+
+/// Build a file sample and a check for exactly one burst's bytes.
+fn file_sample(gate: &Arc<Gate>, counters: &Counters, batch: usize, len: usize) -> Sample {
+    let handler = gated_file_handler(gate, counters, FILE_FLUSH_INTERVAL, batch);
+    let counters = counters.clone();
+    let expected = expected_bytes(1, len);
+    let verify = Box::new(move || {
+        let (writes, bytes) = counters.snapshot();
+        assert_eq!(
+            bytes as u64, expected,
+            "the file must receive exactly one burst's bytes (writes={writes})",
+        );
+    });
+    (Box::new(handler), verify)
+}
+
 /// Benchmark the file handler's saturated consumer over a real file.
 pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
     benchmark_gated(
-        GatedBench {
-            c,
+        c,
+        GatedWorkload {
             group_name: "handler_batching_file_gated",
             kind: "file",
             batch_capacity,
         },
-        |batch, gate| {
+        |gate, batch, len| {
             let counters = Counters::default();
-            let counting = counting_file(open_bench_file(), &counters);
-            let formatter = GatedFormatter::new(DefaultFormatter, Arc::clone(gate));
-            let handler = file_handler_over(
-                BufWriter::new(counting),
-                formatter,
-                FILE_FLUSH_INTERVAL,
-                batch,
-            );
-            let verify = Box::new(move |iterations: u64, len: usize| {
-                let (writes, bytes) = counters.snapshot();
-                assert_eq!(
-                    bytes as u64,
-                    expected_bytes(iterations, len),
-                    "the file must receive every formatted byte (writes={writes})",
-                );
-            });
-            GatedCase {
-                handler: Box::new(handler),
-                gate: Arc::clone(gate),
-                verify,
-            }
+            file_sample(gate, &counters, batch, len)
         },
     );
 }
@@ -304,33 +288,28 @@ pub fn stream_workloads(c: &mut Criterion, batch_capacity: usize) {
     use std::thread;
 
     benchmark_gated(
-        GatedBench {
-            c,
+        c,
+        GatedWorkload {
             group_name: "handler_batching_stream_gated",
             kind: "stream",
             batch_capacity,
         },
-        |batch, gate| {
+        |gate, batch, len| {
             let (writer, mut reader) = bench_ok(
                 UnixStream::pair(),
                 "creating a socket pair for the benchmark",
             );
             let drain = thread::spawn(move || drain_reader(&mut reader));
-            let formatter = GatedFormatter::new(DefaultFormatter, Arc::clone(gate));
-            let handler = build_stream_handler(writer, formatter, batch);
-            let verify = Box::new(move |iterations: u64, len: usize| {
+            let handler = gated_stream_handler(writer, gate, batch);
+            let verify = Box::new(move || {
                 let (bytes, reads) = bench_ok(drain.join(), "the draining reader must finish");
                 assert_eq!(
-                    bytes as u64,
-                    expected_bytes(iterations, len),
-                    "the stream must receive every formatted byte (reads={reads})",
+                    bytes,
+                    expected_bytes(1, len),
+                    "the stream must receive exactly one burst's bytes (reads={reads})",
                 );
             });
-            GatedCase {
-                handler: Box::new(handler),
-                gate: Arc::clone(gate),
-                verify,
-            }
+            (Box::new(handler), verify)
         },
     );
 }

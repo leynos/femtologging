@@ -134,12 +134,14 @@ impl Write for ScriptedWriter {
 
 /// A completed prefix is flushed even when the next record fails.
 ///
-/// The interval case: record A completes, record B's write accepts part of it
-/// and then fails terminally, and no later record follows. The segment's
-/// completed prefix must be submitted and the segment flushed once.
+/// The interval case: record A completes, record B's write accepts two of its
+/// bytes and then fails terminally, and no later record follows. The accepted
+/// prefix stays as best-effort output, the unfinished record is discarded, and
+/// the segment is flushed once for the completed record.
 #[test]
 fn partial_error_flushes_the_completed_prefix() {
-    let mut writer = ScriptedWriter::new(vec![Reply::Accept(18), Reply::Fail]);
+    // 18 bytes is record A; two more are the start of record B's payload.
+    let mut writer = ScriptedWriter::new(vec![Reply::Accept(20), Reply::Fail]);
     handle_command_batch(
         &mut writer,
         &DefaultFormatter,
@@ -148,8 +150,12 @@ fn partial_error_flushes_the_completed_prefix() {
     let events = writer.events();
     let text = written_bytes(&events);
     assert!(
-        text.starts_with("core [INFO] alpha\n"),
-        "the completed record must be written: {text:?}",
+        text.starts_with("core [INFO] alpha\nco"),
+        "record A and record B's accepted prefix must be kept: {text:?}",
+    );
+    assert!(
+        !text.contains("core [INFO] beta\n"),
+        "record B's remainder must be discarded, not replayed: {text:?}",
     );
     assert_eq!(
         events
@@ -265,6 +271,20 @@ proptest! {
         }
         prop_assert_eq!(written_bytes(&events), expected);
         prop_assert_eq!(actual_positions, expected_positions);
+        // `handle_flush_command` sends the acknowledgement synchronously,
+        // immediately after `writer.flush()` and before returning to the
+        // batch loop, so each `Event::Flush` above is also that flush's
+        // acknowledgement position: no write can fall between them. The
+        // position list therefore proves every acknowledgement follows its
+        // preceding records and precedes the next record.
+        let command_flushes = sequence
+            .iter()
+            .filter(|command| matches!(command, Generated::Flush))
+            .count();
+        prop_assert!(
+            actual_positions.len() >= command_flushes,
+            "every flush command must reach the writer",
+        );
         for ack in acks {
             let acknowledged = ack.try_recv().expect("every flush must be acknowledged");
             prop_assert!(acknowledged.is_ok());
