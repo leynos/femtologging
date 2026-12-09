@@ -285,37 +285,72 @@ pub(crate) fn submit_segment<W: Write + ?Sized>(
     writer: &mut W,
     lines: &[Vec<u8>],
 ) -> SegmentOutcome {
-    let mut completed_records = 0;
-    let mut first_error = None;
-    let mut start = 0;
-    while let Some(remaining) = lines.get(start..) {
-        if remaining.is_empty() {
+    let mut progress = SubmissionProgress::default();
+    while let Some(remaining) = lines.get(progress.next_record..) {
+        let Some(outcome) = attempt(writer, remaining) else {
             break;
-        }
-        match write_vectored_all(writer, remaining) {
+        };
+        progress.absorb(outcome, remaining.len());
+    }
+    progress.finish()
+}
+
+/// Running totals while one segment is submitted record by record.
+#[derive(Default)]
+struct SubmissionProgress {
+    /// Records whose bytes, including the newline, were all accepted.
+    completed_records: usize,
+    /// Index of the first record not yet attempted.
+    next_record: usize,
+    /// First terminal error, retained for the caller's warning.
+    first_error: Option<io::Error>,
+}
+
+impl SubmissionProgress {
+    /// Apply one submission's outcome to the running totals.
+    ///
+    /// A completed submission ends the loop by accounting for every offered
+    /// record. A failed one counts the records it wrote and resumes at the
+    /// failed record's successor, discarding exactly that unfinished record.
+    fn absorb(&mut self, outcome: Submission, offered: usize) {
+        match outcome {
             Submission::Complete => {
-                completed_records += remaining.len();
-                break;
+                self.completed_records += offered;
+                self.next_record += offered;
             }
             Submission::Failed {
                 records_written,
                 error,
                 ..
             } => {
-                completed_records += records_written;
-                // Keep the first error for the caller's warning; later failures
-                // in the same segment are consequences of the same fault.
-                first_error.get_or_insert_with(|| io::Error::from(error));
-                // Discard exactly the unfinished record and resume at its
-                // successor, whatever prefix of it the writer accepted.
-                start += records_written + 1;
+                self.completed_records += records_written;
+                // Later failures in one segment are consequences of the same
+                // fault, so only the first is reported.
+                self.first_error
+                    .get_or_insert_with(|| io::Error::from(error));
+                self.next_record += records_written + 1;
             }
         }
     }
-    SegmentOutcome {
-        completed_records,
-        first_error,
+
+    /// Report the totals as the caller-facing outcome.
+    fn finish(self) -> SegmentOutcome {
+        SegmentOutcome {
+            completed_records: self.completed_records,
+            first_error: self.first_error,
+        }
     }
+}
+
+/// Offer `remaining` to the writer, or report that nothing is left.
+///
+/// An empty tail means every record was handled, which ends the submission
+/// loop without inventing an outcome.
+fn attempt<W: Write + ?Sized>(writer: &mut W, remaining: &[Vec<u8>]) -> Option<Submission> {
+    if remaining.is_empty() {
+        return None;
+    }
+    Some(write_vectored_all(writer, remaining))
 }
 
 #[cfg(test)]
