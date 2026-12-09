@@ -241,6 +241,7 @@ where
 }
 
 /// One gated workload family.
+#[derive(Clone, Copy)]
 struct GatedWorkload<'a> {
     /// Benchmark group name.
     group_name: &'a str,
