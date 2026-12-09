@@ -188,7 +188,7 @@ def test_subprocess_stream_writes_real_stderr(tmp_path: Path) -> None:
     scratch = tmp_path / "home"
     scratch.mkdir()
     record_count = 200
-    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] argv list, no shell
         [sys.executable, "-c", _STREAM_CHILD_SCRIPT, str(record_count)],
         env=_minimal_environment(scratch),
         cwd=tmp_path,
