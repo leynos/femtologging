@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0013: foreign handler compatibility
+# Architectural decision record (ADR) 0020: foreign handler compatibility
 
 ## Status
 
