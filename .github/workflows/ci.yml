@@ -180,6 +180,15 @@ jobs:
       - name: Test Rust (log-compat feature)
         if: matrix.python-version == '3.12'
         run: cargo test --manifest-path rust_extension/Cargo.toml --no-default-features --features log-compat
+      - name: Feature-matrix runner tests
+        # The driver's own tests declare their dependencies in a `uv` script
+        # block, so `scripts/tests/conftest.py` keeps them out of the ordinary
+        # pytest collection the coverage action runs. This step is what
+        # actually executes them in PR CI; without it the new tests would
+        # exist but never run, which is the class of gap the driver exists to
+        # close.
+        if: matrix.python-version == '3.12'
+        run: make feature-tests-runner-test
       - name: Cache uv
         # The caller owns this cache (generate-coverage is given
         # `cache-provider: external` below), because the action's own uv cache
