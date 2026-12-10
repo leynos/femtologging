@@ -63,9 +63,9 @@ pinned source snapshot and the explicitly referenced upstream PRs.
   These are existing dictionary semantics, not an INI schema.
 
 [ADR-0003](adr-0003-python-stdlib-filter-parity.md) governs producer-side
-filter semantics and the factory trust boundary. [ADR-0012][layout-adr] is
-marked Proposed and already specifies future percent and brace INI formatter
-wiring. Its merged presence does not establish implementation or acceptance.
+filter semantics and the factory trust boundary. [ADR-0012][layout-adr],
+accepted in full on 2026-12-10, specifies percent and brace INI formatter
+wiring. Acceptance does not establish implementation: that wiring is unbuilt.
 Existing [roadmap task 3.5.7][layout-task] owns that wiring, and task 3.5.9
 owns network handler layout rejection. This decision must not create competing
 ownership for either capability.
@@ -107,8 +107,8 @@ changing the proposed narrower INI scope or acceptance gates.
 ## Proposed decision
 
 Retain INI as a deliberately narrower configuration format. Support named
-formatters through the existing `dictConfig()` and builder path, subject to
-ADR-0012 acceptance and its implementation prerequisites. Do not introduce
+formatters through the existing `dictConfig()` and builder path, as accepted in
+ADR-0012, once its implementation prerequisites land. Do not introduce
 `[filters]`, `[filter_ID]`, or handler/logger `filters` attachments in INI.
 Applications needing filters use `dictConfig()` or the builder API.
 
@@ -126,10 +126,11 @@ indexes remain valid when no handler references a formatter. Definitions map to
 the same dictionary fields and builder operations as `dictConfig()`.
 
 The target fields are `format`, `datefmt`, and the percent or brace `style`
-from ADR-0012. Brace support remains dependent on that proposal and its
-implementation; it is not available at the inspected baseline. Formats and
-dates are passed literally through INI translation. They must not be sent
-through the handler-argument placeholder expander.
+from ADR-0012. Brace support is accepted there but depends on its
+implementation (tasks 3.5.3, 3.5.4, and 3.5.7); it is not available at the
+inspected baseline. Formats and dates are passed literally through INI
+translation. They must not be sent through the handler-argument placeholder
+expander.
 
 Full CPython formatter parity is excluded. Custom formatter `class`, formatter
 `defaults`, dollar layouts, arbitrary evaluation, and unsupported record fields
@@ -284,12 +285,12 @@ filter declarations will fail rather than appear filtered. Future release notes
 and the user guide must distinguish that behaviour change from the formatter
 addition.
 
-Maintainers must accept or reject the narrower filter scope and reconcile the
-proposed formatter dependency with ADR-0012. Acceptance authorizes RFC design,
-not runtime implementation. RFC acceptance authorizes roadmap/task filing;
-implementation remains a separate change. Rebase, formatter-schema changes, or
-acceptance changes in ADR-0012 require rechecking this baseline and the listed
-dependency edges.
+Maintainers must accept or reject the narrower filter scope and confirm that
+the formatter dependency matches accepted ADR-0012. Acceptance authorizes RFC
+design, not runtime implementation. RFC acceptance authorizes roadmap/task
+filing; implementation remains a separate change. Rebase, formatter-schema
+changes, or amendments to ADR-0012 require rechecking this baseline and the
+listed dependency edges.
 
 [^1]: [Python logging configuration reference](https://docs.python.org/3/library/logging.config.html#configuration-file-format),
     configuration file format; retrieved 2026-12-01.
