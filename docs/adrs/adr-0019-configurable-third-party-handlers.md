@@ -2,10 +2,10 @@
 
 ## Status
 
-Proposed. Acceptance resolves the scope decision in [issue #732][issue]; it
-neither enables imports nor authorizes production implementation. An
-implementation RFC follows acceptance of this ADR. Phase 3 roadmap entries and
-implementation issues follow acceptance of that RFC.
+Accepted — 2026-12-10. This resolves the scope decision in [issue #732][issue];
+it neither enables imports nor authorizes production implementation.
+[RFC 0007][rfc0007] is the implementation RFC that this acceptance authorizes.
+Phase 3 roadmap entries and implementation issues follow acceptance of that RFC.
 
 ## Date
 
@@ -41,8 +41,8 @@ the allow-list lookup cannot bridge those contracts.
 ## Decision
 
 Accept third-party Python handler classes in `dictConfig` only behind a new,
-keyword-only `allow_handler_classes=False` policy. This is the recommended
-decision pending acceptance, not current behaviour.
+keyword-only `allow_handler_classes=False` policy. This is the accepted
+decision, not yet current behaviour.
 
 ### Authority and resolution
 
@@ -198,6 +198,7 @@ constraints; the handler permission and protocol decision above is unchanged.
     dictionary schema, user-defined objects, and security considerations.
 
 [issue]: https://github.com/leynos/femtologging/issues/732
+[rfc0007]: ../rfcs/rfc-0007-configurable-third-party-handlers.md
 [cpython]: https://docs.python.org/3/library/logging.config.html
 [bounds]: adr-0007-bounded-logger-cardinality-and-shared-dispatch.md
 [release]: adr-0011-release-collection-locks-before-dropping-user-resources.md
