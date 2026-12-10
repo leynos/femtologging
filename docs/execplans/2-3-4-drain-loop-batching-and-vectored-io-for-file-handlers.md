@@ -7,9 +7,12 @@ lower bound exceeds zero for both workers in all three valid pairs (file
 stream criterion in all three pairs but failed the file lower bound in one of
 three (−20.4%..−3.3%); both sets and their load conditions are recorded in
 Progress, and the round-three set was pre-registered before it was observed.
-The code-budget overrun is recorded under Outcomes and was accepted by the
-user's instruction to complete the work and merge. Approval was recorded on
-2026-11-30 at `fde6952c21e4d07366b1bc15b09cdce72b530642`.
+The code-budget overrun is recorded under Outcomes. Explicit maintainer
+acceptance of that overrun, and of executing the unchanged Loom models once at
+the final head rather than at each milestone, remain outstanding decisions
+recorded in Progress; the assessment does not treat the standing instruction to
+complete and merge as the former. Approval was recorded on 2026-11-30 at
+`fde6952c21e4d07366b1bc15b09cdce72b530642`.
 
 Branch: `2-3-4-drain-loop-batching-and-vectored-io-for-file-handlers`.
 
@@ -790,7 +793,11 @@ measure actual OS-backed sinks separately.
      `LD_LIBRARY_PATH` reported `Loom models: passed`, expected 11, passed 11,
      including `loom_file_handler_flush_concurrent`,
      `loom_flush_barrier_orders_records_before_handler_flush`, and the
-     shutdown-completion and topology models. Log:
+     shutdown-completion and topology models. The heavy target and
+     `loom-models.txt` are unchanged from the approved base
+     (`git diff 5290d0d6 HEAD -- rust_extension/tests/heavy` is empty), so this
+     execution covers exactly the models present at every milestone; the run
+     was not repeated per milestone. Log:
      `/tmp/femtologging-234-logs/loom.out`.
 
   10. Per-burst content verification. The multi-iteration file, in-memory
@@ -805,6 +812,18 @@ measure actual OS-backed sinks separately.
       `cargo clippy --benches -- -D warnings` pass, and
       `cs delta origin/main` reports no new findings
       (`verify-round4.out`, `cs-delta-perburst2.out`).
+  11. Assessment follow-up (2026-12-10T18:10Z). CodeRabbit confirmed the
+      benchmark-output and fault/barrier source findings are addressed. Two
+      decisions remain open and require the maintainer:
+      - the code-budget overrun (40 code files/5,642 lines against 30/2,400)
+        needs explicit maintainer acceptance; the assessment does not treat
+        the standing instruction to complete and merge as that acceptance;
+      - the Loom models were executed once at the final head, where the heavy
+        target is unchanged from the base; the plan asked for execution at
+        EP-M1 through EP-M3, so the assessment asks for milestone records or a
+        decision on the deviation.
+      The PR remains draft because the pre-readiness assessments are not
+      clear. No further implementation change can resolve either decision.
 
 ## Surprises & discoveries
 
