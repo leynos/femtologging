@@ -6,11 +6,14 @@ Proposed. This record resolves the layout-specific decision requested by
 [issue #730][issue] when accepted. It makes no production change and does not
 assert that a Request for Comments (RFC) has been accepted or merged.
 
-[ADR 0012][adr0012], the [message formatting design][message-design], and
-[phase 3.5][phase35] already propose brace layouts. Those documents remain
-proposals; their presence on the main branch is not evidence of implementation
-or an accepted layout RFC. This record isolates the layout decision without
-changing the message-interpolation contract or superseding ADR 0012.
+[ADR 0012][adr0012], accepted in full on 2026-12-10, and the
+[message formatting design][message-design] specify brace layouts, and
+[phase 3.5][phase35] schedules their implementation. That acceptance settles
+the layout direction; it is not evidence of implementation or of an accepted
+layout RFC, and tasks 3.5.3–3.5.9 remain unchecked. This record isolates the
+layout decision for issue #730, restating ADR 0012's accepted grammar and error
+policy, without changing the message-interpolation contract or superseding ADR
+0012.
 
 ## Date
 
@@ -50,7 +53,7 @@ use checked string access, and return typed syntax errors without production
 `unwrap`, `expect`, unchecked indexing, or unsafe code. These private helpers
 remain local to the percent compiler; their pattern is reusable without making
 them a new public parsing abstraction. Percent recovery semantics and the
-proposed brace grammar remain unchanged. ADR acceptance, RFC authoring, and
+accepted brace grammar remain unchanged. ADR acceptance, RFC authoring, and
 roadmap reconciliation retain their existing prerequisites.
 
 Rebase validation also exposed CPython's expected multithreaded-fork warning in
@@ -236,11 +239,12 @@ configuration atomicity remain unverified until implementation evidence exists.
 
 ## Outstanding decisions
 
-Maintainer acceptance of the explicit subset and error policy is pending. This
-ADR recommends the full scope above; it does not delegate unresolved syntax
-choices to an implementer. After acceptance, the RFC receives separate review
-and acceptance before roadmap changes. Neither a draft pull request nor a green
-documentation gate satisfies those acceptance events.
+ADR 0012's acceptance already settles the explicit subset and error policy.
+Maintainer acceptance of this record, which applies them to issue #730, is
+pending. This ADR recommends the full scope above; it does not delegate
+unresolved syntax choices to an implementer. After acceptance, the RFC receives
+separate review and acceptance before roadmap changes. Neither a draft pull
+request nor a green documentation gate satisfies those acceptance events.
 
 ## Consequences
 
