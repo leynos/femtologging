@@ -2,10 +2,10 @@
 
 ## Status
 
-Proposed for [issue #733][issue]. Maintainer acceptance is pending. This change
-contains no production implementation. An implementation RFC follows acceptance
-of this ADR; phase 3 roadmap entries and dependent implementation issues follow
-acceptance of that RFC. Neither acceptance nor merge is implied by this draft.
+Accepted — 2026-12-10, for [issue #733][issue]. This change contains no
+production implementation. [RFC 0008][rfc0008] is the implementation RFC that
+this acceptance authorizes; phase 3 roadmap entries and dependent
+implementation issues follow acceptance of that RFC.
 
 ## Date
 
@@ -211,6 +211,7 @@ No roadmap number or downstream issue is allocated before RFC acceptance.
   and phase 3 tasks are filed with dependencies; production work is separate.
 
 [issue]: https://github.com/leynos/femtologging/issues/733
+[rfc0008]: ../rfcs/rfc-0008-picologging-handler-adapter.md
 [callsite]: https://github.com/leynos/femtologging/issues/728
 [guide]: ../users-guide.md#write-a-custom-handler-in-python
 [migration]: ../picologging-migration-guide.md#4-rewrite-custom-handlers
