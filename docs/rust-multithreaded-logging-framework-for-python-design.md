@@ -2070,8 +2070,9 @@ specify Python percent arguments, explicit brace message syntax, and separate
 compiled brace record layouts. Caller-side message interpolation shipped in
 roadmap task 3.5.1: `log`, the level methods, the exception wrapper, and the
 module-level helpers accept positional arguments, a single mapping, non-string
-messages, and a keyword-only `message_style`. Brace _record layouts_ remain a
-separate, still-proposed task; `message_style` changes message syntax only.
+messages, and a keyword-only `message_style`. Brace _record layouts_ are
+accepted but not yet implemented (tasks 3.5.3–3.5.9); `message_style` changes
+message syntax only.
 
 Interpolation runs on the caller after level admission and before filters;
 workers receive owned final text. This Python-specific contract qualifies the

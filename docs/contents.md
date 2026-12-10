@@ -52,13 +52,13 @@ libraries. Use the links below to explore each topic.
 ## Message formatting design
 
 - [message-interpolation-and-layout-design.md][message-design]
-  - Specifies proposed message arguments, ownership, failure containment,
+  - Specifies message arguments, ownership, failure containment,
     independent record layouts, and implementation acceptance criteria.
 
 ## Architecture decision records
 
 - [adrs/adr-0012-message-interpolation-and-layout-styles.md][adr0012]
-  - Proposes caller-side interpolation after level admission and independent
+  - Records caller-side interpolation after level admission and independent
     brace record layouts, with explicit compatibility boundaries.
 
 - [adrs/adr-0001-python-exception-logging.md](./adrs/adr-0001-python-exception-logging.md)
