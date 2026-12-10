@@ -9,7 +9,7 @@
 //! They live beside the handler rather than inside it because the handler
 //! module is at its size limit, and the wording is one cohesive unit.
 
-use crate::rate_limited_warner::RateLimitedWarner;
+use crate::rate_limited_warner::{RateLimitedWarner, render_drop_count};
 
 /// Record a drop and emit the callback only when the warning interval permits.
 pub(super) fn warn_drops(warner: &RateLimitedWarner, log: impl FnMut(u64)) {
@@ -61,7 +61,7 @@ pub(super) fn warn_cumulative_drops(count: u64, cause: &str) {
             "FemtoSocketHandler dropped {} records since the last report; ",
             "triggering cause: {}"
         ),
-        count,
+        render_drop_count(count),
         cause
     );
 }
@@ -72,5 +72,8 @@ pub(super) fn warn_cumulative_drops(count: u64, cause: &str) {
 /// carried: it can hold drops from several causes, and none of them asked for
 /// this particular report.
 pub(super) fn warn_pending_drops(count: u64) {
-    log::warn!("FemtoSocketHandler dropped {count} records since the last report");
+    log::warn!(
+        "FemtoSocketHandler dropped {} records since the last report",
+        render_drop_count(count)
+    );
 }

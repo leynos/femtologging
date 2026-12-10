@@ -351,6 +351,10 @@ mod close;
 #[path = "../drop_reporting_tests.rs"]
 mod drop_reporting;
 
+// The rendered text at and below the saturation boundary.
+#[path = "../saturated_reporting_tests.rs"]
+mod saturated_reporting;
+
 // The worker-side count a normal flush must report, kept apart from
 // `drop_reporting` so both files stay clear of the size limit.
 #[path = "../worker_flush_reporting_tests.rs"]

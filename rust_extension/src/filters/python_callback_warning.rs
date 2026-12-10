@@ -1,6 +1,6 @@
 //! Rate-limited, recursion-resistant warnings for callback failures.
 //!
-//! A scope guard releases the re-entrancy flag when the warning callback
+//! A scope guard releases the re-entrancy flag when the reporting attempt
 //! returns or unwinds, so a failing callback cannot leave later warnings
 //! suppressed. An abort runs no destructors and therefore releases nothing.
 
@@ -20,31 +20,34 @@ struct CallbackFailureWarningState {
     rate_limiter: RateLimitedWarner,
     /// Prevents a warning callback from recursively reporting another warning.
     ///
-    /// The guard resets it when the callback returns or unwinds; an abort
-    /// leaves it set because destructors do not run.
+    /// The guard resets it when the reporting attempt returns or unwinds; an
+    /// abort leaves it set because destructors do not run.
     warning_active: AtomicBool,
 }
 
 impl CallbackFailureWarner {
     /// Record a failure and emit its summary only when rate limiting allows it.
+    ///
+    /// The recursion guard is acquired before the destructive take, not inside
+    /// its callback. A failure whose warning is refused because another warning
+    /// is already active therefore takes nothing: the count stays pending for
+    /// the next permitted report instead of being taken and dropped.
     pub(super) fn report(&self, mut warning: impl FnMut(u64)) {
         self.0.rate_limiter.record_drop();
-        self.0.rate_limiter.warn_if_due(|failure_count| {
-            if self
-                .0
-                .warning_active
-                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                .is_err()
-            {
-                return;
-            }
-            // `Always` cleanup runs on return and unwind alike, so the flag is
-            // released however the callback ends, short of an abort.
-            let _reset = scopeguard::guard(&self.0.warning_active, |active| {
-                active.store(false, Ordering::Release);
-            });
-            warning(failure_count);
+        if self
+            .0
+            .warning_active
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        // `Always` cleanup runs on return and unwind alike, so the flag is
+        // released however the reporting attempt ends, short of an abort.
+        let _reset = scopeguard::guard(&self.0.warning_active, |active| {
+            active.store(false, Ordering::Release);
         });
+        self.0.rate_limiter.warn_if_due(&mut warning);
     }
 }
 

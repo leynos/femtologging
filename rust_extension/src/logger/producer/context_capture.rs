@@ -8,6 +8,8 @@
 
 use log::warn;
 
+use crate::rate_limited_warner::render_drop_count;
+
 use super::super::FemtoLogger;
 
 impl FemtoLogger {
@@ -44,7 +46,10 @@ impl FemtoLogger {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.context_capture_warner.record_drop();
         self.context_capture_warner.warn_if_due(|count| {
-            warn!("FemtoLogger: dropped {count} records after context capture failed");
+            warn!(
+                "FemtoLogger: dropped {} records after context capture failed",
+                render_drop_count(count)
+            );
             pyo3::Python::attach(|py| error.print(py));
         });
     }

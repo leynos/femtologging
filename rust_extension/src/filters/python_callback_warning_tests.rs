@@ -97,3 +97,34 @@ fn a_caught_panic_releases_the_reentrancy_flag() {
         "a report after the caught panic must reach its warning callback"
     );
 }
+
+/// A refused report takes no count, so its failure stays pending.
+///
+/// The guard is acquired before the destructive take, not inside the warning
+/// callback. Holding the flag here models another warning already in progress;
+/// the refused failure must remain available to the next permitted report.
+#[test]
+fn a_refused_report_leaves_its_failure_count_pending() {
+    let warner = immediate_warner();
+    warner.0.warning_active.store(true, Ordering::Release);
+    let mut warning_counts = Vec::new();
+
+    warner.report(|count| warning_counts.push(count));
+    assert!(
+        warning_counts.is_empty(),
+        "a refused report must not invoke its callback"
+    );
+    assert_eq!(
+        warner.0.rate_limiter.pending_drops(),
+        1,
+        "a refused report must not take the count it just recorded"
+    );
+
+    warner.0.warning_active.store(false, Ordering::Release);
+    warner.report(|count| warning_counts.push(count));
+    assert_eq!(
+        warning_counts,
+        vec![2],
+        "the refused failure must be reported with the next permitted warning"
+    );
+}

@@ -15,6 +15,7 @@ use pyo3::types::PyDict;
 use crate::log_record::FemtoLogRecord;
 use crate::macros::{AsPyDict, dict_into_py};
 use crate::python::fq_py_type;
+use crate::rate_limited_warner::render_drop_count;
 
 use super::python_callback_warning::CallbackFailureWarner;
 use super::{FemtoFilter, FilterBuildError, FilterBuilderTrait, FilterContext, FilterDecision};
@@ -126,7 +127,10 @@ impl FemtoFilter for PythonCallbackFilter {
             Ok(decision) => decision,
             Err(error) => {
                 self.failure_warner.report(|failure_count| {
-                    warn!("Python filter callback failed; records dropped: {failure_count}");
+                    warn!(
+                        "Python filter callback failed; records dropped: {}",
+                        render_drop_count(failure_count)
+                    );
                     Python::attach(|py| {
                         // Bound caller-controlled text and omit traceback/local values.
                         let exception_type = error

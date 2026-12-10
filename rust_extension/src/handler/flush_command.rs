@@ -49,6 +49,15 @@ where
 /// for the acknowledgement. A logging backend slow enough to consume that
 /// budget therefore turns the flush into an acknowledgement timeout rather
 /// than letting it report success before the drop report exists.
+///
+/// # Ownership
+///
+/// Accepting the marker transfers its count to it. The count was taken
+/// destructively from the warner, so once this function runs there is no path
+/// back: the report is a reporting attempt, not a confirmed delivery, and a
+/// sink that fails to write it must not restore the count. Only a refusal known
+/// before the attempt — the marker never entering the queue — restores the
+/// count, exactly once.
 pub(crate) fn report_drops_then_acknowledge(
     pending_drops: Option<u64>,
     report: impl FnOnce(u64),
@@ -68,7 +77,10 @@ pub(crate) fn report_drops_then_acknowledge(
 /// logging callback runs on the worker rather than on the flush caller, and it
 /// goes back through the restore half of [`PendingDrops`] when the marker never
 /// entered the queue — a saturated or closed queue would otherwise strand the
-/// records the flush was meant to report.
+/// records the flush was meant to report. That restore happens exactly once and
+/// only for [`QueueFlushFailure::Enqueue`]. An acknowledgement timeout means the
+/// marker was accepted, so its count has already moved to the worker; restoring
+/// it there would duplicate the count.
 ///
 /// The count and its restore arrive as a value rather than as a warner
 /// reference. Rate-limit policy decides *which* drops are pending; this helper

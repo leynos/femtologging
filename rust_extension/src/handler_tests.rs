@@ -319,3 +319,6 @@ fn flush_without_drops_still_acknowledges() {
         "the marker must be acknowledged even without a count"
     );
 }
+
+#[path = "handler_flush_drop_tests.rs"]
+mod flush_drop_tests;

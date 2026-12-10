@@ -25,6 +25,7 @@ use crate::handler::FemtoHandlerTrait;
 use crate::monotonic_clock::MonotonicClock;
 #[cfg(all(test, not(loom)))]
 use crate::monotonic_clock::SharedClock;
+use crate::rate_limited_warner::render_drop_count;
 use crate::sync::Sender;
 
 use super::flush_clock::FlushDeadline;
@@ -234,11 +235,17 @@ impl FemtoLogger {
     /// deadline that bounds the whole call.
     pub(super) fn flush_drop_warners(&self) {
         self.drop_warner.flush(|count| {
-            warn!("FemtoLogger: dropped {count} records; reported by flush");
+            warn!(
+                "FemtoLogger: dropped {} records; reported by flush",
+                render_drop_count(count)
+            );
         });
         #[cfg(feature = "python")]
         self.context_capture_warner.flush(|count| {
-            warn!("FemtoLogger: dropped {count} records after context capture failed");
+            warn!(
+                "FemtoLogger: dropped {} records after context capture failed",
+                render_drop_count(count)
+            );
         });
     }
 

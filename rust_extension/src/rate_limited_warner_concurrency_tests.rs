@@ -2,10 +2,13 @@
 //!
 //! The interval reservation is atomic: concurrent callers elect exactly one
 //! owner for an expired interval, so a burst of drops cannot emit more than one
-//! warning inside that interval.
+//! warning inside that interval. The conservation scenarios live in
+//! `rate_limited_warner_conservation_tests`, which shares the warner's
+//! deterministic clock seam.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Barrier};
+use std::thread;
 use std::time::Duration;
 
 use super::{Clock, RateLimitedWarner};
@@ -28,9 +31,6 @@ impl Clock for FixedClock {
 /// emit, especially when drops arrive between their swaps.
 #[test]
 fn concurrent_callers_emit_at_most_one_warning_per_interval() {
-    use std::sync::Barrier;
-    use std::thread;
-
     const THREADS: usize = 8;
     const ROUNDS: usize = 100;
 

@@ -1,44 +1,17 @@
 //! Tests for rate-limited warning emission.
 //!
-//! A `FakeClock` fixture drives `RateLimitedWarner` deterministically. The
-//! `rstest` cases check `record_drop` accumulation, interval suppression,
-//! the `take_due` and `restore_drops` retry path, `take_pending` for explicit
-//! flushes, and `flush`. The proptest
-//! `every_drop_is_pending_in_flight_or_emitted_once` extends the same ledger
-//! across both take paths, so every drop is pending, in flight or emitted
-//! exactly once. The restore-on-failed-enqueue case lives with the flush
-//! transport it exercises, in `handler_tests.rs`.
+//! A [`FakeClock`](super::test_support::FakeClock) fixture drives
+//! `RateLimitedWarner` deterministically. The `rstest` cases check
+//! `record_drop` accumulation, interval suppression, the `take_due` and
+//! `restore_drops` retry path, `take_pending` for explicit flushes, and
+//! `flush`. The saturation boundary lives in `rate_limited_warner_saturation_tests`,
+//! the generated conservation ledger in `rate_limited_warner_ledger_tests`, and
+//! the restore-on-failed-enqueue case with the flush transport it exercises, in
+//! `handler_tests.rs`.
 
+use super::test_support::FakeClock;
 use super::*;
-use proptest::prelude::*;
 use rstest::*;
-use std::sync::atomic::AtomicU64;
-
-/// Atomic clock fixture that lets warning intervals advance deterministically.
-struct FakeClock {
-    /// Current fake time in milliseconds.
-    now: AtomicU64,
-}
-
-impl Default for FakeClock {
-    fn default() -> Self {
-        Self {
-            now: AtomicU64::new(0),
-        }
-    }
-}
-
-impl Clock for FakeClock {
-    fn now_millis(&self) -> u64 {
-        self.now.load(Ordering::Relaxed)
-    }
-}
-
-impl FakeClock {
-    fn advance(&self, ms: u64) {
-        self.now.fetch_add(ms, Ordering::Relaxed);
-    }
-}
 
 #[fixture]
 fn clock() -> Arc<FakeClock> {
@@ -264,95 +237,5 @@ fn take_pending_combines_restored_and_pending_counts(warner: (RateLimitedWarner,
     assert_eq!(warner.take_pending(), None, "the take is destructive");
 }
 
-/// One generated step in a drop-warning retry sequence.
-#[derive(Clone, Debug)]
-enum WarnerOp {
-    /// Record drops, as a full queue or failed delivery would.
-    Record(usize),
-    /// Advance the shared clock by a number of milliseconds.
-    Advance(u64),
-    /// Take a due count without invoking a callback.
-    TakeDue,
-    /// Take every pending count, as an explicit flush does.
-    TakePending,
-    /// Emit through the ordinary warning path.
-    WarnIfDue,
-    /// Return the outstanding taken count to the retry state.
-    RestoreLast,
-}
-
-fn arb_warner_op() -> impl Strategy<Value = WarnerOp> {
-    prop_oneof![
-        (0usize..=3).prop_map(WarnerOp::Record),
-        (0u64..=2_000).prop_map(WarnerOp::Advance),
-        Just(WarnerOp::TakeDue),
-        Just(WarnerOp::TakePending),
-        Just(WarnerOp::WarnIfDue),
-        Just(WarnerOp::RestoreLast),
-    ]
-}
-
-proptest! {
-    /// Every recorded drop stays pending, in flight, or emitted exactly once.
-    ///
-    /// `take_pending` models a flush handing its count to a worker queue and
-    /// `take_due` models an ordinary warning: either way the count leaves the
-    /// pending state and is either emitted or restored after a failed enqueue.
-    /// A count taken twice without a restore is accounted as emitted, because
-    /// production has already transferred it. Repeated restores must not
-    /// duplicate the same drop.
-    #[test]
-    fn every_drop_is_pending_in_flight_or_emitted_once(
-        ops in prop::collection::vec(arb_warner_op(), 0..60),
-    ) {
-        let clock = Arc::new(FakeClock::default());
-        let warner = RateLimitedWarner::with_clock(
-            Duration::from_secs(1),
-            clock.clone() as Arc<dyn Clock>,
-        );
-        let mut recorded = 0_u64;
-        let mut emitted = 0_u64;
-        let mut in_flight: Option<u64> = None;
-
-        for op in ops {
-            match op {
-                WarnerOp::Record(count) => {
-                    for _ in 0..count {
-                        warner.record_drop();
-                    }
-                    recorded += count as u64;
-                }
-                WarnerOp::Advance(ms) => clock.advance(ms),
-                WarnerOp::TakeDue => {
-                    if let Some(previous) = in_flight.take() {
-                        emitted += previous;
-                    }
-                    in_flight = warner.take_due();
-                }
-                WarnerOp::TakePending => {
-                    if let Some(previous) = in_flight.take() {
-                        emitted += previous;
-                    }
-                    in_flight = warner.take_pending();
-                }
-                WarnerOp::WarnIfDue => {
-                    warner.warn_if_due(|count| emitted += count);
-                }
-                WarnerOp::RestoreLast => {
-                    if let Some(count) = in_flight.take() {
-                        warner.restore_drops(count);
-                    }
-                }
-            }
-
-            let pending = warner.dropped.load(Ordering::Relaxed)
-                + warner.retry_drops.load(Ordering::Relaxed);
-            prop_assert_eq!(
-                recorded,
-                pending + emitted + in_flight.unwrap_or(0),
-                "each drop must be pending, in flight, or emitted once",
-            );
-            prop_assert!(emitted <= recorded);
-        }
-    }
-}
+// The generated conservation ledger lives in its own child module so this file
+// stays within the repository's 400-line limit.

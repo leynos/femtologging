@@ -29,9 +29,62 @@
 //! the [`monotonic_clock`](crate::monotonic_clock) module for the same
 //! reasoning from that side.
 
+use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+
+/// The largest count the drop counters can represent.
+///
+/// A counter that reaches this value means "at least this many"; further
+/// additions cannot raise it. This is the saturation boundary for counts, not
+/// the `u64::MAX` sentinel that `last_warn` uses for "no warning yet". The
+/// latter is a timestamp and is never added to.
+pub(crate) const SATURATED_DROP_COUNT: u64 = u64::MAX;
+
+/// A drop count rendered for an operator-facing warning.
+///
+/// Values below [`SATURATED_DROP_COUNT`] render as plain decimal. The
+/// saturated value renders as `at least 18446744073709551615`, because the
+/// counter can no longer distinguish that exact total from any larger one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RenderedDropCount(u64);
+
+impl fmt::Display for RenderedDropCount {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0 == SATURATED_DROP_COUNT {
+            write!(formatter, "at least {SATURATED_DROP_COUNT}")
+        } else {
+            write!(formatter, "{}", self.0)
+        }
+    }
+}
+
+/// Render `count` for an operator-facing warning.
+///
+/// Ordinary counts stay plain decimal so existing warning wording is
+/// unchanged; only the saturation boundary gains the `at least` qualifier.
+///
+/// # Examples
+///
+/// ```ignore
+/// warn!("FemtoStreamHandler: {} log records dropped", render_drop_count(count));
+/// ```
+pub(crate) fn render_drop_count(count: u64) -> RenderedDropCount {
+    RenderedDropCount(count)
+}
+
+/// Add `amount` to `counter`, clamping at [`SATURATED_DROP_COUNT`].
+///
+/// The addition runs inside the atomic update loop, so a concurrent increment
+/// or a destructive `swap(0)` is never overwritten by a stale read-then-store.
+fn saturating_add(counter: &AtomicU64, amount: u64) {
+    // The closure always returns `Some`, so the update never refuses; `let _`
+    // records that the previous value is deliberately unused.
+    let _ = counter.try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+        Some(current.saturating_add(amount))
+    });
+}
 
 /// Source of time for deciding when the next dropped-record warning is due.
 pub trait Clock: Send + Sync {
@@ -80,10 +133,52 @@ pub const DEFAULT_WARN_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Helper that rate limits dropped-record warnings.
 ///
-/// The caller increments the drop counter via [`record_drop`]. The next call to
-/// [`warn_if_due`] emits a warning using the provided callback if the configured
-/// interval has elapsed. [`flush`] emits a warning immediately if any records
-/// have been dropped since the last emission.
+/// The caller increments the drop counter via [`Self::record_drop`]. The next
+/// call to [`Self::warn_if_due`] emits a warning using the provided callback if
+/// the configured interval has elapsed. [`Self::flush`] emits a warning
+/// immediately if any records have been dropped since the last emission.
+///
+/// # Finite-count contract
+///
+/// Every count is exact while it is below `SATURATED_DROP_COUNT` (`u64::MAX`).
+/// Each counter clamps at that value rather than wrapping, and the value itself
+/// means "at least `u64::MAX`": further additions cannot raise it. Saturation
+/// is a defensive boundary that stops the accounting wrapping to zero if a
+/// process ever outlives any plausible drop total. It is not a claim that
+/// realistic workloads approach it.
+///
+/// Saturation is distinct from the `last_warn` sentinel. `last_warn` starts at
+/// `u64::MAX` to mean "no warning has been emitted yet" and holds a
+/// millisecond timestamp; it is never added to. A saturated drop counter holds
+/// a count, not a timestamp.
+///
+/// # Ownership
+///
+/// `take_due` and `take_pending` are destructive: the returned count leaves the
+/// warner and belongs to the caller. The public [`Self::warn_if_due`] and
+/// [`Self::flush`] wrappers take the same way and hand the count straight to
+/// their callback. A
+/// caller that cannot attempt delivery because of a refusal known before the
+/// attempt — a saturated queue, a closed handler, or a recursion guard — must
+/// either take nothing in the first place, or return the count exactly once
+/// with `restore_drops`. Never restore after a callback has been invoked or a
+/// flush marker has been accepted: an invoked callback is a reporting attempt,
+/// not a confirmed delivery, and it ends the warner's interest in that count.
+///
+/// # Conservation
+///
+/// While no counter has saturated and no `take_pending` merge has saturated,
+/// `produced = reported + pending + in_flight`: every recorded drop is still
+/// pending in this warner, held by a caller between a destructive take and its
+/// report or restore, or has been passed to a callback. Two counters can each
+/// be below the sentinel and still lose information when their merge
+/// saturates, so the precondition covers merges as well as individual
+/// counters. Once any counter or merge saturates, the same sum is a lower bound,
+/// because the saturated value cannot represent the drops beyond its limit. The
+/// individual operations are atomic, but there is no single-snapshot
+/// transaction across `dropped`, `retry_drops` and `last_warn`, and no strict
+/// guarantee of one callback per interval: a retry report bypasses the
+/// interval, and a report can be delayed past the interval that follows it.
 pub struct RateLimitedWarner {
     /// Millisecond timestamp of the last warning, updated atomically by emitters.
     last_warn: AtomicU64,
@@ -116,8 +211,11 @@ impl RateLimitedWarner {
     }
 
     /// Increment the dropped-record counter.
+    ///
+    /// The update saturates at `SATURATED_DROP_COUNT` rather than wrapping, so
+    /// a count that reaches the boundary stays a nonzero lower bound.
     pub fn record_drop(&self) {
-        self.dropped.fetch_add(1, Ordering::Relaxed);
+        saturating_add(&self.dropped, 1);
     }
 
     /// Number of drops awaiting the next warning emission.
@@ -139,6 +237,11 @@ impl RateLimitedWarner {
     /// exactly the burst the limiter exists to summarize — a stream of
     /// failures would report one per interval however many it lost. The count
     /// includes the record whose call triggers the warning.
+    ///
+    /// A callback that runs receives a reporting attempt, not a confirmed
+    /// delivery. The count has already left the warner, so it must not be
+    /// restored, and a callback that cannot write its warning simply loses that
+    /// attempt; the warner has nothing left to retry.
     pub fn warn_if_due(&self, mut warn: impl FnMut(u64)) {
         if let Some(count) = self.take_due() {
             warn(count);
@@ -153,7 +256,8 @@ impl RateLimitedWarner {
     ///
     /// The number is destructive: the count leaves the warner here, so a caller
     /// that cannot deliver it must give it back with [`Self::restore_drops`].
-    /// Flush handlers hand it to
+    /// A returned count is exact below `SATURATED_DROP_COUNT` and a lower bound
+    /// at it. Flush handlers hand it to
     /// [`flush_handler_until`](crate::handler::flush_handler_until), which puts
     /// it on the marker for the existing worker; warning there rather than here
     /// keeps a synchronous `log` callback from holding the flush caller beyond
@@ -199,8 +303,17 @@ impl RateLimitedWarner {
     /// [`Self::flush`] even inside the warning interval, because the interval
     /// only limits how often warnings are emitted, not whether records are
     /// accounted for.
+    ///
+    /// This is the exactly-once half of a destructive take: call it when a
+    /// refusal known before an attempt prevented delivery, and never after a
+    /// callback ran or a flush marker was accepted. Restoring zero is a no-op,
+    /// and the retry counter saturates at `SATURATED_DROP_COUNT` rather than
+    /// wrapping.
     pub(crate) fn restore_drops(&self, count: u64) {
-        self.retry_drops.fetch_add(count, Ordering::Relaxed);
+        if count == 0 {
+            return;
+        }
+        saturating_add(&self.retry_drops, count);
     }
 
     /// Take every pending warning count, ignoring the interval.
@@ -213,7 +326,9 @@ impl RateLimitedWarner {
     ///
     /// The number is destructive for the same reason as [`Self::take_due`], so
     /// a caller that cannot deliver it must restore it with
-    /// [`Self::restore_drops`].
+    /// [`Self::restore_drops`]. Both counters saturate at
+    /// `SATURATED_DROP_COUNT`, so the merged figure is exact below that value
+    /// and a lower bound at it.
     pub(crate) fn take_pending(&self) -> Option<u64> {
         let retry_count = self.retry_drops.swap(0, Ordering::Relaxed);
         let count = self
@@ -232,6 +347,9 @@ impl RateLimitedWarner {
     ///
     /// A count held back because an earlier flush could not enter the worker
     /// queue is reported here too, so a restored count is never stranded.
+    ///
+    /// As with [`Self::warn_if_due`], the callback is a reporting attempt: the
+    /// count has already left the warner and must not be restored afterwards.
     pub fn flush(&self, mut warn: impl FnMut(u64)) {
         if let Some(count) = self.take_pending() {
             warn(count);
@@ -246,9 +364,29 @@ impl Default for RateLimitedWarner {
 }
 
 #[cfg(test)]
+#[path = "rate_limited_warner_test_support.rs"]
+mod test_support;
+
+#[cfg(test)]
 #[path = "rate_limited_warner_tests.rs"]
 mod tests;
 
 #[cfg(test)]
+#[path = "rate_limited_warner_saturation_tests.rs"]
+mod saturation_tests;
+
+#[cfg(test)]
+#[path = "rate_limited_warner_ledger_tests.rs"]
+mod ledger_tests;
+
+#[cfg(test)]
 #[path = "rate_limited_warner_concurrency_tests.rs"]
 mod concurrency_tests;
+
+#[cfg(test)]
+#[path = "rate_limited_warner_conservation_tests.rs"]
+mod conservation_tests;
+
+#[cfg(test)]
+#[path = "rate_limited_warner_conservation_scenarios_tests.rs"]
+mod conservation_scenarios;
