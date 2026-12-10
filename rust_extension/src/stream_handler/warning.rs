@@ -21,10 +21,12 @@ use crate::rate_limited_warner::render_drop_count;
 /// The rendered text ends with `log records dropped since the last report`,
 /// which `tests/stream_handler_logging_tests.rs` strips to read the count back.
 /// That test cannot import this function, so it holds its own copy of the
-/// suffix: changing the wording here means changing it there too, or the count
-/// the test asserts will silently stop being parsed. "Since the last report"
-/// rather than "in the last interval" because a suppressed interval carries
-/// its drops into the next report, which can cover more than one interval.
+/// suffix, and `tests/test_flush_drop_ownership.py` matches the whole line for
+/// a restored flush count. Changing the wording here means changing both, or
+/// the counts the tests assert will silently stop being parsed. "Since the
+/// last report" rather than "in the last interval" because a suppressed
+/// interval carries its drops into the next report, which can cover more than
+/// one interval.
 ///
 /// # Examples
 ///
