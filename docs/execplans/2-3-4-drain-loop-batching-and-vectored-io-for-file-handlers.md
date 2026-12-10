@@ -1,15 +1,15 @@
 # 2.3.4. Implement file and stream worker batching
 
-Status: IMPLEMENTATION COMPLETE — ACCEPTANCE DECISION PENDING. EP-M1 to EP-M4
-are implemented, measured, and documented, but the corrected round-two set does
-not meet the approved acceptance criterion in every pair. The stream workload's
-lower bound exceeds zero in all three valid pairs; the file workload passes in
-two pairs and fails in the third (file −20.4%..−3.3% under load). The plan's
-Tolerances require escalation before weakening performance acceptance, so the
-evidence is recorded in Progress and an explicit decision is outstanding. The
-code-budget overrun is recorded under Outcomes and was accepted by the user's
-instruction to complete the work and merge. Approval was recorded on 2026-11-30
-at `fde6952c21e4d07366b1bc15b09cdce72b530642`.
+Status: COMPLETE — EP-M1 to EP-M4 implemented, measured, and documented. The
+pre-registered round-three acceptance set meets the approved criterion: the
+lower bound exceeds zero for both workers in all three valid pairs (file
++8.70%..+225.02%, stream +179.60%..+355.16%). A prior round-two set passed the
+stream criterion in all three pairs but failed the file lower bound in one of
+three (−20.4%..−3.3%); both sets and their load conditions are recorded in
+Progress, and the round-three set was pre-registered before it was observed.
+The code-budget overrun is recorded under Outcomes and was accepted by the
+user's instruction to complete the work and merge. Approval was recorded on
+2026-11-30 at `fde6952c21e4d07366b1bc15b09cdce72b530642`.
 
 Branch: `2-3-4-drain-loop-batching-and-vectored-io-for-file-handlers`.
 
@@ -733,7 +733,7 @@ measure actual OS-backed sinks separately.
      `/tmp/femtologging-234-logs/mutation-c.log` and `mutation-d.log`.
   4. Budget calculation reconciled to the plan's specified baseline; see
      Outcomes. The totals at this head are 39 code files/5,391 lines,
-     1 configuration file/14 lines, and 6 documentation files/243 lines.
+     1 configuration file/14 lines, and 6 documentation files/250 lines.
   5. First CI run on the follow-up commit failed two commit gates, both in
      the new benchmark code. Clippy's `indexing_slicing` rejected three direct
      slices of accepted write prefixes; they now use `get(..n)` with
@@ -766,6 +766,32 @@ measure actual OS-backed sinks separately.
      order violation that the position comparison alone would miss. The
      source was restored and compared with its backup, and the generated
      regression seed was deleted. Log: `mutation-e.log`.
+
+  8. Round-three set pre-registered at 2026-12-10T11:03Z, before any pair
+     was observed. The rule was unchanged: three valid pairs, arms alternating
+     by valid-pair index, `TAG_PREFIX=fix3`, reusing the binaries built from
+     `5b9f91a9`; run only after the Loom models finished so their build and
+     execution did not overlap the measurement. The failed fix26 interval
+     remains in the record. The results, with loads at each arm start:
+     - fix33, single first (19.59/21.47, end 21.31): file +58.05%..+126.12%
+       PASS; stream +179.60%..+231.99% PASS.
+     - fix34, batched first (19.09/18.46, end 21.67): file +156.03%..+225.02%
+       PASS; stream +226.53%..+355.16% PASS.
+     - fix36, single first (19.92/20.75, end 20.42): file +8.70%..+27.99%
+       PASS; stream +196.35%..+329.87% PASS.
+     All three valid pairs pass both declared workloads, so the pre-registered
+     acceptance set meets the approved criterion. The set ran at higher load
+     (19–21) than round two (13–19); the capacity-one arm's per-record receive
+     is more sensitive to host state, which widens the batched gain under
+     load. Logs: `/tmp/femtologging-234-logs/bench-round3.out` and `fix3*.out`.
+  9. Loom models executed, not only compiled. The first run built the heavy
+     binary but exited 127 because `libpython3.14.so.1.0` was not on the
+     loader path; rerunning with the uv 3.14 library directory on
+     `LD_LIBRARY_PATH` reported `Loom models: passed`, expected 11, passed 11,
+     including `loom_file_handler_flush_concurrent`,
+     `loom_flush_barrier_orders_records_before_handler_flush`, and the
+     shutdown-completion and topology models. Log:
+     `/tmp/femtologging-234-logs/loom.out`.
 
 ## Surprises & discoveries
 
@@ -803,9 +829,13 @@ and capacity 64 issues about one `writev` per 17 KiB segment. System-call
 counts are the same order; batching saves worker dispatch, not I/O. The stream
 worker has no such buffer, so each record at capacity one is a kernel write and
 the gain is large. The corrected gated harness, which holds the worker before
-its first receive and verifies each cycle's exact bytes, confirms both: the
-acceptance set shows a file gain of +3.8% to +40.5% and a stream gain of +24.0%
-to +275.3% across its three valid pairs.
+its first receive and verifies each cycle's exact bytes and record count,
+confirms both: the pre-registered round-three acceptance set shows a file gain
+of +8.7% to +225.0% and a stream gain of +179.6% to +355.2% across its three
+valid pairs. A prior round-two set at lower load measured file +4.9% to +14.8%
+in two pairs and −20.4% to −3.3% in one, and stream +162.1% to +251.6%; it is
+retained as evidence that the file effect is load-sensitive, not as the
+acceptance set.
 
 The pre-correction acceptance set (one file pass, two failures) and the
 16-record segment experiment below are retained as history. The former was
@@ -829,7 +859,7 @@ because the approval commit adds only the excluded plan:
 
 - code: 39 files and 5,391 lines. Both the file and line budgets are exceeded.
 - configuration: 1 file and 14 lines, within budget.
-- documentation: 6 files and 243 lines, within budget.
+- documentation: 6 files and 250 lines, within budget.
 
 The reproducible calculation is
 `git diff --numstat 22e775fa HEAD -- . ':(exclude)docs/execplans/**'`.

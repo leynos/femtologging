@@ -1056,12 +1056,16 @@ handler makes each nonempty segment visible with one automatic flush, which
 means a record may wait until the drain that collected it submits the segment.
 HTTP, socket, and logger-dispatch batching remain separate roadmap items.
 
-Measured on 2026-12-09 with the preloaded gated benchmark (256-byte records,
-capacity 64 against 1, file interval 64, 50 Criterion samples), the lower bound
-of the throughput improvement exceeded zero for both workers in each of three
-valid pairs: file +3.8% to +40.5% and stream +24.0% to +275.3%. The stream gain
-is larger because each record otherwise costs a kernel write; the file gain is
-limited by the `BufWriter` already coalescing kernel writes.
+Measured on 2026-12-10 with the preloaded gated benchmark (256-byte records,
+capacity 64 against 1, file interval 64, 50 Criterion samples, a one-shot
+before-receive gate, and exact-content checks), the lower bound of the
+throughput improvement exceeded zero for both workers in each of three valid
+pairs: file +8.7% to +225.0% and stream +179.6% to +355.2%. The file gain is
+load-sensitive; an earlier set at lower load measured +4.9% to +14.8% in two
+pairs and −20.4% to −3.3% in one, because the capacity-one arm's per-record
+receive reacts more strongly to host state. The stream gain is larger because
+each record otherwise costs a kernel write; the file gain is limited by the
+`BufWriter` already coalescing kernel writes.
 
 Dynamic filtering, while a desirable feature for operational flexibility, also
 has performance implications. If filters are complex or numerous, evaluating

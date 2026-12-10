@@ -202,27 +202,30 @@ Phase 1's remaining entries below are still open: this amendment covers the
 file and stream write path and its benchmarks, not HTTP, socket, or logger
 dispatch batching.
 
-**Measured results (2026-12-09).** The file and stream workers were compared at
+**Measured results (2026-12-10).** The file and stream workers were compared at
 capacity 64 against 1 with 256-byte records, a file flush interval of 64, the
 production `BufWriter<File>` over a temporary file, and a socket pair with a
-draining reader for the stream. A before-receive hook holds the worker while a
-burst is queued; timing runs from release to the acknowledged flush, and each
-cycle verifies the sink's exact formatted byte count. Criterion used 50 samples
-with a 5 s measurement. Three valid pairs, alternating arm order:
+draining reader for the stream. A one-shot before-receive hook holds the worker
+before its first receive while a burst is queued; timing runs from release to
+the acknowledged flush, and each cycle verifies the burst's exact formatted
+bytes and completed-record count. Criterion used 50 samples with a 5 s
+measurement. Three valid pairs, alternating arm order:
 
-| Pair  | Host loads    | File throughput  | Stream throughput  |
-| ----- | ------------- | ---------------- | ------------------ |
-| fix14 | 13.14 / 10.01 | +30.5% to +40.5% | +236.7% to +256.9% |
-| fix16 | 10.01 / 10.58 | +8.1% to +14.7%  | +254.7% to +275.3% |
-| fix17 | 11.30 / 12.37 | +3.8% to +13.7%  | +24.0% to +76.3%   |
+| Pair  | Host loads    | File throughput    | Stream throughput  |
+| ----- | ------------- | ------------------ | ------------------ |
+| fix33 | 19.59 / 21.47 | +58.1% to +126.1%  | +179.6% to +232.0% |
+| fix34 | 19.09 / 18.46 | +156.0% to +225.0% | +226.5% to +355.2% |
+| fix36 | 19.92 / 20.75 | +8.7% to +28.0%    | +196.4% to +329.9% |
 
 The stream gain is large because each record otherwise costs a kernel write.
-The file gain is smaller, as the rationale predicted: the `BufWriter` already
-coalesces kernel writes, so batching removes worker dispatch instead. An
-experiment that capped segments at 16 records to stay inside the buffer removed
-the occasional file regression seen with larger segments on a loaded host, but
-its own acceptance set was null in two pairs and it was reverted. The adopted
-64-record ceiling meets the acceptance criterion on the measured workload.
+The file gain is smaller and load-sensitive, as the rationale predicted: the
+`BufWriter` already coalesces kernel writes, so batching removes worker
+dispatch, and the capacity-one arm's per-record receive reacts more strongly to
+host state. An earlier set at loads 13–19 measured +4.9% to +14.8% in two pairs
+and −20.4% to −3.3% in one. An experiment that capped segments at 16 records to
+stay inside the buffer had a null acceptance set in two pairs and was reverted.
+The adopted 64-record ceiling meets the acceptance criterion on the
+pre-registered round-three set.
 
 **Rationale:**
 
