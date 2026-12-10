@@ -14,9 +14,9 @@ The workflow used to express that matrix as an inline ``for`` loop. Under
 GitHub Actions' implicit ``bash -e`` a failing call in the loop body did stop
 the step, but that guarantee lived in the workflow's shell default rather than
 in the harness: a ``shell:`` template without ``-e`` would have removed it, and
-the loop could not be exercised without compiling Rust. Here the failure path
-is explicit and covered by tests, the run stops at the first failing selection,
-and the log names it.
+nothing in the repository tested it. Here the failure path is explicit and
+covered by tests, the run stops at the first failing selection, and the log
+names it.
 
 ``none`` is the reserved name for ``--no-default-features`` with no
 ``--features`` flag, because an empty name cannot survive a whitespace-separated
