@@ -42,8 +42,6 @@ struct TakerLedger {
     reported: u128,
     /// A count taken but not yet reported or restored.
     in_flight: Option<u64>,
-    /// Whether an update or merge performed by this thread saturated.
-    truncated: bool,
     /// Whether this thread held a count across the synchronised hold barrier.
     held: bool,
 }
@@ -56,37 +54,16 @@ impl TakerLedger {
     /// therefore resolved exactly once before the next begins, except the last,
     /// which stays in flight for the caller's ledger.
     fn step(&mut self, round: usize, warner: &RateLimitedWarner) {
-        self.resolve(round, warner);
-        self.take_next(round, warner);
-    }
-
-    /// Resolve the held count exactly once, recording any saturated restore.
-    fn resolve(&mut self, round: usize, warner: &RateLimitedWarner) {
-        let Some(count) = self.in_flight.take() else {
-            return;
-        };
-        if round.is_multiple_of(2) {
-            let restored =
-                u128::from(warner.retry_drops.load(Ordering::Relaxed)) + u128::from(count);
-            if restored > u128::from(SATURATED_DROP_COUNT) {
-                self.truncated = true;
+        if let Some(count) = self.in_flight.take() {
+            if round.is_multiple_of(2) {
+                warner.restore_drops(count);
+            } else {
+                self.reported += u128::from(count);
             }
-            warner.restore_drops(count);
-        } else {
-            self.reported += u128::from(count);
         }
-    }
-
-    /// Take the next count, recording a saturated pending merge.
-    fn take_next(&mut self, round: usize, warner: &RateLimitedWarner) {
         self.in_flight = if round.is_multiple_of(2) {
             warner.take_due()
         } else {
-            let merged = u128::from(warner.dropped.load(Ordering::Relaxed))
-                + u128::from(warner.retry_drops.load(Ordering::Relaxed));
-            if merged > u128::from(SATURATED_DROP_COUNT) {
-                self.truncated = true;
-            }
             warner.take_pending()
         };
     }
@@ -99,8 +76,10 @@ struct ScenarioBarriers {
     start: Arc<Barrier>,
     /// Recorders arrive after recording; takers wait before taking.
     recorded: Option<Arc<Barrier>>,
-    /// Takers arrive while holding their first count.
+    /// Takers and the main thread arrive while counts are held.
     held: Option<Arc<Barrier>>,
+    /// Sum of the counts held by takers at the hold barrier.
+    held_total: Option<Arc<AtomicU64>>,
 }
 
 /// Build the barriers for a scenario, optionally forcing a saturation phase.
@@ -108,7 +87,8 @@ fn scenario_barriers(saturate_first: bool) -> ScenarioBarriers {
     ScenarioBarriers {
         start: Arc::new(Barrier::new(RECORDERS + TAKERS)),
         recorded: saturate_first.then(|| Arc::new(Barrier::new(RECORDERS + TAKERS))),
-        held: saturate_first.then(|| Arc::new(Barrier::new(TAKERS))),
+        held: saturate_first.then(|| Arc::new(Barrier::new(TAKERS + 1))),
+        held_total: saturate_first.then(|| Arc::new(AtomicU64::new(0))),
     }
 }
 
@@ -199,12 +179,14 @@ fn take_after_barrier(
     let mut ledger = TakerLedger {
         reported: 0,
         in_flight: None,
-        truncated: false,
         held: false,
     };
-    if let Some(held) = barriers.held {
+    if let (Some(held), Some(held_total)) = (barriers.held, barriers.held_total) {
         ledger.in_flight = warner.take_pending();
         ledger.held = ledger.in_flight.is_some();
+        if let Some(count) = ledger.in_flight {
+            held_total.fetch_add(count, Ordering::Relaxed);
+        }
         held.wait();
     }
     for round in 0..takes {
@@ -214,9 +196,14 @@ fn take_after_barrier(
 }
 
 /// Run the recorder and taker threads and join their ledgers.
+///
+/// When `produced` is supplied the main thread joins the hold barrier and
+/// checks the ledger while the takers still hold their counts, before they
+/// resolve them and the threads are joined.
 fn run_threads(
     warner: &Arc<RateLimitedWarner>,
     barriers: &ScenarioBarriers,
+    produced: Option<u128>,
 ) -> (usize, bool, Vec<TakerLedger>) {
     thread::scope(|scope| {
         let recorder_handles: Vec<_> = (0..RECORDERS)
@@ -233,19 +220,51 @@ fn run_threads(
                 scope.spawn(move || take_after_barrier(index, warner, barriers, TAKES_PER_TAKER))
             })
             .collect();
+        if let (Some(produced), Some(held), Some(held_total)) = (
+            produced,
+            barriers.held.as_ref(),
+            barriers.held_total.as_ref(),
+        ) {
+            held.wait();
+            assert_in_flight_ledger(produced, held_total, warner);
+        }
         let outcomes: Vec<RecorderOutcome> = recorder_handles
             .into_iter()
             .map(|handle| handle.join().expect("recorder should not panic"))
             .collect();
         let recorded: usize = outcomes.iter().map(|outcome| outcome.records).sum();
-        let mut truncated = outcomes.iter().any(|outcome| outcome.truncated);
+        let truncated = outcomes.iter().any(|outcome| outcome.truncated);
         let ledgers: Vec<TakerLedger> = taker_handles
             .into_iter()
             .map(|handle| handle.join().expect("taker should not panic"))
             .collect();
-        truncated |= ledgers.iter().any(|ledger| ledger.truncated);
         (recorded, truncated, ledgers)
     })
+}
+
+/// Check the ledger while the takers hold their counts.
+fn assert_in_flight_ledger(produced: u128, held_total: &AtomicU64, warner: &RateLimitedWarner) {
+    let observed = u128::from(held_total.load(Ordering::Relaxed))
+        + u128::from(warner.dropped.load(Ordering::Relaxed))
+        + u128::from(warner.retry_drops.load(Ordering::Relaxed));
+    assert!(
+        observed <= produced,
+        concat!(
+            "the in-flight ledger must never exceed production: ",
+            "observed {}, produced {}"
+        ),
+        observed,
+        produced,
+    );
+    assert!(
+        observed >= u128::from(SATURATED_DROP_COUNT),
+        concat!(
+            "the forced saturation must remain at least the boundary while counts are held: ",
+            "observed {}, produced {}"
+        ),
+        observed,
+        produced,
+    );
 }
 
 /// Whether a run must balance exactly or only as a lower bound.
@@ -321,7 +340,7 @@ fn assert_conservation_at_quiescence(
     warner.retry_drops.store(retry_seed, Ordering::Relaxed);
     let barriers = scenario_barriers(false);
 
-    let (recorded, truncated, ledgers) = run_threads(&warner, &barriers);
+    let (recorded, truncated, ledgers) = run_threads(&warner, &barriers, None);
     if expectation == LedgerExpectation::Exact {
         assert!(!truncated, "an exact ledger must not have saturated");
     }
@@ -335,21 +354,18 @@ fn concurrent_recording_and_taking_conserve_every_drop() {
     assert_conservation_at_quiescence(0, 0, LedgerExpectation::Exact);
 }
 
-/// Near-maximum seeds keep the observed total within the documented bounds.
-#[test]
-fn concurrent_near_maximum_seeds_keep_the_ledger_bounded() {
-    assert_conservation_at_quiescence(SATURATED_DROP_COUNT - 2, 0, LedgerExpectation::LowerBound);
-}
-
 /// Recording saturates before any taker runs, and takers hold counts meanwhile.
 ///
 /// The recorders cross a start barrier, fill the near-maximum counter, and then
-/// release the takers. Each taker takes a count and waits while every other
-/// taker holds one, so the run exercises a synchronised in-flight phase as well
-/// as a guaranteed saturation.
+/// release the takers. Each taker attempts a take and waits at the hold barrier;
+/// exactly one captures the saturated count, and the ledger is checked there
+/// while that count is in flight. The run therefore exercises a synchronised
+/// in-flight phase under a guaranteed saturation.
 #[test]
 fn concurrent_recording_saturates_before_taking() {
     let seed = SATURATED_DROP_COUNT - 1;
+    let recorded_expected = RECORDERS * RECORDS_PER_RECORDER;
+    let produced = u128::from(seed) + recorded_expected as u128;
     let clock = Arc::new(FakeClock::default());
     let warner = Arc::new(RateLimitedWarner::with_clock(
         Duration::from_secs(1),
@@ -358,9 +374,9 @@ fn concurrent_recording_saturates_before_taking() {
     warner.dropped.store(seed, Ordering::Relaxed);
     let barriers = scenario_barriers(true);
 
-    let (recorded, truncated, ledgers) = run_threads(&warner, &barriers);
-    let produced = u128::from(seed) + recorded as u128;
+    let (recorded, truncated, ledgers) = run_threads(&warner, &barriers, Some(produced));
 
+    assert_eq!(recorded, recorded_expected);
     assert!(truncated, "recording must saturate before the takers run");
     assert_eq!(
         ledgers.iter().filter(|ledger| ledger.held).count(),

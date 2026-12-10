@@ -6,9 +6,13 @@
 //! They live apart from `handler_tests.rs` so both files stay within the
 //! repository's size limit.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use crate::handler::{FlushCap, PendingDrops, QueueFlushFailure, flush_handler_until};
+use crate::handler::{
+    FlushCap, PendingDrops, QueueFlushFailure, flush_handler_until, report_drops_then_acknowledge,
+};
 use crate::rate_limited_warner::RateLimitedWarner;
 use crate::sync::{Sender, bounded};
 
@@ -45,13 +49,15 @@ fn refused_flush(warner: &RateLimitedWarner, tx: &Sender<()>) -> u64 {
 
 /// Attempt one flush against a queue with room and a live acknowledgement.
 ///
-/// Returns the count the accepted marker carried to the worker.
+/// The marker is processed by `report_drops_then_acknowledge`, as a handler
+/// worker would, so the returned count is the one the report callback received.
 fn accepted_flush(warner: &RateLimitedWarner, tx: &Sender<()>) -> u64 {
     let start = Instant::now();
     let deadline = start + Duration::from_millis(50);
     let mut now = || start;
     let mut cap = FlushCap::new(deadline, Duration::from_millis(50), &mut now);
-    let mut transported = None;
+    let reported = Rc::new(Cell::new(None));
+    let reported_slot = Rc::clone(&reported);
     let outcome: Option<Result<(), QueueFlushFailure>> = flush_handler_until(
         PendingDrops::new(
             || warner.take_pending(),
@@ -59,14 +65,22 @@ fn accepted_flush(warner: &RateLimitedWarner, tx: &Sender<()>) -> u64 {
         ),
         &mut cap,
         || Some(tx.clone()),
-        |tx, pending_drops, budget| {
-            transported = pending_drops;
+        move |tx, pending_drops, budget| {
             tx.send_timeout((), budget).ok()?;
-            Some(|_: Duration| Some(()))
+            Some(move |_: Duration| {
+                report_drops_then_acknowledge(
+                    pending_drops,
+                    |count| reported_slot.set(Some(count)),
+                    || {},
+                );
+                Some(())
+            })
         },
     );
     assert_eq!(outcome, Some(Ok(())));
-    transported.expect("an accepted flush must carry its pending drops")
+    reported
+        .get()
+        .expect("the worker report callback must receive the accepted count")
 }
 
 /// Repeated refused flushes keep a near-maximum count nonzero and monotonic.
@@ -105,9 +119,38 @@ fn repeated_refused_flushes_preserve_a_saturated_count() {
     );
 }
 
-/// An accepted marker owns its count; a later drop is not a duplicate.
+/// Repeated refusals do not duplicate counts below saturation.
 ///
-/// Acceptance transfers the count, so nothing may be restored afterwards and a
+/// Starting from a small count keeps duplication visible: a second restore
+/// would make the sequence jump instead of rising by one per new record.
+#[test]
+fn repeated_refused_flushes_do_not_duplicate_counts() {
+    let warner = RateLimitedWarner::new(Duration::from_secs(5));
+    for _ in 0..3 {
+        warner.record_drop();
+    }
+
+    let (tx, _rx) = bounded::<()>(1);
+    tx.try_send(())
+        .expect("the queue should accept its one item");
+    let mut observed = Vec::new();
+    for _ in 0..4 {
+        observed.push(refused_flush(&warner, &tx));
+        warner.record_drop();
+    }
+
+    assert_eq!(
+        observed,
+        vec![3, 4, 5, 6],
+        "each refusal must restore its count exactly once",
+    );
+}
+
+/// An accepted marker carries its count to the worker report; a later drop is
+/// not a duplicate.
+///
+/// Acceptance transfers the count through the marker to
+/// `report_drops_then_acknowledge`, so nothing may be restored afterwards and a
 /// later drop starts a fresh count rather than duplicating the accepted one.
 #[test]
 fn an_accepted_flush_does_not_duplicate_a_saturated_count() {
@@ -130,7 +173,7 @@ fn an_accepted_flush_does_not_duplicate_a_saturated_count() {
     assert_eq!(
         accepted_flush(&warner, &tx),
         u64::MAX,
-        "the saturated count must reach the worker callback as a u64 lower bound",
+        "the worker report callback must receive the saturated u64 lower bound unchanged",
     );
     assert_eq!(
         warner.take_pending(),
