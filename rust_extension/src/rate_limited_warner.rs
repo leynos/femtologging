@@ -382,3 +382,11 @@ mod ledger_tests;
 #[cfg(test)]
 #[path = "rate_limited_warner_concurrency_tests.rs"]
 mod concurrency_tests;
+
+#[cfg(test)]
+#[path = "rate_limited_warner_conservation_tests.rs"]
+mod conservation_tests;
+
+#[cfg(test)]
+#[path = "rate_limited_warner_conservation_scenarios_tests.rs"]
+mod conservation_scenarios;
