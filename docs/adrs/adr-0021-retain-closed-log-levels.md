@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0013: retain the closed log level set
+# Architectural decision record (ADR) 0021: retain the closed log level set
 
 ## Status
 
