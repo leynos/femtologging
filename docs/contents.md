@@ -63,6 +63,9 @@ libraries. Use the links below to explore each topic.
 - [rfcs/rfc-0005-python-call-site-fields.md](./rfcs/rfc-0005-python-call-site-fields.md)
   - Specifies bounded, opt-in Python call-site capture, `stacklevel` and
     truncation rules, and the performance envelope for issue #728.
+- [rfcs/rfc-0006-level-inheritance-and-effective-levels.md](./rfcs/rfc-0006-level-inheritance-and-effective-levels.md)
+  - Specifies default `NOTSET` inheritance, maintained effective thresholds,
+    configuration behaviour, and migration for issue #729.
 
 ## Architecture decision records
 
