@@ -2,10 +2,10 @@
 
 ## Status
 
-Proposed. This is the scope decision for [issue #728][issue]. Acceptance is
-pending; no production behaviour changes here. After acceptance, an RFC must
-specify the implementation. Phase 3 roadmap tasks may be added only after that
-RFC is accepted. Merging this proposal alone does not complete issue #728.
+Accepted — 2026-12-10. This is the scope decision for [issue #728][issue]; no
+production behaviour changes here. [RFC 0005][rfc0005] specifies the
+implementation. Phase 3 roadmap tasks may be added only after that RFC is
+accepted. Merging this proposal alone does not complete issue #728.
 
 ## Date
 
@@ -247,12 +247,13 @@ available. External serializers need explicit review before adding fields.
 
 ## Outstanding decisions
 
-Maintainer acceptance of the proposed scope, bounds, and performance envelope
-is pending. Exact implementation contracts belong to the subsequent RFC; they
-must be resolved there before roadmap work is authorized. If measurement
-invalidates the envelope, revise this ADR with evidence before proceeding.
+Maintainers accepted the scope, bounds, and performance envelope on 2026-12-10.
+Exact implementation contracts belong to the subsequent RFC; they must be
+resolved there before roadmap work is authorized. If measurement invalidates
+the envelope, revise this ADR with evidence before proceeding.
 
 [issue]: https://github.com/leynos/femtologging/issues/728
+[rfc0005]: ../rfcs/rfc-0005-python-call-site-fields.md
 [interpolation]: adr-0012-message-interpolation-and-layout-styles.md
 [migration]: ../picologging-migration-guide.md#10-rebuild-record-dependent-code
 [stdlib-differences]: ../users-guide.md#differences-from-the-standard-library
