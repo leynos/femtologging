@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed for acceptance through [issue #736][issue]. The recommendation is to
+Accepted — 2026-12-10, through [issue #736][issue]. The decision is to
 **decline implementation** of a record-factory equivalent. This assessment
 changes no production behaviour and requires no RFC or phase 3 roadmap tasks.
 
@@ -134,5 +134,5 @@ steps and tasks must precede production changes.
   0.9.3 users lose no supported factory capability.
 - The deliverable is this assessment and recommendation. No production API,
   RFC or implementation roadmap task is introduced.
-- Acceptance remains subject to review and merge; future evidence can
-  supersede this decision without treating incidental Python views as parity.
+- Accepted on 2026-12-10; future evidence can supersede this decision without
+  treating incidental Python views as parity.
