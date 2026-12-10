@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0013: decline LogRecord factories
+# Architectural decision record (ADR) 0022: decline LogRecord factories
 
 ## Status
 

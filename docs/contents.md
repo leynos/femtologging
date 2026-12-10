@@ -85,10 +85,6 @@ libraries. Use the links below to explore each topic.
 
 ## Architecture decision records
 
-- [adrs/adr-0013-decline-logrecord-factories.md](./adrs/adr-0013-decline-logrecord-factories.md)
-  — Assesses both logging baselines and recommends existing enrichment seams
-    instead of a new record factory.
-
 - [adrs/adr-0012-message-interpolation-and-layout-styles.md][adr0012]
   - Records caller-side interpolation after level admission and independent
     brace record layouts, with explicit compatibility boundaries.
@@ -156,6 +152,9 @@ libraries. Use the links below to explore each topic.
 - [adrs/adr-0021-retain-closed-log-levels.md](./adrs/adr-0021-retain-closed-log-levels.md)
   - Assesses custom levels against CPython and picologging, recommending
     retention of the closed level set until a concrete need is established.
+- [adrs/adr-0022-decline-logrecord-factories.md](./adrs/adr-0022-decline-logrecord-factories.md)
+  - Assesses both logging baselines and recommends existing enrichment seams
+    instead of a new record factory.
 
 ## Logging Architecture
 
