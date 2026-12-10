@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0015: opt-in level inheritance
+# Architectural decision record (ADR) 0016: opt-in level inheritance
 
 ## Status
 
