@@ -2,13 +2,13 @@
 
 ## Status
 
-Proposed for [issue #729][issue]. Maintainer acceptance is pending. This change
-makes no production change and does not authorize implementation. The request
-for comments (RFC) follows acceptance of this ADR; phase 3 roadmap additions
-and implementation issues follow acceptance of that RFC. Merging this proposal
-without recording acceptance does not satisfy those prerequisites. Revised on
-2026-12-10, before acceptance, to adopt CPython's default inheritance and to
-align `NOTSET` with handler thresholds in ADR 0014.
+Accepted — 2026-12-10, for [issue #729][issue]. This change makes no production
+change and does not itself authorize implementation. [RFC 0006][rfc0006] is the
+request for comments (RFC) that this acceptance authorizes; phase 3 roadmap
+additions and implementation issues follow acceptance of that RFC. Merging this
+proposal without recording acceptance does not satisfy those prerequisites.
+Revised on 2026-12-10, before acceptance that day, to adopt CPython's default
+inheritance and to align `NOTSET` with handler thresholds in ADR 0014.
 
 ## Date
 
@@ -244,5 +244,6 @@ change, including rechecking section 8 of the migration guide.
   implementation, validation, and release remain separate deliverables.
 
 [issue]: https://github.com/leynos/femtologging/issues/729
+[rfc0006]: ../rfcs/rfc-0006-level-inheritance-and-effective-levels.md
 [cpython]: https://github.com/python/cpython/blob/v3.12.0/Lib/logging/__init__.py
 [picologging]: https://github.com/microsoft/picologging/blob/0.9.3/src/picologging/logger.cxx
