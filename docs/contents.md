@@ -73,6 +73,9 @@ libraries. Use the links below to explore each topic.
 - [rfcs/rfc-0006-level-inheritance-and-effective-levels.md](./rfcs/rfc-0006-level-inheritance-and-effective-levels.md)
   - Specifies default `NOTSET` inheritance, maintained effective thresholds,
     configuration behaviour, and migration for issue #729.
+- [rfcs/rfc-0007-configurable-third-party-handlers.md](./rfcs/rfc-0007-configurable-third-party-handlers.md)
+  - Specifies the `allow_handler_classes` policy, class-path resolution,
+    preflight, resource limits, and staged publication for issue #732.
 
 ## Architecture decision records
 
