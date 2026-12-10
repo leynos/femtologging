@@ -19,11 +19,12 @@ percent directives, not dollar placeholders. The
 records this limitation. Record layout is separate from interpolation of
 arguments passed to logger methods.
 
-[ADR 0012][layouts] already proposes a limited brace layout engine and excludes
-dollar layouts. This assessment considers dollar support alongside that brace
-proposal and the related [brace assessment, issue #730][brace-issue], and
-supplies the missing assessment of need. It supplements that proposal without
-changing its grammar, implementation tasks, or status.
+[ADR 0012][layouts], accepted in full on 2026-12-10, specifies a limited brace
+layout engine and excludes dollar layouts. This assessment considers dollar
+support alongside that accepted brace design and the related
+[brace assessment, issue #730][brace-issue], and supplies the missing
+assessment of need. It supplements ADR 0012 without changing its grammar,
+implementation tasks, or status.
 
 ## Assessment of need against both baselines
 
@@ -44,11 +45,11 @@ project requirement and an additional compatibility contract, not on a claim
 that demand cannot exist.
 
 Brace layouts have a stronger compatibility basis: both CPython and picologging
-support them, and ADR 0012 already defines a bounded proposal for femtologging.
-Supporting braces does not imply supporting every CPython layout syntax. Shared
-field lookup, timestamp handling, and compiled literal segments could reduce
-future implementation work, but dollar tokenization and failure semantics still
-require separate specification and tests.
+support them, and ADR 0012 already defines a bounded, accepted design for
+femtologging. Supporting braces does not imply supporting every CPython layout
+syntax. Shared field lookup, timestamp handling, and compiled literal segments
+could reduce future implementation work, but dollar tokenization and failure
+semantics still require separate specification and tests.
 
 ## Semantic cost
 
@@ -98,9 +99,10 @@ Do not create a dollar-layout RFC or phase 3 implementation tasks. The ADR's
 assessment and recommendation are the deliverable permitted by issue #738.
 Review this recommendation together with issue #730. Keep its separate brace
 decision and RFC requirements, and [roadmap step 3.5][roadmap], unchanged; this
-ADR does not close issue #730 or approve the brace proposal. The future
-explicit rejection of dollar style described by ADR 0012 remains a proposal;
-today's literal dollar output is not an implemented rejection API.
+ADR does not close issue #730 or decide ADR 0017. ADR 0012 accepts an explicit
+rejection of dollar style, but that rejection is not yet implemented (tasks
+3.5.3 and 3.5.4); today's literal dollar output is not an implemented rejection
+API.
 
 For straightforward supported fields, a CPython layout such as
 `$levelname: ${message}` can be rewritten as `%(levelname)s: %(message)s`.
