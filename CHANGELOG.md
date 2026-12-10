@@ -4,13 +4,14 @@
 
 ### Fixed
 
-- Saturate dropped-record and retry counters at `u64::MAX` instead of wrapping,
-  and render a saturated count as `at least 18446744073709551615` in every
-  warning, so a long-lived process can no longer report a nonzero drop count as
-  zero. The boundary is defensive; realistic workloads do not reach it. A
-  Python callback-failure warning refused by its recursion guard now leaves its
-  count pending instead of taking and discarding it
-  ([#692](https://github.com/leynos/femtologging/issues/692)).
+- Saturate the rate-limited warning system's dropped-record and retry counters
+  at `u64::MAX` instead of wrapping, and render a saturated warning count as
+  `at least 18446744073709551615` in every warning, so a long-lived process can
+  no longer report a nonzero warning count as zero. The boundary is defensive;
+  realistic workloads do not reach it. The public `get_dropped()` metric is a
+  separate counter and is unchanged. A Python callback-failure warning refused
+  by its recursion guard now leaves its count pending instead of taking and
+  discarding it ([#692](https://github.com/leynos/femtologging/issues/692)).
 
 ## [0.2.0-beta1] - 2026-11-28
 

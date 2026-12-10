@@ -88,7 +88,9 @@ fn accepted_flush(
         |tx, pending_drops, budget| {
             let (ack_tx, ack_rx) = bounded::<()>(1);
             tx.send_timeout((pending_drops, ack_tx), budget).ok()?;
-            Some(move |budget: Duration| ack_rx.recv_timeout(budget).ok())
+            // The worker is already running and always answers, so wait for it
+            // rather than making ownership depend on a 50 ms scheduling window.
+            Some(move |_: Duration| ack_rx.recv().ok())
         },
     );
     assert_eq!(outcome, Some(Ok(())));
