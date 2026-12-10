@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0016: explicit brace formatter layouts
+# Architectural decision record (ADR) 0017: explicit brace formatter layouts
 
 ## Status
 

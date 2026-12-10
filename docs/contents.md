@@ -121,6 +121,10 @@ libraries. Use the links below to explore each topic.
 - [adrs/adr-0016-level-inheritance.md](./adrs/adr-0016-level-inheritance.md)
   - Proposes default level inheritance and defines the acceptance sequence
     for the RFC and phase 3 implementation tasks.
+- [adrs/adr-0017-explicit-brace-formatter-layouts.md](./adrs/adr-0017-explicit-brace-formatter-layouts.md)
+  - Assesses explicit brace layouts against CPython and picologging and
+    records the acceptance sequence for the layout RFC and phase 3 roadmap
+    work.
 
 ## Logging Architecture
 
