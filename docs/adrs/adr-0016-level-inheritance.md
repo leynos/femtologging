@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0016: opt-in level inheritance
+# Architectural decision record (ADR) 0016: level inheritance and effective levels
 
 ## Status
 
@@ -6,7 +6,9 @@ Proposed for [issue #729][issue]. Maintainer acceptance is pending. This change
 makes no production change and does not authorize implementation. The request
 for comments (RFC) follows acceptance of this ADR; phase 3 roadmap additions
 and implementation issues follow acceptance of that RFC. Merging this proposal
-without recording acceptance does not satisfy those prerequisites.
+without recording acceptance does not satisfy those prerequisites. Revised on
+2026-12-10, before acceptance, to adopt CPython's default inheritance and to
+align `NOTSET` with handler thresholds in ADR 0014.
 
 ## Date
 
@@ -76,62 +78,76 @@ must preserve cheap rejection before capture and formatting, bounded registry
 cardinality, and Rust enablement checks that do not attach to Python.
 
 Femtologging is pre-1.0; this proposal does not claim a SemVer requirement for
-compatibility wrappers. Retaining `INFO` is a deliberate default-behaviour
-choice. No parallel legacy implementation or temporary adapter is required.
+compatibility wrappers. CPython behaviour is the default preference: diverge
+only where measured cost or femtologging's native model requires it, and then
+keep logger and handler thresholds consistent with each other (ADR 0014). No
+parallel legacy implementation or temporary adapter is required.
 
 ## Proposed decision
 
-In the context of Python logging adoption, facing surprising independent
-thresholds and existing explicit-level users, this proposal selects explicit
-per-logger `NOTSET` inheritance with effective-level inspection, rejects both
-implicit default inheritance and a process-wide compatibility mode, achieves
-namespace configuration without changing untouched loggers, and accepts that
-applications must opt participating loggers into inheritance.
+In the context of Python logging adoption, facing independent per-logger
+thresholds that surprise CPython and picologging users, this proposal selects
+CPython's model, in which loggers inherit by default through `NOTSET`, with
+effective-level inspection. It rejects an opt-in-only model and a process-wide
+mode, achieves namespace configuration that reaches loggers created later, and
+accepts a visible change to default output.
 
 The scope is as follows:
 
-1. Keep newly created loggers, including root, at `INFO`. An explicit
-   `NOTSET` threshold opts a logger into inheritance. This is a threshold
-   state, never a record severity, and does not imply numeric-level parity with
-   Python logging.
-2. Resolve a participating logger through its actual parents to the first
-   explicit threshold. Ignore `propagate` and disabled flags during this
-   lookup. Root and a directly constructed parentless logger terminate the
-   chain; if no explicit threshold exists, resolve to `NOTSET`, admitting all
-   supported record severities subject to independent disabling and filters.
-   Matching a registered name does not attach a standalone logger to it.
-3. Expose configured and effective thresholds separately. Preserve `level`
-   as the configured string, including `NOTSET`; add `getEffectiveLevel()`
-   returning a canonical string. State the return-type difference from
-   CPython's integer API. No new numeric severity API is part of this decision.
-4. Keep `with_default_level()` a configuration-time assignment to the root
-   entry and named entries lacking an explicit level. An explicit `NOTSET`
-   entry overrides that default. A configured entry with neither a level nor a
-   builder default preserves its existing threshold, or starts at `INFO` if
-   newly created. Existing omitted loggers are not retroactively opted in.
-   Ancestors created only to complete registry topology keep the normal
-   creation default.
-5. Runtime changes between explicit and inherited thresholds must take effect
-   for dependent descendants, including later-created descendants explicitly
-   set to `NOTSET`. Explicit intermediate thresholds stop inheritance. Keep
-   disabling, attachment management, and record propagation policy separate.
+1. Newly created non-root loggers start at `NOTSET`, so they inherit. Root
+   starts at `WARNING`, as in CPython and picologging. `NOTSET` means that the
+   logger sets no threshold of its own; it is a threshold state, never a record
+   severity, and does not imply numeric-level parity with Python logging. ADR
+   0014 gives a handler's `NOTSET` the same meaning. A handler has no parent,
+   so its `NOTSET` admits everything that the logger gate passed.
+2. Resolve a `NOTSET` logger through its actual parents to the first explicit
+   threshold. Ignore `propagate` and disabled flags during this lookup. Root
+   and a directly constructed parentless logger terminate the chain; if no
+   explicit threshold exists, resolve to `NOTSET`, admitting all supported
+   record severities subject to independent disabling and filters. Matching a
+   registered name does not attach a standalone logger to it.
+3. Expose configured and effective thresholds separately. Preserve `level` as
+   the configured canonical string, including `NOTSET`; add
+   `getEffectiveLevel()` returning a canonical string. Both differ from
+   CPython's integer API exactly as handler thresholds do in ADR 0014. Whether
+   to accept and return stdlib integer constants is one shared question for
+   both RFCs.
+4. Configuration follows CPython's `dictConfig()`: a configured logger without
+   a `level` stays `NOTSET` and inherits. `with_default_level()` sets the root
+   entry's level when the configuration gives none; it no longer assigns
+   explicit thresholds to named entries, which would cut them off from
+   inheritance. Ancestors created only to complete registry topology start at
+   `NOTSET` and are transparent to inheritance.
+5. Runtime changes between explicit and inherited thresholds take effect for
+   dependent descendants, including descendants created later. Explicit
+   intermediate thresholds stop inheritance. Keep disabling, attachment
+   management, and record propagation policy separate.
 6. Require one effective-level contract for inspection, producer admission,
    and Rust bridge enablement. An accepted child record must not be rejected
    solely by an ancestor logger threshold during propagation. The existing
    `dispatch_to_handlers()` forwarding path already bypasses ancestor level
    admission; the RFC must preserve this separation rather than re-entering the
    producer level gate at each ancestor.
+7. Maintain effective thresholds rather than walking ancestors on every call.
+   `set_level()` updates the changed logger and its inheriting descendants,
+   bounded by the registry cardinality limit in ADR 0007, and a new logger
+   takes its parent's effective threshold at creation. Admission stays a single
+   atomic load, as it is today. CPython caches admission decisions and
+   picologging stores an effective level for the same reason. If the admission
+   budgets in LI-5 cannot be met, the fallback is the opt-in model below, with
+   the same `NOTSET` meaning, so that logger and handler thresholds stay
+   consistent.
 
 ## Alternatives rejected
 
-### Inheritance by default
+### Explicit opt-in, retaining independent `INFO` defaults
 
-Starting all named loggers at `NOTSET` would make root configuration reach
-otherwise untouched loggers. It would also reverse the documented `INFO`
-behaviour and let parent changes alter existing admission assumptions. That
-trade-off is unnecessary for the narrower need: explicit inheritance provides a
-useful migration route. Changing the default would require a subsequent
-explicit decision and release communication.
+An earlier draft of this record selected this model: every logger starts at
+`INFO` and inherits only after an explicit `NOTSET`. It changes no existing
+output, but it leaves femtologging's default unlike both CPython and
+picologging, so every migrating application must opt each namespace in.
+Rejected as the default. It remains the fallback if maintained effective
+thresholds fail the admission budgets, keeping `NOTSET`'s meaning unchanged.
 
 ### Process-wide opt-in mode
 
@@ -164,15 +180,18 @@ roadmap tasks or a pre-approved execution plan.
   errors, stubs, direct construction, and root behaviour. Reuse the existing
   logger, level parser boundaries, and manager rather than adding a second
   logger registry. Keep `NOTSET` invalid as an emitted record severity.
-- **LI-2 — Configuration:** specify omitted versus explicit `NOTSET` values
-  across builders, `dictConfig()`, `fileConfig()`, `basicConfig()`, and
-  `RuntimeConfigBuilder`. Preserve disable policy and describe failure and
-  rollback behaviour using the existing staging and runtime mutation paths.
-- **LI-3 — Timing and ownership:** choose computed-on-read or maintained
-  effective thresholds with a reasoned cost model. Specify synchronization,
-  lock ordering, parent lifetime, and the visibility guarantee after a setter
-  returns. Address concurrent registration, configuration, and level changes;
-  avoid Python callbacks and resource destruction under registry locks.
+- **LI-2 — Configuration:** specify omitted versus explicit `NOTSET` values,
+  the root `WARNING` default, and `with_default_level()` under default
+  inheritance, across builders, `dictConfig()`, `fileConfig()`,
+  `basicConfig()`, and `RuntimeConfigBuilder`. Preserve disable policy and
+  describe failure and rollback behaviour using the existing staging and
+  runtime mutation paths.
+- **LI-3 — Timing and ownership:** confirm maintained effective thresholds,
+  or justify computed-on-read, with a reasoned cost model. Specify
+  synchronization, lock ordering, parent lifetime, and the visibility guarantee
+  after a setter returns. Address concurrent registration, configuration, and
+  level changes; avoid Python callbacks and resource destruction under registry
+  locks.
 - **LI-4 — Admission:** integrate the producer level gate, shared threshold
   index, conservative facade maximum, absent-target admission, and registry
   capacity fallback. State what concurrent readers may observe and how false
@@ -182,9 +201,11 @@ roadmap tasks or a pre-approved execution plan.
   `NOTSET`, explicit intermediates, all-`NOTSET` chains, standalone loggers,
   creation order, disabled parents and children, and `propagate=False`. Specify
   witnesses that distinguish inherited from copied thresholds and benchmarks
-  that actually exercise inherited admission at multiple depths. Publish opt-in
-  examples and the string-return boundary without describing the result as a
-  drop-in replacement.
+  that actually exercise inherited admission at multiple depths. Publish
+  examples, migration guidance for the root `WARNING` default, and the
+  string-return boundary without describing the result as a drop-in
+  replacement. Gate default inheritance on the existing admission budgets;
+  failure invokes the opt-in fallback.
 
 The RFC outline is: conformance basis and baseline; threshold model and API;
 configuration contracts; registry, synchronization, and admission; failure
@@ -213,8 +234,10 @@ change, including rechecking section 8 of the migration guide.
 
 ## Consequences
 
-- Applications gain an explicit inheritance path if the proposal is accepted
-  and implemented; untouched loggers retain independent `INFO` thresholds.
+- If the proposal is accepted and implemented, loggers inherit by default and
+  root starts at `WARNING`, as in CPython. Applications that relied on every
+  logger emitting `INFO` without configuration must set the root level; release
+  notes and the migration guide must say so.
 - The accepted ADR requires an RFC and then phase 3 implementation work,
   including configuration, bridge consistency, and migration evidence.
 - This proposal changes no runtime behaviour and makes no performance claim;

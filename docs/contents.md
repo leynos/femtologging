@@ -115,8 +115,8 @@ libraries. Use the links below to explore each topic.
 - [adrs/adr-0015-python-call-site-fields.md](./adrs/adr-0015-python-call-site-fields.md)
   - Proposes bounded per-logger source capture, the raw-argument boundary, and
     the approval sequence for an implementation RFC and phase 3 roadmap work.
-- [adrs/adr-0016-opt-in-level-inheritance.md](./adrs/adr-0016-opt-in-level-inheritance.md)
-  - Proposes explicit level inheritance and defines the acceptance sequence
+- [adrs/adr-0016-level-inheritance.md](./adrs/adr-0016-level-inheritance.md)
+  - Proposes default level inheritance and defines the acceptance sequence
     for the RFC and phase 3 implementation tasks.
 
 ## Logging Architecture
