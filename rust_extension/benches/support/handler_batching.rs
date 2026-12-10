@@ -24,7 +24,7 @@
 #![cfg(feature = "test-util")]
 
 use std::{
-    io::{self, BufWriter, Read, Seek, Write},
+    io::{BufWriter, Seek, Write},
     time::{Duration, Instant},
 };
 
@@ -39,6 +39,12 @@ use criterion::{BenchmarkId, Criterion, Throughput};
 mod sinks;
 
 pub(crate) use sinks::{Counters, SharedSink, counting_file, formatted_burst};
+
+#[path = "handler_batching_stream.rs"]
+mod stream;
+
+pub(crate) use stream::drain_reader;
+pub use stream::stream_workloads;
 
 /// Records enqueued per measured iteration.
 ///
@@ -189,20 +195,50 @@ where
     FemtoStreamHandler::with_test_config(writer, formatter, config)
 }
 
+/// Per-burst capture hooks, run outside the timed region.
+pub(crate) struct BurstHooks<'a> {
+    /// Clears the sink's capture before a burst.
+    reset: Box<dyn Fn() + 'a>,
+    /// Verifies the burst whose flush was just acknowledged.
+    check: Box<dyn Fn() + 'a>,
+}
+
+impl<'a> BurstHooks<'a> {
+    /// Build hooks from a reset and a check.
+    pub(crate) fn new(reset: impl Fn() + 'a, check: impl Fn() + 'a) -> Self {
+        Self {
+            reset: Box::new(reset),
+            check: Box::new(check),
+        }
+    }
+}
+
 /// Time `iterations` bursts against a handler built once per sample.
-fn time_bursts<H, Build>(iterations: u64, record_len: usize, build: Build) -> Duration
+///
+/// The hooks bracket every burst outside the timed region, so each measured
+/// burst's output is verified without charging the check to the next burst's
+/// measurement.
+pub(crate) fn time_bursts<H, Build>(
+    iterations: u64,
+    record_len: usize,
+    build: Build,
+    hooks: BurstHooks<'_>,
+) -> Duration
 where
     H: FemtoHandlerTrait,
     Build: FnOnce() -> H,
 {
+    let BurstHooks { reset, check } = hooks;
     let handler = build();
     let mut elapsed = Duration::ZERO;
     for _ in 0..iterations {
+        reset();
         let records = build_records(RECORDS_PER_ITERATION, record_len);
         let start = Instant::now();
         let is_flushed = drive_records(&handler, &records);
         elapsed += start.elapsed();
         assert!(is_flushed, "every measured flush must be acknowledged");
+        check();
     }
     drop(handler);
     elapsed
@@ -220,9 +256,21 @@ pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
                 let burst_bytes = expected_bytes(1, len) as usize;
                 let expected = formatted_burst(&build_records(RECORDS_PER_ITERATION, len));
                 let counters = Counters::capturing(burst_bytes);
-                let elapsed = time_bursts(iterations, len, || {
-                    build_file_handler(&counters, batch_capacity)
-                });
+                let elapsed = time_bursts(
+                    iterations,
+                    len,
+                    || build_file_handler(&counters, batch_capacity),
+                    BurstHooks::new(
+                        || counters.reset_capture(),
+                        || {
+                            assert_eq!(
+                                counters.captured(),
+                                expected,
+                                "every file burst must contain exactly the formatted records",
+                            );
+                        },
+                    ),
+                );
                 let (writes, bytes, lines) = counters.snapshot();
                 assert_eq!(
                     bytes as u64,
@@ -234,11 +282,6 @@ pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
                     iterations * RECORDS_PER_ITERATION as u64,
                     "the file must receive one line per completed record (writes={writes})",
                 );
-                assert_eq!(
-                    counters.captured(),
-                    expected,
-                    "the first file burst must contain exactly the formatted records",
-                );
                 // `writes` is the number of calls that survived the
                 // production buffering stack; it is reported with the byte
                 // count rather than asserted, because a `BufWriter` may
@@ -248,114 +291,4 @@ pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
         });
     }
     group.finish();
-}
-
-/// What a draining reader observed from the sink.
-pub(crate) struct Drained {
-    /// Bytes read.
-    pub(crate) bytes: usize,
-    /// Newline bytes read; every formatted record ends in exactly one.
-    pub(crate) lines: usize,
-    /// Read calls that returned data.
-    pub(crate) reads: usize,
-    /// The first `capture_limit` bytes read.
-    pub(crate) capture: Vec<u8>,
-}
-
-/// Account for one read chunk's lines and captured prefix.
-fn note_chunk(drained: &mut Drained, chunk: &[u8], capture_limit: usize) {
-    drained.lines += chunk.iter().filter(|&&byte| byte == b'\n').count();
-    if drained.capture.len() >= capture_limit {
-        return;
-    }
-    let room = capture_limit - drained.capture.len();
-    let take = room.min(chunk.len());
-    if let Some(prefix) = chunk.get(..take) {
-        drained.capture.extend_from_slice(prefix);
-    }
-}
-
-/// Read until the writer closes.
-///
-/// A read error other than an interruption ends the drain: the benchmark has
-/// already asserted the byte and line counts it expects, and a broken pipe
-/// would fail those assertions rather than needing a second report.
-pub(crate) fn drain_reader(reader: &mut impl Read, capture_limit: usize) -> Drained {
-    let mut drained = Drained {
-        bytes: 0,
-        lines: 0,
-        reads: 0,
-        capture: Vec::new(),
-    };
-    let mut buf = [0u8; 64 * 1024];
-    loop {
-        match reader.read(&mut buf) {
-            Ok(0) => break,
-            Ok(count) => {
-                drained.bytes += count;
-                if let Some(chunk) = buf.get(..count) {
-                    note_chunk(&mut drained, chunk, capture_limit);
-                }
-                drained.reads += 1;
-            }
-            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => break,
-        }
-    }
-    drained
-}
-
-/// Benchmark the stream handler writing to an OS-backed pipe.
-#[cfg(unix)]
-pub fn stream_workloads(c: &mut Criterion, batch_capacity: usize) {
-    use std::os::unix::net::UnixStream;
-    use std::thread;
-
-    let mut group = c.benchmark_group("handler_batching_stream");
-    group.sample_size(20);
-    group.throughput(Throughput::Elements(RECORDS_PER_ITERATION as u64));
-    for &record_len in MESSAGE_SIZES {
-        let id = format!("records_{record_len}_bytes");
-        group.bench_with_input(BenchmarkId::new("stream", &id), &record_len, |b, &len| {
-            b.iter_custom(|iterations| {
-                let burst_bytes = expected_bytes(1, len) as usize;
-                let expected = formatted_burst(&build_records(RECORDS_PER_ITERATION, len));
-                let (writer, mut reader) = bench_ok(
-                    UnixStream::pair(),
-                    "creating a socket pair for the benchmark",
-                );
-                let drain = thread::spawn(move || drain_reader(&mut reader, burst_bytes));
-                let elapsed = time_bursts(iterations, len, || {
-                    build_stream_handler(writer, DefaultFormatter, batch_capacity)
-                });
-                let drained = bench_ok(drain.join(), "the draining reader must finish");
-                assert_eq!(
-                    drained.bytes as u64,
-                    expected_bytes(iterations, len),
-                    "the stream must receive every formatted byte (reads={})",
-                    drained.reads,
-                );
-                assert_eq!(
-                    drained.lines as u64,
-                    iterations * RECORDS_PER_ITERATION as u64,
-                    "the stream must receive one line per completed record (reads={})",
-                    drained.reads,
-                );
-                assert_eq!(
-                    drained.capture, expected,
-                    "the first stream burst must contain exactly the formatted records",
-                );
-                elapsed
-            });
-        });
-    }
-    group.finish();
-}
-
-/// Benchmark the stream handler writing to an OS-backed pipe (non-Unix stub).
-#[cfg(not(unix))]
-pub fn stream_workloads(c: &mut Criterion, _batch_capacity: usize) {
-    // The acceptance workload is defined on Linux; other hosts keep the target
-    // buildable but publish no stream result.
-    let _ = c;
 }

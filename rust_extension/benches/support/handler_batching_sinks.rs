@@ -200,6 +200,14 @@ impl Counters {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
+
+    /// Discard the captured prefix so the next burst can be checked.
+    pub(crate) fn reset_capture(&self) {
+        self.capture
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
 }
 
 /// In-memory stream sink that counts and captures a bounded prefix.
@@ -243,6 +251,14 @@ impl SharedSink {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// Discard the captured prefix so the next burst can be checked.
+    pub(crate) fn reset_capture(&self) {
+        self.capture
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
     }
 
     /// Account for one accepted chunk.

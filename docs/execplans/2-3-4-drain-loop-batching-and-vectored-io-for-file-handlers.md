@@ -732,7 +732,7 @@ measure actual OS-backed sinks separately.
      regression seeds were deleted. Logs:
      `/tmp/femtologging-234-logs/mutation-c.log` and `mutation-d.log`.
   4. Budget calculation reconciled to the plan's specified baseline; see
-     Outcomes. The totals at this head are 39 code files/5,391 lines,
+     Outcomes. The totals at this head are 40 code files/5,642 lines,
      1 configuration file/14 lines, and 6 documentation files/250 lines.
   5. First CI run on the follow-up commit failed two commit gates, both in
      the new benchmark code. Clippy's `indexing_slicing` rejected three direct
@@ -792,6 +792,19 @@ measure actual OS-backed sinks separately.
      `loom_flush_barrier_orders_records_before_handler_flush`, and the
      shutdown-completion and topology models. Log:
      `/tmp/femtologging-234-logs/loom.out`.
+
+  10. Per-burst content verification. The multi-iteration file, in-memory
+      stream, and OS-pipe stream workloads now check every measured burst's
+      exact formatted bytes, resetting the capture between bursts outside the
+      timed region. The OS-pipe drain queues its bytes and the verifier
+      consumes exactly one burst per acknowledged flush; the gated acceptance
+      case already verified each cycle's only burst. This closes the
+      assessment's remaining content gap at the workload sample functions.
+      The stream support lives in `benches/support/handler_batching_stream.rs`
+      for the module cap. `cargo check --all-targets` and
+      `cargo clippy --benches -- -D warnings` pass, and
+      `cs delta origin/main` reports no new findings
+      (`verify-round4.out`, `cs-delta-perburst2.out`).
 
 ## Surprises & discoveries
 
@@ -857,7 +870,7 @@ worker batching (2.3.4)", 615 insertions, the ExecPlan alone). Measuring from
 `22e775fa` gives the same diff as the merge base `5290d0d6` to this head,
 because the approval commit adds only the excluded plan:
 
-- code: 39 files and 5,391 lines. Both the file and line budgets are exceeded.
+- code: 40 files and 5,642 lines. Both the file and line budgets are exceeded.
 - configuration: 1 file and 14 lines, within budget.
 - documentation: 6 files and 250 lines, within budget.
 
@@ -868,10 +881,10 @@ every other file is code: Rust and Python sources, tests, feature
 specifications, benchmarks, snapshots, and the proptest regression seed. Every
 file is classified exactly once. The totals grew with the follow-up commits:
 37/4,924 code lines at `d7ba53e9`, 39/5,183 at `e6a48939` as the assessment
-measured, and 39/5,391 at this head, chiefly from the one-shot hook,
-exact-content capture, the acknowledgement trace, and their tests. The earlier
-37/4,918 and 5/232 figures did not reproduce under the classification and are
-superseded.
+measured, and 40/5,642 at this head, chiefly from the one-shot hook,
+exact-content capture, the per-burst checks, the acknowledgement trace, and
+their tests. The earlier 37/4,918 and 5/232 figures did not reproduce under the
+classification and are superseded.
 
 The overrun is recorded rather than silently relaxed, and no file was
 reclassified to fit. It comes from the two workers' shared helpers, the

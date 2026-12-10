@@ -90,24 +90,48 @@ fn enqueue_then_flush(handler: &dyn FemtoHandlerTrait, records: &[FemtoLogRecord
     handler.flush()
 }
 
+/// A handler built for one sample and the checks that accompany it.
+struct Sample {
+    /// The handler under measurement.
+    handler: Box<dyn FemtoHandlerTrait>,
+    /// Clears the sink's capture before each burst.
+    reset: Box<dyn Fn()>,
+    /// Verifies the burst whose flush was just acknowledged.
+    check: Box<dyn Fn()>,
+    /// Verifies the cumulative totals after the timed loop.
+    verify_total: Box<dyn FnOnce(u64)>,
+}
+
 /// Time `iterations` bursts, with the handler built outside the timer.
+///
+/// Resets and checks run outside the timed region, so every burst's exact
+/// bytes are verified without charging that work to the measurement.
 fn time_bursts<Drive>(
     iterations: u64,
     records: &[FemtoLogRecord],
-    handler: Box<dyn FemtoHandlerTrait>,
+    sample: Sample,
     drive: Drive,
 ) -> Duration
 where
     Drive: Fn(&dyn FemtoHandlerTrait, &[FemtoLogRecord]) -> bool,
 {
+    let Sample {
+        handler,
+        reset,
+        check,
+        verify_total,
+    } = sample;
     let mut elapsed = Duration::ZERO;
     for _ in 0..iterations {
+        reset();
         let start = Instant::now();
         let did_succeed = drive(&*handler, records);
         elapsed += start.elapsed();
         assert!(did_succeed, "every measured flush must be acknowledged");
+        check();
     }
     drop(handler);
+    verify_total(iterations);
     elapsed
 }
 
@@ -132,9 +156,6 @@ struct Case {
     burst_bytes: usize,
 }
 
-/// A handler built for one sample, plus the total-bytes check for its sink.
-type Sample = (Box<dyn FemtoHandlerTrait>, Box<dyn FnOnce(u64)>);
-
 /// Register one workload: build a handler per sample, time it, then verify
 /// that its sink received exactly one burst per iteration.
 fn register<Build, Drive>(
@@ -158,12 +179,86 @@ fn register<Build, Drive>(
     };
     group.bench_function(id, |b| {
         b.iter_custom(|iterations| {
-            let (handler, verify) = build(burst.clone());
-            let elapsed = time_bursts(iterations, &records, handler, drive);
-            verify(iterations);
-            elapsed
+            let sample = build(burst.clone());
+            time_bursts(iterations, &records, sample, drive)
         });
     });
+}
+
+/// A sink whose bounded capture and totals can be checked.
+trait Capture {
+    /// Return the captured bytes.
+    fn captured(&self) -> Vec<u8>;
+    /// Discard the captured bytes.
+    fn reset(&self);
+    /// Return `(bytes, lines)` for the whole run.
+    fn totals(&self) -> (usize, usize);
+}
+
+impl Capture for Counters {
+    fn captured(&self) -> Vec<u8> {
+        Self::captured(self)
+    }
+
+    fn reset(&self) {
+        Self::reset_capture(self);
+    }
+
+    fn totals(&self) -> (usize, usize) {
+        let (_, bytes, lines) = self.snapshot();
+        (bytes, lines)
+    }
+}
+
+impl Capture for SharedSink {
+    fn captured(&self) -> Vec<u8> {
+        Self::captured(self)
+    }
+
+    fn reset(&self) {
+        Self::reset_capture(self);
+    }
+
+    fn totals(&self) -> (usize, usize) {
+        (self.len(), self.newlines())
+    }
+}
+
+/// Assemble a sample and its per-burst and cumulative checks.
+fn assemble_sample<C, H>(handler: H, capture: C, burst: Burst) -> Sample
+where
+    C: Capture + Clone + 'static,
+    H: FemtoHandlerTrait + 'static,
+{
+    let expected = burst.content;
+    let check_capture = capture.clone();
+    let check = Box::new(move || {
+        assert_eq!(
+            check_capture.captured(),
+            expected,
+            "every burst must contain exactly the formatted records",
+        );
+    });
+    let reset_capture = capture.clone();
+    let verify_total = Box::new(move |iterations: u64| {
+        let (bytes, lines) = capture.totals();
+        assert_eq!(
+            bytes as u64,
+            iterations * burst.bytes as u64,
+            "the sink must receive every completed record's bytes",
+        );
+        assert_eq!(
+            lines as u64,
+            iterations * burst.records as u64,
+            "the sink must receive one line per completed record",
+        );
+    });
+    Sample {
+        handler: Box::new(handler),
+        reset: Box::new(move || reset_capture.reset()),
+        check,
+        verify_total,
+    }
 }
 
 /// Build a file sample and its exact-byte and exact-line check.
@@ -175,49 +270,14 @@ fn file_sample(interval: usize, batch: usize, burst: Burst) -> Sample {
         interval,
         batch,
     );
-    let verify = Box::new(move |iterations: u64| {
-        let (writes, bytes, lines) = counters.snapshot();
-        assert_eq!(
-            bytes as u64,
-            iterations * burst.bytes as u64,
-            "the file must receive every completed record's bytes (writes={writes})",
-        );
-        assert_eq!(
-            lines as u64,
-            iterations * burst.records as u64,
-            "the file must receive one line per completed record (writes={writes})",
-        );
-        assert_eq!(
-            counters.captured(),
-            burst.content,
-            "the first burst must contain exactly the formatted records",
-        );
-    });
-    (Box::new(handler), verify)
+    assemble_sample(handler, counters, burst)
 }
 
 /// Build a stream sample over a fresh shared sink and its exact checks.
 fn stream_sample(batch: usize, burst: Burst) -> Sample {
     let sink = SharedSink::capturing(burst.bytes);
     let handler = build_stream_handler(sink.clone(), DefaultFormatter, batch);
-    let verify = Box::new(move |iterations: u64| {
-        assert_eq!(
-            sink.len() as u64,
-            iterations * burst.bytes as u64,
-            "the stream must receive every completed record's bytes",
-        );
-        assert_eq!(
-            sink.newlines() as u64,
-            iterations * burst.records as u64,
-            "the stream must receive one line per completed record",
-        );
-        assert_eq!(
-            sink.captured(),
-            burst.content,
-            "the first burst must contain exactly the formatted records",
-        );
-    });
-    (Box::new(handler), verify)
+    assemble_sample(handler, sink, burst)
 }
 
 /// Benchmark the file worker at the declared flush intervals 0 and 1.
