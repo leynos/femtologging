@@ -2,9 +2,9 @@
 
 ## Status
 
-Proposed. Recommend declining built-in `$` formatter layouts for
-[issue #738][issue]. Maintainer acceptance is pending; this assessment makes no
-production change and does not authorize implementation.
+Accepted — 2026-12-10. Decline built-in `$` formatter layouts for
+[issue #738][issue]. This assessment makes no production change and does not
+authorize implementation.
 
 ## Date
 
@@ -125,10 +125,9 @@ by an RFC and phase 3 steps and tasks before production work begins.
 
 ## Outstanding decisions
 
-Maintainers must accept or reject the recommendation to decline dollar layouts.
-Merging this draft assessment and accepting its recommendation are review
-decisions. The merged-ADR acceptance condition in [issue #738][issue] remains
-outstanding until merge.
+Maintainers accepted the recommendation to decline dollar layouts on
+2026-12-10. The merged-ADR acceptance condition in [issue #738][issue] is met
+when this record merges.
 
 ## Consequences
 
