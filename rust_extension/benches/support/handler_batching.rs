@@ -270,7 +270,9 @@ pub(crate) fn drain_reader(reader: &mut impl Read) -> Drained {
             Ok(0) => break,
             Ok(count) => {
                 drained.bytes += count;
-                drained.lines += buf[..count].iter().filter(|&&byte| byte == b'\n').count();
+                drained.lines += buf.get(..count).map_or(0, |chunk| {
+                    chunk.iter().filter(|&&byte| byte == b'\n').count()
+                });
                 drained.reads += 1;
             }
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,

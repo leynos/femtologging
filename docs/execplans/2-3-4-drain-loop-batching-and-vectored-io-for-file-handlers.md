@@ -725,6 +725,14 @@ measure actual OS-backed sinks separately.
   4. Budget calculation reconciled to the plan's specified baseline; see
      Outcomes. The earlier totals were corrected to 37 code files/4,924
      lines and 6 documentation files/243 lines.
+  5. First CI run on the follow-up commit failed two commit gates, both in
+     the new benchmark code. Clippy's `indexing_slicing` rejected three direct
+     slices of accepted write prefixes; they now use `get(..n)` with
+     `map_or(0, ...)`. CodeScene reported `file_sample` for excess arguments;
+     the two burst totals are now one `Burst` value passed to both sample
+     builders. `cargo clippy --benches -- -D warnings` and
+     `cs delta origin/main` pass on the corrected tree; the logs are
+     `clippy-benches.out` and `cs-delta-worktree.out`.
 
 ## Surprises & discoveries
 

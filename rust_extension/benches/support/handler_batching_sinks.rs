@@ -20,7 +20,9 @@ fn newlines_in_prefix(bufs: &[io::IoSlice<'_>], written: usize) -> usize {
     let mut lines = 0;
     for buf in bufs {
         let take = remaining.min(buf.len());
-        lines += buf[..take].iter().filter(|&&byte| byte == b'\n').count();
+        lines += buf.get(..take).map_or(0, |prefix| {
+            prefix.iter().filter(|&&byte| byte == b'\n').count()
+        });
         remaining -= take;
         if remaining == 0 {
             break;
@@ -51,7 +53,9 @@ impl Write for CountingFile {
         self.writes.fetch_add(1, Ordering::Relaxed);
         let written = self.file.write(buf)?;
         self.bytes.fetch_add(written, Ordering::Relaxed);
-        let lines = buf[..written].iter().filter(|&&byte| byte == b'\n').count();
+        let lines = buf.get(..written).map_or(0, |prefix| {
+            prefix.iter().filter(|&&byte| byte == b'\n').count()
+        });
         self.lines.fetch_add(lines, Ordering::Relaxed);
         Ok(written)
     }
