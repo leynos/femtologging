@@ -2,11 +2,11 @@
 
 ## Status
 
-Proposed for [issue #731](https://github.com/leynos/femtologging/issues/731).
-Maintainer acceptance is pending. This change contains no production changes.
-The request for comments (RFC) follows acceptance of this ADR; additions to
-phase 3 of the roadmap follow acceptance of that RFC. Neither acceptance nor
-merge is established by this document.
+Accepted — 2026-12-10, for
+[issue #731](https://github.com/leynos/femtologging/issues/731). This change
+contains no production changes. [RFC 0003][rfc0003] is the request for comments
+(RFC) this acceptance authorizes; additions to phase 3 of the roadmap follow
+acceptance of that RFC.
 
 ## Date
 
@@ -285,12 +285,12 @@ filter declarations will fail rather than appear filtered. Future release notes
 and the user guide must distinguish that behaviour change from the formatter
 addition.
 
-Maintainers must accept or reject the narrower filter scope and confirm that
-the formatter dependency matches accepted ADR-0012. Acceptance authorizes RFC
-design, not runtime implementation. RFC acceptance authorizes roadmap/task
-filing; implementation remains a separate change. Rebase, formatter-schema
-changes, or amendments to ADR-0012 require rechecking this baseline and the
-listed dependency edges.
+Maintainers accepted the narrower filter scope on 2026-12-10, and the formatter
+dependency matches accepted ADR-0012. Acceptance authorizes RFC design, not
+runtime implementation. RFC acceptance authorizes roadmap/task filing;
+implementation remains a separate change. Rebase, formatter-schema changes, or
+amendments to ADR-0012 require rechecking this baseline and the listed
+dependency edges.
 
 [^1]: [Python logging configuration reference](https://docs.python.org/3/library/logging.config.html#configuration-file-format),
     configuration file format; retrieved 2026-12-01.
@@ -300,4 +300,5 @@ listed dependency edges.
     `_install_loggers`.
 
 [layout-adr]: adr-0012-message-interpolation-and-layout-styles.md
+[rfc0003]: ../rfcs/rfc-0003-ini-formatter-and-filter-configuration.md
 [layout-task]: ../roadmap.md#35-message-arguments-and-independent-layout-styles
