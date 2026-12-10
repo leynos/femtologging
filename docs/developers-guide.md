@@ -2833,8 +2833,8 @@ never entered the queue, `flush_handler_until` hands the count back through the
 enqueue refusal: an acknowledgement timeout means the marker was accepted, so
 its count has already moved to the worker. `warn_if_due` keeps suppressed drops
 pending until the interval expires, and `RateLimitedWarner::flush` reports
-every pending count immediately, so neither path loses a drop while the
-counters are below `SATURATED_DROP_COUNT`. An invoked callback is a reporting
+every pending count immediately, so neither path loses a drop while no counter
+update or `take_pending` merge saturates. An invoked callback is a reporting
 attempt, not a confirmed delivery, so a count it received must not be restored
 either.
 
@@ -2862,11 +2862,15 @@ Ownership follows from the destructive take: the returned count belongs to the
 caller. A refusal known before the attempt either takes nothing (the Python
 filter acquires its recursion guard before `warn_if_due`) or restores exactly
 once (a flush marker that never entered its queue). Restoring after a callback
-ran or a marker was accepted would double-count. While no counter is saturated,
-`produced = reported + pending + in_flight`; beyond saturation the same sum is
-a lower bound. The individual operations are atomic, but there is no
-single-snapshot transaction across `dropped`, `retry_drops` and `last_warn`,
-and no strict guarantee of one callback per interval.
+ran or a marker was accepted would double-count. While no counter has saturated
+and no `take_pending` merge has saturated,
+`produced = reported + pending + in_flight`; once any counter or merge
+saturates, the same sum is a lower bound. Two counters can each be below the
+sentinel and still lose information when their merge saturates, so the
+precondition covers merges as well as individual counters. The individual
+operations are atomic, but there is no single-snapshot transaction across
+`dropped`, `retry_drops` and `last_warn`, and no strict guarantee of one
+callback per interval.
 
 `http_handler/queue.rs` owns `warn_drops_naming_cause`, `flush_drops`,
 `flush_drops_naming_cause` and `warn_cumulative_drops`;

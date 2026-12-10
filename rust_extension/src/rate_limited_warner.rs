@@ -167,11 +167,14 @@ pub const DEFAULT_WARN_INTERVAL: Duration = Duration::from_secs(5);
 ///
 /// # Conservation
 ///
-/// While no counter is saturated, `produced = reported + pending + in_flight`:
-/// every recorded drop is still pending in this warner, held by a caller
-/// between a destructive take and its report or restore, or has been passed to
-/// a callback. Once a counter saturates, the same sum is a lower bound, because
-/// the saturated counter cannot represent the drops beyond its limit. The
+/// While no counter has saturated and no `take_pending` merge has saturated,
+/// `produced = reported + pending + in_flight`: every recorded drop is still
+/// pending in this warner, held by a caller between a destructive take and its
+/// report or restore, or has been passed to a callback. Two counters can each
+/// be below the sentinel and still lose information when their merge
+/// saturates, so the precondition covers merges as well as individual
+/// counters. Once any counter or merge saturates, the same sum is a lower bound,
+/// because the saturated value cannot represent the drops beyond its limit. The
 /// individual operations are atomic, but there is no single-snapshot
 /// transaction across `dropped`, `retry_drops` and `last_warn`, and no strict
 /// guarantee of one callback per interval: a retry report bypasses the

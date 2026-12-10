@@ -69,9 +69,11 @@ proptest! {
     /// production has already transferred it. Repeated restores must not
     /// duplicate the same drop.
     ///
-    /// Below the saturation boundary the ledger is exact. At and beyond it, the
-    /// observed total is a lower bound: never more than was produced, and never
-    /// below the boundary once the boundary has been reached.
+    /// While no counter or merge saturates, the ledger is exact even when
+    /// total production exceeds `u64::MAX` across separate exact counts. Once
+    /// any counter or `take_pending` merge saturates, the observed total is a
+    /// lower bound: never more than was produced, and never below the boundary
+    /// once the boundary has been reached.
     #[test]
     fn every_drop_is_pending_in_flight_or_reported_once(
         ops in prop::collection::vec(arb_warner_op(), 0..60),
@@ -89,11 +91,15 @@ proptest! {
         let mut produced = u128::from(dropped_seed) + u128::from(retry_seed);
         let mut reported = 0_u128;
         let mut in_flight: Option<u64> = None;
+        let mut truncated = false;
 
         for op in ops {
             match op {
                 WarnerOp::Record(count) => {
                     for _ in 0..count {
+                        if warner.dropped.load(Ordering::Relaxed) == SATURATED_DROP_COUNT {
+                            truncated = true;
+                        }
                         warner.record_drop();
                     }
                     produced += count as u128;
@@ -109,6 +115,11 @@ proptest! {
                     if let Some(previous) = in_flight.take() {
                         reported += u128::from(previous);
                     }
+                    let merged = u128::from(warner.dropped.load(Ordering::Relaxed))
+                        + u128::from(warner.retry_drops.load(Ordering::Relaxed));
+                    if merged > u128::from(SATURATED_DROP_COUNT) {
+                        truncated = true;
+                    }
                     in_flight = warner.take_pending();
                 }
                 WarnerOp::WarnIfDue => {
@@ -116,6 +127,11 @@ proptest! {
                 }
                 WarnerOp::RestoreLast => {
                     if let Some(count) = in_flight.take() {
+                        let restored = u128::from(warner.retry_drops.load(Ordering::Relaxed))
+                            + u128::from(count);
+                        if restored > u128::from(SATURATED_DROP_COUNT) {
+                            truncated = true;
+                        }
                         warner.restore_drops(count);
                     }
                 }
@@ -129,17 +145,17 @@ proptest! {
                 "the warner must never account for more than was produced: \
                  observed {observed}, produced {produced}",
             );
-            if produced < u128::from(SATURATED_DROP_COUNT) {
+            if truncated {
+                prop_assert!(
+                    observed >= u128::from(SATURATED_DROP_COUNT),
+                    "after saturation the observed total must stay at least the boundary: \
+                     observed {observed}, produced {produced}",
+                );
+            } else {
                 prop_assert_eq!(
                     observed,
                     produced,
-                    "below saturation every drop must be pending, in flight, or reported once",
-                );
-            } else {
-                prop_assert!(
-                    observed >= u128::from(SATURATED_DROP_COUNT),
-                    "beyond saturation the observed total must stay at least the boundary: \
-                     observed {observed}, produced {produced}",
+                    "while no counter or merge saturates, every drop must be pending, in flight, or reported once",
                 );
             }
             if produced > 0 {
