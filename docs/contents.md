@@ -55,6 +55,12 @@ libraries. Use the links below to explore each topic.
   - Specifies message arguments, ownership, failure containment,
     independent record layouts, and implementation acceptance criteria.
 
+## Requests for comments
+
+- [rfcs/rfc-0004-per-handler-level-thresholds.md](./rfcs/rfc-0004-per-handler-level-thresholds.md)
+  - Specifies first-class handler thresholds, runtime `set_level()`, the
+    producer check before handler filters, and verification for issue #727.
+
 ## Architecture decision records
 
 - [adrs/adr-0012-message-interpolation-and-layout-styles.md][adr0012]
