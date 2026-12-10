@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0013: decline incremental dictConfig
+# Architectural decision record (ADR) 0023: decline incremental dictConfig
 
 ## Status
 

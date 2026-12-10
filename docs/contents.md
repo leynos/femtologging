@@ -155,6 +155,9 @@ libraries. Use the links below to explore each topic.
 - [adrs/adr-0022-decline-logrecord-factories.md](./adrs/adr-0022-decline-logrecord-factories.md)
   - Assesses both logging baselines and recommends existing enrichment seams
     instead of a new record factory.
+- [adrs/adr-0023-decline-incremental-dictconfig.md](./adrs/adr-0023-decline-incremental-dictconfig.md)
+  - Assesses CPython and picologging baselines and recommends existing runtime
+    APIs instead of incremental dictionary configuration.
 
 ## Logging Architecture
 
