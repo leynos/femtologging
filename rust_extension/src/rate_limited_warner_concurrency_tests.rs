@@ -4,11 +4,11 @@
 //! owner for an expired interval, so a burst of drops cannot emit more than one
 //! warning inside that interval. The conservation tests record, take and
 //! restore from separate threads, then check the same ledger the generated
-//! property test checks. One scenario runs from zero and must balance exactly.
-//! Another seeds a near-maximum count and must stay within the documented
-//! bounds. A third forces recording to saturate before any taker runs, so a
-//! synchronised in-flight phase is exercised under saturation instead of only
-//! after it.
+//! property test checks. One zero-seed scenario lets recording, taking and
+//! restoration interleave and must balance exactly. A second holds a count
+//! across a barrier so the same exact ledger is checked mid-flight. A third
+//! forces recording to saturate before any taker runs, so a synchronised
+//! in-flight phase is exercised under saturation instead of only after it.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Barrier};
@@ -369,10 +369,14 @@ fn assert_ledger(
 /// and resolve the previous one. Each taker leaves its final take in flight, so
 /// the joined ledger includes a held count as well as reported and pending
 /// counts. An exact expectation also proves that no update or merge saturated.
+/// With `hold_counts` the first take is held across a barrier so the ledger is
+/// also checked mid-flight; without it recording, taking and restoration
+/// interleave freely.
 fn assert_conservation_at_quiescence(
     dropped_seed: u64,
     retry_seed: u64,
     expectation: LedgerExpectation,
+    hold_counts: bool,
 ) {
     let clock = Arc::new(FakeClock::default());
     let warner = Arc::new(RateLimitedWarner::with_clock(
@@ -383,26 +387,36 @@ fn assert_conservation_at_quiescence(
     warner.retry_drops.store(retry_seed, Ordering::Relaxed);
     let expected_records = RECORDERS * RECORDS_PER_RECORDER;
     let produced = u128::from(dropped_seed) + u128::from(retry_seed) + expected_records as u128;
-    let barriers = scenario_barriers(true);
+    let barriers = scenario_barriers(hold_counts);
 
-    let (recorded, truncated, ledgers, snapshot) = run_threads(&warner, &barriers, Some(produced));
+    let snapshot_produced = hold_counts.then_some(produced);
+    let (recorded, truncated, ledgers, snapshot) =
+        run_threads(&warner, &barriers, snapshot_produced);
 
     assert_eq!(recorded, expected_records);
-    let snapshot = snapshot.expect("the held scenario must capture a ledger");
-    match expectation {
-        LedgerExpectation::Exact => {
-            assert!(!truncated, "an exact ledger must not have saturated");
-            snapshot.assert_exact();
+    assert!(
+        expectation != LedgerExpectation::Exact || !truncated,
+        "an exact ledger must not have saturated",
+    );
+    if let Some(snapshot) = snapshot {
+        match expectation {
+            LedgerExpectation::Exact => snapshot.assert_exact(),
+            LedgerExpectation::LowerBound => snapshot.assert_lower_bound(),
         }
-        LedgerExpectation::LowerBound => snapshot.assert_lower_bound(),
     }
     assert_ledger(produced, &ledgers, &warner, expectation);
 }
 
-/// Concurrent recording and taking conserve every drop from a zero seed.
+/// Recording, taking and restoring interleave and conserve every drop.
 #[test]
 fn concurrent_recording_and_taking_conserve_every_drop() {
-    assert_conservation_at_quiescence(0, 0, LedgerExpectation::Exact);
+    assert_conservation_at_quiescence(0, 0, LedgerExpectation::Exact, false);
+}
+
+/// A held count is checked mid-flight as well as after quiescence.
+#[test]
+fn concurrent_held_counts_conserve_every_drop() {
+    assert_conservation_at_quiescence(0, 0, LedgerExpectation::Exact, true);
 }
 
 /// Recording saturates before any taker runs, and takers hold counts meanwhile.
