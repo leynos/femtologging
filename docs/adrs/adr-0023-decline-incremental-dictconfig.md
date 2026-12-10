@@ -2,10 +2,10 @@
 
 ## Status
 
-Proposed. Recommend declining incremental `dictConfig` in favour of the
+Accepted — 2026-12-10. Decline incremental `dictConfig` in favour of the
 existing runtime configuration APIs. This assessment addresses
-[issue #737][issue]; acceptance occurs through review and merge. It makes no
-production change and proposes no implementation RFC or roadmap tasks.
+[issue #737][issue]. It makes no production change and proposes no
+implementation RFC or roadmap tasks.
 
 ## Date
 
