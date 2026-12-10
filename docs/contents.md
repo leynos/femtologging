@@ -134,6 +134,9 @@ libraries. Use the links below to explore each topic.
     work.
 - [adrs/adr-0018-fileconfig-filters-and-formatters.md](./adrs/adr-0018-fileconfig-filters-and-formatters.md)
   - Assesses INI formatter parity and whether filters belong in fileConfig.
+- [adrs/adr-0019-configurable-third-party-handlers.md](./adrs/adr-0019-configurable-third-party-handlers.md)
+  - Proposes explicit authorization for third-party handler classes, the
+    existing Python protocol, and bounded configuration ownership.
 
 ## Logging Architecture
 
