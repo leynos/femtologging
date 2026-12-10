@@ -453,3 +453,138 @@ fn concurrent_recording_saturates_before_taking() {
         .assert_lower_bound();
     assert_ledger(produced, &ledgers, &warner, LedgerExpectation::LowerBound);
 }
+
+/// Barriers that force a take and restore to finish before recording resumes.
+#[derive(Clone)]
+struct TakeRestoreBarriers {
+    /// Released by both workers before recording or taking begins.
+    start: Arc<Barrier>,
+    /// The recorder arrives after the first five drops; the taker waits here.
+    recorded_first: Arc<Barrier>,
+    /// The taker arrives after restoring; the recorder waits here.
+    restored: Arc<Barrier>,
+    /// The recorder arrives after the last twenty drops; the taker waits here.
+    finished: Arc<Barrier>,
+}
+
+impl TakeRestoreBarriers {
+    /// Build the four two-worker barriers for the interleaving scenario.
+    fn new() -> Self {
+        Self {
+            start: Arc::new(Barrier::new(2)),
+            recorded_first: Arc::new(Barrier::new(2)),
+            restored: Arc::new(Barrier::new(2)),
+            finished: Arc::new(Barrier::new(2)),
+        }
+    }
+}
+
+/// Facts captured by the taker for assertion after both threads join.
+#[derive(Default)]
+struct TakeRestoreLedger {
+    /// The count captured before recording resumed; zero means none.
+    first_take: AtomicU64,
+    /// The retry count observed immediately after the restore.
+    retry_after_restore: AtomicU64,
+    /// The count reported at quiescence; zero means none.
+    final_take: AtomicU64,
+}
+
+impl TakeRestoreLedger {
+    /// Assert that the take and restore completed before recording resumed.
+    fn assert_interleaved(&self) {
+        assert_eq!(
+            self.first_take.load(Ordering::Relaxed),
+            5,
+            "the first take must capture the five recorded drops",
+        );
+        assert_eq!(
+            self.retry_after_restore.load(Ordering::Relaxed),
+            5,
+            "the take must be restored before recording resumes",
+        );
+        assert_eq!(
+            self.final_take.load(Ordering::Relaxed),
+            25,
+            "the restored five and the later twenty must be reported once",
+        );
+    }
+}
+
+/// Record five drops, wait for the take and restore, then record twenty more.
+fn record_then_resume(warner: Arc<RateLimitedWarner>, barriers: TakeRestoreBarriers) {
+    barriers.start.wait();
+    for _ in 0..5 {
+        warner.record_drop();
+    }
+    barriers.recorded_first.wait();
+    barriers.restored.wait();
+    for _ in 0..20 {
+        warner.record_drop();
+    }
+    barriers.finished.wait();
+}
+
+/// Take and restore the first five drops, then report the merged count.
+fn take_restore_then_report(
+    warner: Arc<RateLimitedWarner>,
+    barriers: TakeRestoreBarriers,
+    ledger: &TakeRestoreLedger,
+) {
+    barriers.start.wait();
+    barriers.recorded_first.wait();
+    if let Some(count) = warner.take_pending() {
+        warner.restore_drops(count);
+        ledger.first_take.store(count, Ordering::Relaxed);
+    }
+    ledger.retry_after_restore.store(
+        warner.retry_drops.load(Ordering::Relaxed),
+        Ordering::Relaxed,
+    );
+    barriers.restored.wait();
+    barriers.finished.wait();
+    if let Some(count) = warner.take_pending() {
+        ledger.final_take.store(count, Ordering::Relaxed);
+    }
+}
+
+/// A take and restore must complete before the recorder adds more drops.
+///
+/// The recorder records five drops, waits for the taker to take and restore
+/// them, then records twenty more. The taker reports the final merged count, so
+/// the test proves the first take was restored exactly once and that recording
+/// overlapped the take and restore window. All assertions run after the threads
+/// join, so a failure cannot strand a worker at a barrier.
+#[test]
+fn take_and_restore_interleave_with_recording() {
+    let clock = Arc::new(FakeClock::default());
+    let warner = Arc::new(RateLimitedWarner::with_clock(
+        Duration::from_secs(1),
+        clock as Arc<dyn Clock>,
+    ));
+    let barriers = TakeRestoreBarriers::new();
+    let ledger = TakeRestoreLedger::default();
+
+    thread::scope(|scope| {
+        let recorder = {
+            let warner = Arc::clone(&warner);
+            let barriers = barriers.clone();
+            scope.spawn(move || record_then_resume(warner, barriers))
+        };
+        let taker = {
+            let warner = Arc::clone(&warner);
+            let barriers = barriers.clone();
+            let ledger = &ledger;
+            scope.spawn(move || take_restore_then_report(warner, barriers, ledger))
+        };
+        recorder.join().expect("recorder should not panic");
+        taker.join().expect("taker should not panic");
+    });
+
+    ledger.assert_interleaved();
+    assert_eq!(
+        warner.take_pending(),
+        None,
+        "the final report must leave nothing pending",
+    );
+}
