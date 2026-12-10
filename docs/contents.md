@@ -60,6 +60,9 @@ libraries. Use the links below to explore each topic.
 - [rfcs/rfc-0004-per-handler-level-thresholds.md](./rfcs/rfc-0004-per-handler-level-thresholds.md)
   - Specifies first-class handler thresholds, runtime `set_level()`, the
     producer check before handler filters, and verification for issue #727.
+- [rfcs/rfc-0005-python-call-site-fields.md](./rfcs/rfc-0005-python-call-site-fields.md)
+  - Specifies bounded, opt-in Python call-site capture, `stacklevel` and
+    truncation rules, and the performance envelope for issue #728.
 
 ## Architecture decision records
 
