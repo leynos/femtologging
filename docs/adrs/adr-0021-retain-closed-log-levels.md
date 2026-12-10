@@ -2,9 +2,9 @@
 
 ## Status
 
-Proposed. Recommend declining custom log levels for [issue #735][issue].
-Maintainer acceptance is pending; this assessment introduces no production
-change and proposes no implementation RFC or roadmap tasks.
+Accepted — 2026-12-10. Decline custom log levels for [issue #735][issue]. This
+assessment introduces no production change and proposes no implementation RFC
+or roadmap tasks.
 
 ## Date
 
