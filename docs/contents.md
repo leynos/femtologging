@@ -111,6 +111,9 @@ libraries. Use the links below to explore each topic.
   - Records the accepted decision for independent producer-side thresholds,
     configuration scope, and the acceptance sequence for issue #727, including
     the RFC 0004 acceptance addendum.
+- [adrs/adr-0015-python-call-site-fields.md](./adrs/adr-0015-python-call-site-fields.md)
+  - Proposes bounded per-logger source capture, the raw-argument boundary, and
+    the approval sequence for an implementation RFC and phase 3 roadmap work.
 
 ## Logging Architecture
 
