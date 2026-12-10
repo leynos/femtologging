@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0013: per-handler level thresholds
+# Architectural decision record (ADR) 0014: per-handler level thresholds
 
 ## Status
 
