@@ -128,6 +128,8 @@ libraries. Use the links below to explore each topic.
   - Assesses explicit brace layouts against CPython and picologging and
     records the acceptance sequence for the layout RFC and phase 3 roadmap
     work.
+- [adrs/adr-0018-fileconfig-filters-and-formatters.md](./adrs/adr-0018-fileconfig-filters-and-formatters.md)
+  - Assesses INI formatter parity and whether filters belong in fileConfig.
 
 ## Logging Architecture
 
