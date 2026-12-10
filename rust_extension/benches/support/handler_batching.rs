@@ -24,11 +24,7 @@
 #![cfg(feature = "test-util")]
 
 use std::{
-    io::{self, BufWriter, Read, Seek, SeekFrom, Write},
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
+    io::{self, BufWriter, Read, Seek, Write},
     time::{Duration, Instant},
 };
 
@@ -38,6 +34,11 @@ use _femtologging_rs::{
 };
 use cap_std::fs::File;
 use criterion::{BenchmarkId, Criterion, Throughput};
+
+#[path = "handler_batching_sinks.rs"]
+mod sinks;
+
+pub(crate) use sinks::{Counters, counting_file};
 
 /// Records enqueued per measured iteration.
 ///
@@ -117,73 +118,6 @@ pub(crate) fn drive_records(handler: &dyn FemtoHandlerTrait, records: &[FemtoLog
 /// Expected formatted bytes for `iterations` bursts of `record_len` messages.
 pub(crate) fn expected_bytes(iterations: u64, record_len: usize) -> u64 {
     iterations * RECORDS_PER_ITERATION as u64 * (FORMAT_PREFIX_BYTES + record_len + 1) as u64
-}
-
-/// A file that counts the writes and bytes that reach it.
-///
-/// The counter sits beneath the handler's `BufWriter`, so it reports the writes
-/// that survive buffering rather than the calls the worker made.
-pub(crate) struct CountingFile {
-    /// The real file receiving the bytes.
-    file: File,
-    /// Writes that reached the file.
-    writes: Arc<AtomicUsize>,
-    /// Bytes that reached the file.
-    bytes: Arc<AtomicUsize>,
-}
-
-impl Write for CountingFile {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.writes.fetch_add(1, Ordering::Relaxed);
-        let written = self.file.write(buf)?;
-        self.bytes.fetch_add(written, Ordering::Relaxed);
-        Ok(written)
-    }
-
-    fn write_vectored(&mut self, bufs: &[io::IoSlice<'_>]) -> io::Result<usize> {
-        self.writes.fetch_add(1, Ordering::Relaxed);
-        let written = self.file.write_vectored(bufs)?;
-        self.bytes.fetch_add(written, Ordering::Relaxed);
-        Ok(written)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.file.flush()
-    }
-}
-
-impl Seek for CountingFile {
-    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
-        self.file.seek(pos)
-    }
-}
-
-/// Counters read back after a timed run.
-#[derive(Clone, Default)]
-pub(crate) struct Counters {
-    /// Writes that reached the underlying sink.
-    writes: Arc<AtomicUsize>,
-    /// Bytes that reached the underlying sink.
-    bytes: Arc<AtomicUsize>,
-}
-
-/// Wrap `file` so its writes are counted into `counters`.
-pub(crate) fn counting_file(file: File, counters: &Counters) -> CountingFile {
-    CountingFile {
-        file,
-        writes: Arc::clone(&counters.writes),
-        bytes: Arc::clone(&counters.bytes),
-    }
-}
-
-impl Counters {
-    /// Return `(writes, bytes)` observed so far.
-    pub(crate) fn snapshot(&self) -> (usize, usize) {
-        (
-            self.writes.load(Ordering::Relaxed),
-            self.bytes.load(Ordering::Relaxed),
-        )
-    }
 }
 
 /// Build a file handler over `writer` with the declared workload settings.
@@ -287,11 +221,16 @@ pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
                 let elapsed = time_bursts(iterations, len, || {
                     build_file_handler(&counters, batch_capacity)
                 });
-                let (writes, bytes) = counters.snapshot();
+                let (writes, bytes, lines) = counters.snapshot();
                 assert_eq!(
                     bytes as u64,
                     expected_bytes(iterations, len),
                     "the file must receive every formatted byte (writes={writes})",
+                );
+                assert_eq!(
+                    lines as u64,
+                    iterations * RECORDS_PER_ITERATION as u64,
+                    "the file must receive one line per completed record (writes={writes})",
                 );
                 // `writes` is the number of calls that survived the
                 // production buffering stack; it is reported with the byte
@@ -304,27 +243,41 @@ pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
     group.finish();
 }
 
-/// Read until the writer closes, returning `(bytes, reads)`.
+/// What a draining reader observed from the sink.
+pub(crate) struct Drained {
+    /// Bytes read.
+    pub(crate) bytes: usize,
+    /// Newline bytes read; every formatted record ends in exactly one.
+    pub(crate) lines: usize,
+    /// Read calls that returned data.
+    pub(crate) reads: usize,
+}
+
+/// Read until the writer closes.
 ///
 /// A read error other than an interruption ends the drain: the benchmark has
-/// already asserted the byte count it expects, and a broken pipe would fail
-/// that assertion rather than needing a second report.
-pub(crate) fn drain_reader(reader: &mut impl Read) -> (usize, usize) {
-    let mut bytes = 0usize;
-    let mut reads = 0usize;
+/// already asserted the byte and line counts it expects, and a broken pipe
+/// would fail those assertions rather than needing a second report.
+pub(crate) fn drain_reader(reader: &mut impl Read) -> Drained {
+    let mut drained = Drained {
+        bytes: 0,
+        lines: 0,
+        reads: 0,
+    };
     let mut buf = [0u8; 64 * 1024];
     loop {
         match reader.read(&mut buf) {
             Ok(0) => break,
             Ok(count) => {
-                bytes += count;
-                reads += 1;
+                drained.bytes += count;
+                drained.lines += buf[..count].iter().filter(|&&byte| byte == b'\n').count();
+                drained.reads += 1;
             }
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
             Err(_) => break,
         }
     }
-    (bytes, reads)
+    drained
 }
 
 /// Benchmark the stream handler writing to an OS-backed pipe.
@@ -348,11 +301,18 @@ pub fn stream_workloads(c: &mut Criterion, batch_capacity: usize) {
                 let elapsed = time_bursts(iterations, len, || {
                     build_stream_handler(writer, DefaultFormatter, batch_capacity)
                 });
-                let (bytes, reads) = bench_ok(drain.join(), "the draining reader must finish");
+                let drained = bench_ok(drain.join(), "the draining reader must finish");
                 assert_eq!(
-                    bytes as u64,
+                    drained.bytes as u64,
                     expected_bytes(iterations, len),
-                    "the stream must receive every formatted byte (reads={reads})",
+                    "the stream must receive every formatted byte (reads={})",
+                    drained.reads,
+                );
+                assert_eq!(
+                    drained.lines as u64,
+                    iterations * RECORDS_PER_ITERATION as u64,
+                    "the stream must receive one line per completed record (reads={})",
+                    drained.reads,
                 );
                 elapsed
             });

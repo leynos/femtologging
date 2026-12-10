@@ -232,3 +232,7 @@ mod worker_batching_tests;
 #[cfg(test)]
 #[path = "worker_batching_error_tests.rs"]
 mod worker_batching_error_tests;
+
+#[cfg(test)]
+#[path = "worker_barrier_tests.rs"]
+mod worker_barrier_tests;

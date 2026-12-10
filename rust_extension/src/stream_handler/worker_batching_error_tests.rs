@@ -1,37 +1,45 @@
-//! Stream-worker tests for write failures and acknowledgement barriers.
+//! Stream-worker tests for write failures and flush acknowledgements.
 //!
 //! A scripted writer plays back accept counts and terminal errors so the
-//! worker's partial-progress and flush-barrier contracts are observed as an
-//! event sequence. The generated model compares those positions with a
-//! sequential model of the same command stream.
+//! worker's partial-progress contract is observed as an event sequence. Its
+//! acknowledgement polling also provides the trace primitives for the
+//! generated ordering model in `worker_barrier_tests.rs`.
 
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
 
-use proptest::prelude::*;
+use crossbeam_channel::TryRecvError;
 
 use super::*;
 use crate::formatter::DefaultFormatter;
 use crate::level::FemtoLevel;
 use crate::log_record::FemtoLogRecord;
-use crate::sync::bounded;
+use crate::sync::{Receiver, bounded};
 
-/// One observable writer operation, in order.
+/// One observable event, in the order the worker produced it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Event {
+pub(super) enum Event {
     /// Bytes accepted by a write call.
     Write(Vec<u8>),
     /// A flush call.
     Flush,
+    /// A flush acknowledgement, with whether the flush reported success.
+    ///
+    /// The writer polls the acknowledgement channels at each write and flush
+    /// boundary, so an acknowledgement the worker has already sent is recorded
+    /// at the first boundary after it, before any later write. That places the
+    /// acknowledgement in the trace rather than inferring its position from
+    /// the flush event.
+    Ack(bool),
 }
 
 /// Build a record command with the default formatter's stable rendering.
-fn record(message: &str) -> StreamCommand {
+pub(super) fn record(message: &str) -> StreamCommand {
     StreamCommand::Record(FemtoLogRecord::new("core", FemtoLevel::Info, message))
 }
 
 /// Concatenate the bytes of every `Write` event.
-fn written_bytes(events: &[Event]) -> String {
+pub(super) fn written_bytes(events: &[Event]) -> String {
     let mut bytes = Vec::new();
     for event in events {
         if let Event::Write(chunk) = event {
@@ -43,7 +51,7 @@ fn written_bytes(events: &[Event]) -> String {
 
 /// One scripted writer response: accept this many bytes, or fail terminally.
 #[derive(Clone, Copy, Debug)]
-enum Reply {
+pub(super) enum Reply {
     /// Accept at most this many bytes from the offered slices.
     Accept(usize),
     /// Report a terminal error.
@@ -52,24 +60,38 @@ enum Reply {
 
 /// Writer that plays back responses and records every event.
 #[derive(Clone, Default)]
-struct ScriptedWriter {
+pub(super) struct ScriptedWriter {
     /// Responses in order; once exhausted, everything is accepted.
     script: Arc<Mutex<Vec<Reply>>>,
     /// Shared event log.
     events: Arc<Mutex<Vec<Event>>>,
+    /// Acknowledgement channels not yet observed.
+    pending_acks: Arc<Mutex<Vec<Receiver<io::Result<()>>>>>,
+    /// Whether every flush reports a terminal error.
+    flush_fails: bool,
 }
 
 impl ScriptedWriter {
-    /// Build a writer that follows `script`.
-    fn new(script: Vec<Reply>) -> Self {
+    /// Build a writer that follows `script` and whose flushes succeed.
+    pub(super) fn new(script: Vec<Reply>) -> Self {
         Self {
             script: Arc::new(Mutex::new(script)),
             events: Arc::new(Mutex::new(Vec::new())),
+            pending_acks: Arc::new(Mutex::new(Vec::new())),
+            flush_fails: false,
+        }
+    }
+
+    /// Build a writer whose flushes report a terminal error.
+    fn with_failing_flush(script: Vec<Reply>) -> Self {
+        Self {
+            flush_fails: true,
+            ..Self::new(script)
         }
     }
 
     /// Return a snapshot of the events recorded so far.
-    fn events(&self) -> Vec<Event> {
+    pub(super) fn events(&self) -> Vec<Event> {
         // Recover from poisoning: recorded events remain valid data.
         self.events
             .lock()
@@ -97,6 +119,47 @@ impl ScriptedWriter {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(event);
     }
+
+    /// Register an acknowledgement channel to observe at the next boundary.
+    pub(super) fn register_ack(&self, ack: Receiver<io::Result<()>>) {
+        self.pending_acks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(ack);
+    }
+
+    /// Record every acknowledgement the worker has already sent.
+    ///
+    /// The worker sends an acknowledgement synchronously, after the flush and
+    /// before it handles another command. Polling here, on the worker's own
+    /// thread and before the next write or flush, therefore observes that
+    /// acknowledgement before any event that followed it, with no reliance on
+    /// scheduler timing. A channel that is still empty stays pending.
+    pub(super) fn poll_acks(&self) {
+        let mut pending = self
+            .pending_acks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut events = self
+            .events
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut index = 0;
+        while index < pending.len() {
+            match pending[index].try_recv() {
+                Ok(result) => {
+                    events.push(Event::Ack(result.is_ok()));
+                    pending.remove(index);
+                }
+                Err(TryRecvError::Empty) => index += 1,
+                // A sender dropped without acknowledging can never deliver;
+                // discarding it keeps the pending list from growing.
+                Err(TryRecvError::Disconnected) => {
+                    pending.remove(index);
+                }
+            }
+        }
+    }
 }
 
 impl Write for ScriptedWriter {
@@ -104,7 +167,8 @@ impl Write for ScriptedWriter {
         self.write_vectored(&[std::io::IoSlice::new(buf)])
     }
 
-    fn write_vectored(&mut self, bufs: &[std::io::IoSlice<'_>]) -> io::Result<usize> {
+    fn write_vectored(&mut self, bufs: &[io::IoSlice<'_>]) -> io::Result<usize> {
+        self.poll_acks();
         match self.next() {
             Reply::Accept(limit) => {
                 let mut accepted = 0;
@@ -127,8 +191,13 @@ impl Write for ScriptedWriter {
     }
 
     fn flush(&mut self) -> io::Result<()> {
+        self.poll_acks();
         self.record(Event::Flush);
-        Ok(())
+        if self.flush_fails {
+            Err(io::Error::from(io::ErrorKind::Other))
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -195,99 +264,51 @@ fn zero_progress_error_discards_one_record_and_continues() {
     );
 }
 
-/// One generated command in the barrier model.
-#[derive(Clone, Copy, Debug)]
-enum Generated {
-    /// A record with a distinguishable message.
-    Record(usize),
-    /// An explicit flush with its own acknowledgement.
-    Flush,
-}
-
-/// Generate a bounded sequence of records and flushes.
-fn command_sequence() -> impl Strategy<Value = Vec<Generated>> {
-    proptest::collection::vec(
-        proptest::prop_oneof![
-            (0usize..8).prop_map(Generated::Record),
-            proptest::prelude::Just(Generated::Flush),
+/// A failed flush reports its error and later records still proceed.
+///
+/// The acknowledgement carries the writer's exact I/O result, so the caller
+/// sees the failure rather than an empty success. Nothing after the failure
+/// depends on the flush having worked: the remaining record is still written.
+#[test]
+fn failed_flush_acknowledges_the_error_and_later_records_proceed() {
+    let mut writer = ScriptedWriter::with_failing_flush(vec![Reply::Accept(usize::MAX)]);
+    let (ack_tx, ack_rx) = bounded(1);
+    handle_command_batch(
+        &mut writer,
+        &DefaultFormatter,
+        vec![
+            record("alpha"),
+            StreamCommand::Flush(ack_tx, None),
+            record("gamma"),
         ],
-        0..12,
-    )
-}
-
-proptest! {
-    /// Every acknowledged flush follows the submission of the records queued
-    /// before it, and no later record is written before that acknowledgement.
-    ///
-    /// The model records, for each flush, the byte position at which it must
-    /// occur. Comparing the writer's actual event positions with the model
-    /// catches an acknowledgement that moved ahead of a preceding record or a
-    /// later record that overtook it.
-    #[test]
-    fn acknowledgement_barrier_matches_the_sequential_model(sequence in command_sequence()) {
-        let mut writer = ScriptedWriter::new(Vec::new());
-        let mut acks = Vec::new();
-        let mut commands = Vec::new();
-        for command in &sequence {
-            match command {
-                Generated::Record(index) => commands.push(record(&format!("r{index}"))),
-                Generated::Flush => {
-                    let (ack_tx, ack_rx) = bounded(1);
-                    commands.push(StreamCommand::Flush(ack_tx, None));
-                    acks.push(ack_rx);
-                }
-            }
-        }
-
-        handle_command_batch(&mut writer, &DefaultFormatter, commands);
-
-        let mut expected = String::new();
-        let mut expected_positions = Vec::new();
-        let mut has_pending_records = false;
-        for command in &sequence {
-            match command {
-                Generated::Record(index) => {
-                    expected.push_str(&format!("core [INFO] r{index}\n"));
-                    has_pending_records = true;
-                }
-                Generated::Flush => {
-                    expected_positions.push(expected.len());
-                    has_pending_records = false;
-                }
-            }
-        }
-        if has_pending_records {
-            expected_positions.push(expected.len());
-        }
-
-        let events = writer.events();
-        let mut position = 0usize;
-        let mut actual_positions = Vec::new();
-        for event in &events {
-            match event {
-                Event::Write(bytes) => position += bytes.len(),
-                Event::Flush => actual_positions.push(position),
-            }
-        }
-        prop_assert_eq!(written_bytes(&events), expected);
-        prop_assert_eq!(&actual_positions, &expected_positions);
-        // `handle_flush_command` sends the acknowledgement synchronously,
-        // immediately after `writer.flush()` and before returning to the
-        // batch loop, so each `Event::Flush` above is also that flush's
-        // acknowledgement position: no write can fall between them. The
-        // position list therefore proves every acknowledgement follows its
-        // preceding records and precedes the next record.
-        let command_flushes = sequence
-            .iter()
-            .filter(|command| matches!(command, Generated::Flush))
-            .count();
-        prop_assert!(
-            actual_positions.len() >= command_flushes,
-            "every flush command must reach the writer",
-        );
-        for ack in acks {
-            let acknowledged = ack.try_recv().expect("every flush must be acknowledged");
-            prop_assert!(acknowledged.is_ok());
-        }
-    }
+    );
+    let acknowledged = ack_rx
+        .try_recv()
+        .expect("a failed flush must still be acknowledged");
+    assert!(
+        acknowledged.is_err(),
+        "the flush error must reach the caller, not become a success",
+    );
+    let events = writer.events();
+    let text = written_bytes(&events);
+    assert!(
+        text.contains("core [INFO] alpha\n"),
+        "alpha must be written"
+    );
+    assert!(
+        text.contains("core [INFO] gamma\n"),
+        "a later record must proceed after a failed flush: {text:?}",
+    );
+    let flush_index = events
+        .iter()
+        .position(|event| *event == Event::Flush)
+        .expect("the failed flush must appear in the trace");
+    let gamma_index = events
+        .iter()
+        .position(|event| matches!(event, Event::Write(bytes) if bytes == b"core [INFO] gamma\n"))
+        .expect("gamma must be written");
+    assert!(
+        gamma_index > flush_index,
+        "gamma must be written after the failed flush",
+    );
 }

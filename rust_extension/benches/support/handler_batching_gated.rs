@@ -257,10 +257,14 @@ fn file_sample(gate: &Arc<Gate>, counters: &Counters, batch: usize, len: usize) 
     let counters = counters.clone();
     let expected = expected_bytes(1, len);
     let verify = Box::new(move || {
-        let (writes, bytes) = counters.snapshot();
+        let (writes, bytes, lines) = counters.snapshot();
         assert_eq!(
             bytes as u64, expected,
             "the file must receive exactly one burst's bytes (writes={writes})",
+        );
+        assert_eq!(
+            lines as u64, RECORDS_PER_ITERATION as u64,
+            "the file must receive one line per completed record (writes={writes})",
         );
     });
     (Box::new(handler), verify)
@@ -303,11 +307,17 @@ pub fn stream_workloads(c: &mut Criterion, batch_capacity: usize) {
             let drain = thread::spawn(move || drain_reader(&mut reader));
             let handler = gated_stream_handler(writer, gate, batch);
             let verify = Box::new(move || {
-                let (bytes, reads) = bench_ok(drain.join(), "the draining reader must finish");
+                let drained = bench_ok(drain.join(), "the draining reader must finish");
                 assert_eq!(
-                    bytes as u64,
+                    drained.bytes as u64,
                     expected_bytes(1, len),
-                    "the stream must receive exactly one burst's bytes (reads={reads})",
+                    "the stream must receive exactly one burst's bytes (reads={})",
+                    drained.reads,
+                );
+                assert_eq!(
+                    drained.lines as u64, RECORDS_PER_ITERATION as u64,
+                    "the stream must receive one line per completed record (reads={})",
+                    drained.reads,
                 );
             });
             (Box::new(handler), verify)

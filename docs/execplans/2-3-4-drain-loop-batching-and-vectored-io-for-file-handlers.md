@@ -627,10 +627,10 @@ measure actual OS-backed sinks separately.
   file, and a socket pair with a draining reader for the stream. After the
   harness correction the worker is held by a before-receive hook, so neither
   arm receives or formats anything before the timer starts; each cycle builds a
-  fresh handler, and every cycle verifies the sink's exact formatted byte
-  count. A pair is valid when the arms' start loads differ by less than four
-  and the second arm ends below 22. The rule was registered before the pairs
-  were observed.
+  fresh handler, and every cycle verifies the sink's exact formatted byte count
+  and one newline per completed record. A pair is valid when the arms' start
+  loads differ by less than four and the second arm ends below 22. The rule was
+  registered before the pairs were observed.
 
   Correction-harness acceptance set (throughput improvement, the reciprocal of
   the reported time-change interval):
@@ -688,6 +688,44 @@ measure actual OS-backed sinks separately.
      is marked complete, and the code-budget overrun is recorded as a
      second decision requiring explicit acceptance.
 
+- [x] (2026-12-10) Follow-up assessment findings closed on the completed head.
+  1. Benchmark measurement: the before-receive hook, shipped in `d1576ee3`,
+     now holds both arms before the first measured receive, so neither arm
+     excludes receive or format work the other pays. Every declared workload
+     additionally verifies one newline per completed record alongside the
+     exact byte count, so a dropped or duplicated record fails the benchmark,
+     not only a shifted byte total. A failing assertion would abort the
+     Criterion cycle. The sink counters moved to
+     `benches/support/handler_batching_sinks.rs` to keep the shared helper
+     below the 400-line cap. Bench targets compile under the focused feature
+     set (`/tmp/femtologging-234-logs/bench-check.out`, `check-exit=0`).
+  2. Acknowledgement positions: the barrier model now polls the
+     acknowledgement channels at every write and flush boundary on the
+     worker's own thread, so each acknowledgement is recorded in the event
+     trace at the first boundary after it was sent. The generated sequences
+     cover leading, consecutive, and trailing flushes; dropped receivers and
+     disconnection with queued commands remain covered by
+     `worker_batching_tests.rs` and `batching_tests.rs`; a new failing-flush
+     test shows the exact I/O error reaches the caller while later records
+     still proceed. The model lives in `worker_barrier_tests.rs` to keep the
+     error tests below the module cap. Logs:
+     `/tmp/femtologging-234-logs/ack-barrier-test.out` (`test-exit=0`) and
+     `ack-trace-tests.out` (50 matching tests pass).
+  3. Mutation evidence completed. Acknowledging before submission (swapping
+     the flush and segment-write calls) fails
+     `acknowledgement_barrier_matches_the_sequential_model`
+     (`mutation-C-test-exit=101`). Reporting one extra completed record fails
+     three tests: `submit_segment_discards_only_the_failed_record`,
+     `submit_segment_resumes_after_a_partial_failure`, and
+     `submit_segment_never_replays_and_counts_completed_records`
+     (`mutation-D-test-exit=101`). Both sources were restored and compared
+     byte-for-byte with their backups; mutation-generated proptest
+     regression seeds were deleted. Logs:
+     `/tmp/femtologging-234-logs/mutation-c.log` and `mutation-d.log`.
+  4. Budget calculation reconciled to the plan's specified baseline; see
+     Outcomes. The earlier totals were corrected to 37 code files/4,924
+     lines and 6 documentation files/243 lines.
+
 ## Surprises & discoveries
 
 The file receive helper and configuration already exist, but stream receive
@@ -736,17 +774,32 @@ the latter tested whether keeping submissions inside the `BufWriter` would
 rescue the file effect and was reverted when its own set proved null in two
 pairs. Neither is the delivered design.
 
-Tolerance breach (2026-12-09, reconciled against the delivered head). The
+Tolerance breach (2026-12-10, reconciled to the plan's specified baseline). The
 approved plan allows 30 code files and 2,400 lines of churn, five configuration
-files and 500 lines, and seven documentation files and 700 lines. Measured as
-the diff from the merge base with `origin/main` to this head, excluding
-ExecPlans:
+files and 500 lines, and seven documentation files and 700 lines. Its
+Tolerances section requires `git diff --numstat <approved-plan-commit>` with
+ExecPlans excluded. Approval was recorded on 2026-11-30 at
+`fde6952c21e4d07366b1bc15b09cdce72b530642`, but the branch was rebased
+afterwards, so that commit is no longer an ancestor of this head. Its rebased
+equivalent is `22e775fa`, the same plan-only commit ("Plan file and stream
+worker batching (2.3.4)", 615 insertions, the ExecPlan alone). Measuring from
+`22e775fa` gives the same diff as the merge base `5290d0d6` to this head,
+because the approval commit adds only the excluded plan:
 
-- code: 37 files and 4,918 lines, counting Rust and Python sources, feature
-  specifications, benchmarks, and the 20 snapshot lines, as the classification
-  requires. Both the file and line budgets are exceeded.
+- code: 37 files and 4,924 lines. Both the file and line budgets are exceeded.
 - configuration: 1 file and 14 lines, within budget.
-- documentation: 5 files and 232 lines, within budget.
+- documentation: 6 files and 243 lines, within budget.
+
+The reproducible calculation is
+`git diff --numstat 22e775fa HEAD -- . ':(exclude)docs/execplans/**'`.
+`rust_extension/Cargo.toml` is configuration, `docs/**` is documentation, and
+every other file is code: Rust and Python sources, tests, feature
+specifications, benchmarks, snapshots, and the proptest regression seed. Every
+file is classified exactly once. The earlier recorded totals of 37/4,918 code
+lines and 5/232 documentation lines did not reproduce under that classification
+and are superseded. The assessment at `c3216822` counted 37/4,769 code lines;
+the later commits, chiefly the before-receive harness, the acknowledgement
+trace, and this record, account for the difference.
 
 The overrun is recorded rather than silently relaxed, and no file was
 reclassified to fit. It comes from the two workers' shared helpers, the
@@ -763,7 +816,7 @@ approved 64-record ceiling. The experiment supports the design diagnosis:
 avoiding the buffer bypass removes the regression, but the effect is too small
 to establish a lower bound on its own.
 
-## References## References
+## References
 
 [^1]: Rust standard library,
       [Write contract](https://doc.rust-lang.org/std/io/trait.Write.html),
