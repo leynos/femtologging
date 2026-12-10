@@ -84,14 +84,15 @@ struct ScenarioBarriers {
     held_total: Option<Arc<AtomicU64>>,
 }
 
-/// Build the barriers for a scenario, optionally forcing a saturation phase.
-fn scenario_barriers(saturate_first: bool) -> ScenarioBarriers {
+/// Build the barriers for a scenario, optionally separating recording and
+/// taking and holding the first take across a barrier.
+fn scenario_barriers(hold_counts: bool) -> ScenarioBarriers {
     ScenarioBarriers {
         start: Arc::new(Barrier::new(RECORDERS + TAKERS)),
-        recorded: saturate_first.then(|| Arc::new(Barrier::new(RECORDERS + TAKERS))),
-        held: saturate_first.then(|| Arc::new(Barrier::new(TAKERS + 1))),
-        released: saturate_first.then(|| Arc::new(Barrier::new(TAKERS + 1))),
-        held_total: saturate_first.then(|| Arc::new(AtomicU64::new(0))),
+        recorded: hold_counts.then(|| Arc::new(Barrier::new(RECORDERS + TAKERS))),
+        held: hold_counts.then(|| Arc::new(Barrier::new(TAKERS + 1))),
+        released: hold_counts.then(|| Arc::new(Barrier::new(TAKERS + 1))),
+        held_total: hold_counts.then(|| Arc::new(AtomicU64::new(0))),
     }
 }
 
@@ -201,16 +202,72 @@ fn take_after_barrier(
     ledger
 }
 
+/// A ledger captured while the takers were still holding their counts.
+struct MidSnapshot {
+    /// Production up to the hold barrier.
+    produced: u128,
+    /// Sum of the counts held by takers at the barrier.
+    held: u128,
+    /// Counts still pending in the warner at the barrier.
+    pending: u128,
+}
+
+impl MidSnapshot {
+    /// Capture the ledger without asserting, so a failing assertion cannot
+    /// strand threads waiting at the release barrier.
+    fn capture(produced: u128, held_total: &AtomicU64, warner: &RateLimitedWarner) -> Self {
+        Self {
+            produced,
+            held: u128::from(held_total.load(Ordering::Relaxed)),
+            pending: u128::from(warner.dropped.load(Ordering::Relaxed))
+                + u128::from(warner.retry_drops.load(Ordering::Relaxed)),
+        }
+    }
+
+    /// Check an exact-range snapshot: every drop is held or still pending.
+    fn assert_exact(&self) {
+        let observed = self.held + self.pending;
+        assert_eq!(
+            observed, self.produced,
+            "with no saturated update or merge the held ledger must balance exactly",
+        );
+    }
+
+    /// Check a saturated snapshot: the total stays a nonzero lower bound.
+    fn assert_lower_bound(&self) {
+        let observed = self.held + self.pending;
+        assert!(
+            observed <= self.produced,
+            concat!(
+                "the in-flight ledger must never exceed production: ",
+                "observed {}, produced {}"
+            ),
+            observed,
+            self.produced,
+        );
+        assert!(
+            observed >= u128::from(SATURATED_DROP_COUNT),
+            concat!(
+                "the forced saturation must remain at least the boundary while counts are held: ",
+                "observed {}, produced {}"
+            ),
+            observed,
+            self.produced,
+        );
+    }
+}
+
 /// Run the recorder and taker threads and join their ledgers.
 ///
-/// When `produced` is supplied the main thread joins the hold barrier and
-/// checks the ledger while the takers still hold their counts, before they
-/// resolve them and the threads are joined.
+/// When `produced` is supplied the main thread joins the hold barrier, captures
+/// the ledger while the takers still hold their counts, and releases them
+/// before returning. The caller checks the captured snapshot after the threads
+/// have been released, so a failing assertion cannot strand a scoped thread.
 fn run_threads(
     warner: &Arc<RateLimitedWarner>,
     barriers: &ScenarioBarriers,
     produced: Option<u128>,
-) -> (usize, bool, Vec<TakerLedger>) {
+) -> (usize, bool, Vec<TakerLedger>, Option<MidSnapshot>) {
     thread::scope(|scope| {
         let recorder_handles: Vec<_> = (0..RECORDERS)
             .map(|_| {
@@ -226,16 +283,19 @@ fn run_threads(
                 scope.spawn(move || take_after_barrier(index, warner, barriers, TAKES_PER_TAKER))
             })
             .collect();
-        if let (Some(produced), Some(held), Some(released), Some(held_total)) = (
+        let snapshot = if let (Some(produced), Some(held), Some(released), Some(held_total)) = (
             produced,
             barriers.held.as_ref(),
             barriers.released.as_ref(),
             barriers.held_total.as_ref(),
         ) {
             held.wait();
-            assert_in_flight_ledger(produced, held_total, warner);
+            let snapshot = MidSnapshot::capture(produced, held_total, warner);
             released.wait();
-        }
+            Some(snapshot)
+        } else {
+            None
+        };
         let outcomes: Vec<RecorderOutcome> = recorder_handles
             .into_iter()
             .map(|handle| handle.join().expect("recorder should not panic"))
@@ -246,33 +306,8 @@ fn run_threads(
             .into_iter()
             .map(|handle| handle.join().expect("taker should not panic"))
             .collect();
-        (recorded, truncated, ledgers)
+        (recorded, truncated, ledgers, snapshot)
     })
-}
-
-/// Check the ledger while the takers hold their counts.
-fn assert_in_flight_ledger(produced: u128, held_total: &AtomicU64, warner: &RateLimitedWarner) {
-    let observed = u128::from(held_total.load(Ordering::Relaxed))
-        + u128::from(warner.dropped.load(Ordering::Relaxed))
-        + u128::from(warner.retry_drops.load(Ordering::Relaxed));
-    assert!(
-        observed <= produced,
-        concat!(
-            "the in-flight ledger must never exceed production: ",
-            "observed {}, produced {}"
-        ),
-        observed,
-        produced,
-    );
-    assert!(
-        observed >= u128::from(SATURATED_DROP_COUNT),
-        concat!(
-            "the forced saturation must remain at least the boundary while counts are held: ",
-            "observed {}, produced {}"
-        ),
-        observed,
-        produced,
-    );
 }
 
 /// Whether a run must balance exactly or only as a lower bound.
@@ -346,13 +381,21 @@ fn assert_conservation_at_quiescence(
     ));
     warner.dropped.store(dropped_seed, Ordering::Relaxed);
     warner.retry_drops.store(retry_seed, Ordering::Relaxed);
-    let barriers = scenario_barriers(false);
+    let expected_records = RECORDERS * RECORDS_PER_RECORDER;
+    let produced = u128::from(dropped_seed) + u128::from(retry_seed) + expected_records as u128;
+    let barriers = scenario_barriers(true);
 
-    let (recorded, truncated, ledgers) = run_threads(&warner, &barriers, None);
-    if expectation == LedgerExpectation::Exact {
-        assert!(!truncated, "an exact ledger must not have saturated");
+    let (recorded, truncated, ledgers, snapshot) = run_threads(&warner, &barriers, Some(produced));
+
+    assert_eq!(recorded, expected_records);
+    let snapshot = snapshot.expect("the held scenario must capture a ledger");
+    match expectation {
+        LedgerExpectation::Exact => {
+            assert!(!truncated, "an exact ledger must not have saturated");
+            snapshot.assert_exact();
+        }
+        LedgerExpectation::LowerBound => snapshot.assert_lower_bound(),
     }
-    let produced = u128::from(dropped_seed) + u128::from(retry_seed) + recorded as u128;
     assert_ledger(produced, &ledgers, &warner, expectation);
 }
 
@@ -382,7 +425,7 @@ fn concurrent_recording_saturates_before_taking() {
     warner.dropped.store(seed, Ordering::Relaxed);
     let barriers = scenario_barriers(true);
 
-    let (recorded, truncated, ledgers) = run_threads(&warner, &barriers, Some(produced));
+    let (recorded, truncated, ledgers, snapshot) = run_threads(&warner, &barriers, Some(produced));
 
     assert_eq!(recorded, recorded_expected);
     assert!(truncated, "recording must saturate before the takers run");
@@ -391,5 +434,8 @@ fn concurrent_recording_saturates_before_taking() {
         1,
         "exactly one taker must capture the saturated count across the hold barrier",
     );
+    snapshot
+        .expect("the held scenario must capture a ledger")
+        .assert_lower_bound();
     assert_ledger(produced, &ledgers, &warner, LedgerExpectation::LowerBound);
 }

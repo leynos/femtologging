@@ -159,6 +159,11 @@ fn repeated_refused_flushes_do_not_duplicate_counts() {
         vec![3, 4, 5, 6],
         "each refusal must restore its count exactly once",
     );
+    assert_eq!(
+        warner.take_pending(),
+        Some(7),
+        "the record after the last refusal must remain pending with the restored count",
+    );
 }
 
 /// An accepted marker carries its count to the worker report; a later drop is
