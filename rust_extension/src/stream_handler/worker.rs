@@ -176,7 +176,7 @@ pub(super) struct StreamWorker<W, F> {
     pub(super) completion: Arc<ShutdownCompletion>,
     /// Maximum commands one drain collects.
     pub(super) batch: BatchConfig,
-    /// Optional hook called before every receive.
+    /// Optional hook called once before the first receive.
     #[cfg(any(test, feature = "test-util"))]
     pub(super) before_receive: Option<Arc<dyn Fn() + Send + Sync>>,
 }
@@ -203,11 +203,14 @@ where
         // lifetime.
         run_worker_guarded(completion, move || {
             let mut writer = writer;
+            // Benchmarks hold the worker here until the burst is queued, then
+            // release it. One call before the first receive keeps the hook's
+            // cost identical for every batch capacity.
+            #[cfg(any(test, feature = "test-util"))]
+            if let Some(hook) = before_receive.as_ref() {
+                hook();
+            }
             loop {
-                #[cfg(any(test, feature = "test-util"))]
-                if let Some(hook) = before_receive.as_ref() {
-                    hook();
-                }
                 match recv_batch(&rx, batch) {
                     Ok(commands) => handle_command_batch(&mut writer, &formatter, commands),
                     Err(BatchStartError::Disconnected) => break,

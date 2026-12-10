@@ -36,8 +36,8 @@ use criterion::{BenchmarkId, Criterion, Throughput};
 
 use crate::support::{
     BENCH_LOGGER, Counters, FILE_FLUSH_INTERVAL, MESSAGE_SIZES, QUEUE_CAPACITY,
-    RECORDS_PER_ITERATION, bench_ok, counting_file, drain_reader, expected_bytes, open_bench_file,
-    payload,
+    RECORDS_PER_ITERATION, bench_ok, counting_file, drain_reader, expected_bytes, formatted_burst,
+    open_bench_file, payload,
 };
 
 /// How long a test waits for the worker to reach the gate.
@@ -256,6 +256,7 @@ fn file_sample(gate: &Arc<Gate>, counters: &Counters, batch: usize, len: usize) 
     let handler = gated_file_handler(gate, counters, FILE_FLUSH_INTERVAL, batch);
     let counters = counters.clone();
     let expected = expected_bytes(1, len);
+    let expected_content = formatted_burst(&build_records(len));
     let verify = Box::new(move || {
         let (writes, bytes, lines) = counters.snapshot();
         assert_eq!(
@@ -265,6 +266,11 @@ fn file_sample(gate: &Arc<Gate>, counters: &Counters, batch: usize, len: usize) 
         assert_eq!(
             lines as u64, RECORDS_PER_ITERATION as u64,
             "the file must receive one line per completed record (writes={writes})",
+        );
+        assert_eq!(
+            counters.captured(),
+            expected_content,
+            "the burst must contain exactly the formatted records",
         );
     });
     (Box::new(handler), verify)
@@ -280,7 +286,7 @@ pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
             batch_capacity,
         },
         |gate, batch, len| {
-            let counters = Counters::default();
+            let counters = Counters::capturing(expected_bytes(1, len) as usize);
             file_sample(gate, &counters, batch, len)
         },
     );
@@ -304,7 +310,9 @@ pub fn stream_workloads(c: &mut Criterion, batch_capacity: usize) {
                 UnixStream::pair(),
                 "creating a socket pair for the benchmark",
             );
-            let drain = thread::spawn(move || drain_reader(&mut reader));
+            let expected_content = formatted_burst(&build_records(len));
+            let drain =
+                thread::spawn(move || drain_reader(&mut reader, expected_bytes(1, len) as usize));
             let handler = gated_stream_handler(writer, gate, batch);
             let verify = Box::new(move || {
                 let drained = bench_ok(drain.join(), "the draining reader must finish");
@@ -318,6 +326,10 @@ pub fn stream_workloads(c: &mut Criterion, batch_capacity: usize) {
                     drained.lines as u64, RECORDS_PER_ITERATION as u64,
                     "the stream must receive one line per completed record (reads={})",
                     drained.reads,
+                );
+                assert_eq!(
+                    drained.capture, expected_content,
+                    "the burst must contain exactly the formatted records",
                 );
             });
             (Box::new(handler), verify)

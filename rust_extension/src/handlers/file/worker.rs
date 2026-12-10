@@ -95,11 +95,13 @@ pub struct WorkerConfig {
     pub flush_interval: usize,
     /// Optional barrier for synchronising worker startup in tests.
     pub start_barrier: Option<Arc<Barrier>>,
-    /// Optional hook called before every receive.
+    /// Optional hook called once before the first receive.
     ///
-    /// Benchmarks hold the consumer here so a measured burst excludes no
-    /// receive work either arm would pay. Production construction leaves it
-    /// unset.
+    /// Benchmarks hold the consumer here until the queued burst is ready, so
+    /// no measured arm pays receive work the other does not. Calling it once
+    /// keeps the hook's own cost out of the per-receive loop for every arm,
+    /// including capacity one, which receives far more often. Production
+    /// construction leaves it unset.
     #[cfg(any(test, feature = "test-util"))]
     pub before_receive: Option<Arc<dyn Fn() + Send + Sync>>,
 }
@@ -358,13 +360,16 @@ where
             b.wait();
         }
         let mut state = WorkerState::new(writer, rotation, flush_interval);
+        // Benchmarks hold the worker here until the burst is queued. The hook
+        // runs once, before the first receive, so no per-receive cost can
+        // favour the arm that receives less often.
+        #[cfg(any(test, feature = "test-util"))]
+        if let Some(hook) = before_receive.as_ref() {
+            hook();
+        }
         // Keep receive, record, flush, and terminal-shutdown work on the same
         // worker-owned writer so their I/O stays in channel order.
         loop {
-            #[cfg(any(test, feature = "test-util"))]
-            if let Some(hook) = before_receive.as_ref() {
-                hook();
-            }
             match recv_batch(&worker_rx, batch) {
                 Ok(commands) => state.process_batch(&worker_formatter, commands),
                 Err(BatchStartError::Disconnected) => break,

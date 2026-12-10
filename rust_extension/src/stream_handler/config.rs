@@ -34,11 +34,13 @@ pub struct HandlerConfig {
     /// This is an internal throughput bound, not a user-facing queue size: the
     /// queue capacity above still governs backpressure and overflow.
     pub batch: BatchConfig,
-    /// Optional hook the worker calls before every receive.
+    /// Optional hook the worker calls once before its first receive.
     ///
-    /// Benchmarks use this to hold the consumer before it takes anything from
-    /// the queue, so a measured burst excludes no receive work either arm
-    /// would pay. Production construction leaves it unset.
+    /// Benchmarks use this to hold the consumer until the queued burst is
+    /// ready, so no measured arm pays receive work the other does not. The
+    /// single call keeps the hook's cost out of the per-receive loop, which
+    /// matters most for capacity one because it receives far more often.
+    /// Production construction leaves it unset.
     #[cfg(any(test, feature = "test-util"))]
     pub before_receive: Option<Arc<dyn Fn() + Send + Sync>>,
 }

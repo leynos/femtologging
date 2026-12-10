@@ -7,15 +7,14 @@
 //! acceptance case but harms an adjacent one is visible.
 //!
 //! Every workload prepares its records before the timed region and verifies
-//! both the sink's byte count and its completed-record (newline) count
-//! afterwards, so a dropped or duplicated record fails the benchmark rather
-//! than only shifting the byte total.
+//! the sink's byte count, its completed-record (newline) count, and the exact
+//! bytes of the first burst afterwards, so a dropped-and-duplicated pair
+//! cannot pass by preserving both totals.
 
 #![cfg(feature = "test-util")]
 
 use std::{
-    io::{BufWriter, Write},
-    sync::{Arc, Mutex},
+    io::BufWriter,
     time::{Duration, Instant},
 };
 
@@ -25,7 +24,8 @@ use criterion::{BenchmarkGroup, BenchmarkId, Criterion, Throughput};
 
 use crate::support::{
     BENCH_LOGGER, Counters, FILE_FLUSH_INTERVAL, FORMAT_PREFIX_BYTES, RECORDS_PER_ITERATION,
-    bench_ok, build_stream_handler, counting_file, file_handler_over, open_bench_file, payload,
+    SharedSink, bench_ok, build_stream_handler, counting_file, file_handler_over, formatted_burst,
+    open_bench_file, payload,
 };
 
 /// Record size shared by the additional workloads.
@@ -111,57 +111,15 @@ where
     elapsed
 }
 
-/// In-memory stream sink whose bytes the workload can inspect afterwards.
-#[derive(Clone, Default)]
-struct SharedSink {
-    /// Bytes accepted by the worker.
-    bytes: Arc<Mutex<Vec<u8>>>,
-}
-
-impl SharedSink {
-    /// Return how many bytes the worker wrote.
-    fn len(&self) -> usize {
-        self.bytes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len()
-    }
-
-    /// Return how many newlines the worker wrote.
-    ///
-    /// Every formatted record ends in exactly one newline, so this is the
-    /// completed-record count.
-    fn newlines(&self) -> usize {
-        self.bytes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .iter()
-            .filter(|&&byte| byte == b'\n')
-            .count()
-    }
-}
-
-impl Write for SharedSink {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.bytes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .extend_from_slice(buf);
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 /// The expected totals for one burst.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Burst {
     /// Formatted bytes in one burst.
     bytes: usize,
     /// Completed records in one burst.
     records: usize,
+    /// Exact formatted bytes of one burst.
+    content: Vec<u8>,
 }
 
 /// A prepared workload: the benchmark ID, its records, and their byte count.
@@ -196,10 +154,11 @@ fn register<Build, Drive>(
     let burst = Burst {
         bytes: burst_bytes,
         records: records.len(),
+        content: formatted_burst(&records),
     };
     group.bench_function(id, |b| {
         b.iter_custom(|iterations| {
-            let (handler, verify) = build(burst);
+            let (handler, verify) = build(burst.clone());
             let elapsed = time_bursts(iterations, &records, handler, drive);
             verify(iterations);
             elapsed
@@ -208,7 +167,8 @@ fn register<Build, Drive>(
 }
 
 /// Build a file sample and its exact-byte and exact-line check.
-fn file_sample(counters: Counters, interval: usize, batch: usize, burst: Burst) -> Sample {
+fn file_sample(interval: usize, batch: usize, burst: Burst) -> Sample {
+    let counters = Counters::capturing(burst.bytes);
     let handler = file_handler_over(
         BufWriter::new(counting_file(open_bench_file(), &counters)),
         DefaultFormatter,
@@ -227,12 +187,18 @@ fn file_sample(counters: Counters, interval: usize, batch: usize, burst: Burst) 
             iterations * burst.records as u64,
             "the file must receive one line per completed record (writes={writes})",
         );
+        assert_eq!(
+            counters.captured(),
+            burst.content,
+            "the first burst must contain exactly the formatted records",
+        );
     });
     (Box::new(handler), verify)
 }
 
 /// Build a stream sample over a fresh shared sink and its exact checks.
-fn stream_sample(sink: SharedSink, batch: usize, burst: Burst) -> Sample {
+fn stream_sample(batch: usize, burst: Burst) -> Sample {
+    let sink = SharedSink::capturing(burst.bytes);
     let handler = build_stream_handler(sink.clone(), DefaultFormatter, batch);
     let verify = Box::new(move |iterations: u64| {
         assert_eq!(
@@ -244,6 +210,11 @@ fn stream_sample(sink: SharedSink, batch: usize, burst: Burst) -> Sample {
             sink.newlines() as u64,
             iterations * burst.records as u64,
             "the stream must receive one line per completed record",
+        );
+        assert_eq!(
+            sink.captured(),
+            burst.content,
+            "the first burst must contain exactly the formatted records",
         );
     });
     (Box::new(handler), verify)
@@ -264,7 +235,7 @@ pub fn file_interval_workloads(c: &mut Criterion, batch_capacity: usize) {
                 records,
                 burst_bytes,
             },
-            |burst| file_sample(Counters::default(), interval, batch_capacity, burst),
+            |burst| file_sample(interval, batch_capacity, burst),
             enqueue_then_flush,
         );
         group.finish();
@@ -328,14 +299,7 @@ fn register_workload(c: &mut Criterion, workload: &Workload, batch_capacity: usi
             records: file_records,
             burst_bytes,
         },
-        |burst| {
-            file_sample(
-                Counters::default(),
-                workload.file_interval,
-                batch_capacity,
-                burst,
-            )
-        },
+        |burst| file_sample(workload.file_interval, batch_capacity, burst),
         workload.drive,
     );
     let (stream_records, _) = (workload.records)(workload.count);
@@ -346,7 +310,7 @@ fn register_workload(c: &mut Criterion, workload: &Workload, batch_capacity: usi
             records: stream_records,
             burst_bytes,
         },
-        |burst| stream_sample(SharedSink::default(), batch_capacity, burst),
+        |burst| stream_sample(batch_capacity, burst),
         workload.drive,
     );
     group.finish();

@@ -67,8 +67,8 @@ pub(super) struct ScriptedWriter {
     events: Arc<Mutex<Vec<Event>>>,
     /// Acknowledgement channels not yet observed.
     pending_acks: Arc<Mutex<Vec<Receiver<io::Result<()>>>>>,
-    /// Whether every flush reports a terminal error.
-    flush_fails: bool,
+    /// The terminal error every flush reports, if any.
+    flush_error: Option<io::ErrorKind>,
 }
 
 impl ScriptedWriter {
@@ -78,14 +78,14 @@ impl ScriptedWriter {
             script: Arc::new(Mutex::new(script)),
             events: Arc::new(Mutex::new(Vec::new())),
             pending_acks: Arc::new(Mutex::new(Vec::new())),
-            flush_fails: false,
+            flush_error: None,
         }
     }
 
-    /// Build a writer whose flushes report a terminal error.
-    fn with_failing_flush(script: Vec<Reply>) -> Self {
+    /// Build a writer whose flushes report `kind`.
+    fn with_failing_flush(script: Vec<Reply>, kind: io::ErrorKind) -> Self {
         Self {
-            flush_fails: true,
+            flush_error: Some(kind),
             ..Self::new(script)
         }
     }
@@ -193,10 +193,9 @@ impl Write for ScriptedWriter {
     fn flush(&mut self) -> io::Result<()> {
         self.poll_acks();
         self.record(Event::Flush);
-        if self.flush_fails {
-            Err(io::Error::from(io::ErrorKind::Other))
-        } else {
-            Ok(())
+        match self.flush_error {
+            Some(kind) => Err(io::Error::from(kind)),
+            None => Ok(()),
         }
     }
 }
@@ -271,7 +270,10 @@ fn zero_progress_error_discards_one_record_and_continues() {
 /// depends on the flush having worked: the remaining record is still written.
 #[test]
 fn failed_flush_acknowledges_the_error_and_later_records_proceed() {
-    let mut writer = ScriptedWriter::with_failing_flush(vec![Reply::Accept(usize::MAX)]);
+    let mut writer = ScriptedWriter::with_failing_flush(
+        vec![Reply::Accept(usize::MAX)],
+        io::ErrorKind::BrokenPipe,
+    );
     let (ack_tx, ack_rx) = bounded(1);
     handle_command_batch(
         &mut writer,
@@ -285,9 +287,14 @@ fn failed_flush_acknowledges_the_error_and_later_records_proceed() {
     let acknowledged = ack_rx
         .try_recv()
         .expect("a failed flush must still be acknowledged");
-    assert!(
-        acknowledged.is_err(),
-        "the flush error must reach the caller, not become a success",
+    let error = match acknowledged {
+        Ok(()) => panic!("the flush error must reach the caller, not become a success"),
+        Err(error) => error,
+    };
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::BrokenPipe,
+        "the acknowledgement must carry the writer's exact error",
     );
     let events = writer.events();
     let text = written_bytes(&events);

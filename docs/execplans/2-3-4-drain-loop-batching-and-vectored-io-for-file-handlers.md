@@ -1,11 +1,15 @@
 # 2.3.4. Implement file and stream worker batching
 
-Status: COMPLETE — EP-M1 to EP-M4 implemented, measured, and documented. The
-approved acceptance criterion is met: the lower bound exceeds zero for both
-workers in every corrected-harness pair (see Progress). The code-budget overrun
-is recorded under Outcomes and was accepted by the user's instruction to
-complete the work and merge. Approval was recorded on 2026-11-30 at
-`fde6952c21e4d07366b1bc15b09cdce72b530642`.
+Status: IMPLEMENTATION COMPLETE — ACCEPTANCE DECISION PENDING. EP-M1 to EP-M4
+are implemented, measured, and documented, but the corrected round-two set does
+not meet the approved acceptance criterion in every pair. The stream workload's
+lower bound exceeds zero in all three valid pairs; the file workload passes in
+two pairs and fails in the third (file −20.4%..−3.3% under load). The plan's
+Tolerances require escalation before weakening performance acceptance, so the
+evidence is recorded in Progress and an explicit decision is outstanding. The
+code-budget overrun is recorded under Outcomes and was accepted by the user's
+instruction to complete the work and merge. Approval was recorded on 2026-11-30
+at `fde6952c21e4d07366b1bc15b09cdce72b530642`.
 
 Branch: `2-3-4-drain-loop-batching-and-vectored-io-for-file-handlers`.
 
@@ -640,9 +644,11 @@ measure actual OS-backed sinks separately.
     stream +254.7%..+275.3% PASS.
   - Pair fix17 (loads 11.30/12.37, single first): file +3.8%..+13.7% PASS;
     stream +24.0%..+76.3% PASS.
-  The lower bound exceeds zero for both declared workloads in every pair, so
-  the approved acceptance criterion is met. Raw logs are retained under
-  `/tmp/femtologging-234-logs/bench-fix1.out` and its `fix1N-*.out` arms.
+  The lower bound exceeds zero for both declared workloads in every pair under
+  that harness, but the set is superseded for acceptance: the hook ran before
+  every receive and the sinks verified counts only. The round-two set below
+  uses the one-shot hook and exact-content verification. Raw logs are retained
+  under `/tmp/femtologging-234-logs/bench-fix1.out` and its `fix1N-*.out` arms.
 
   The earlier pre-correction set (one pass, two file failures) is superseded
   and explained: the gate then sat after the first segment had been formatted
@@ -689,28 +695,31 @@ measure actual OS-backed sinks separately.
      second decision requiring explicit acceptance.
 
 - [x] (2026-12-10) Follow-up assessment findings closed on the completed head.
-  1. Benchmark measurement: the before-receive hook, shipped in `d1576ee3`,
-     now holds both arms before the first measured receive, so neither arm
-     excludes receive or format work the other pays. Every declared workload
-     additionally verifies one newline per completed record alongside the
-     exact byte count, so a dropped or duplicated record fails the benchmark,
-     not only a shifted byte total. A failing assertion would abort the
-     Criterion cycle. The sink counters moved to
+  1. Benchmark measurement: the worker now calls the before-receive hook
+     once, before its first receive, so neither arm pays a per-receive hook
+     cost; this matters because capacity one receives 256 times per burst and
+     capacity 64 about four. Every workload verifies the first burst's exact
+     formatted bytes, its byte total, and one newline per completed record, so
+     a dropped-and-duplicated pair changes the captured content and fails.
+     Assertions run outside the timed region; the sink accounting is the same
+     for both arms. The sinks moved to
      `benches/support/handler_batching_sinks.rs` to keep the shared helper
-     below the 400-line cap. Bench targets compile under the focused feature
-     set (`/tmp/femtologging-234-logs/bench-check.out`, `check-exit=0`).
-  2. Acknowledgement positions: the barrier model now polls the
-     acknowledgement channels at every write and flush boundary on the
-     worker's own thread, so each acknowledgement is recorded in the event
-     trace at the first boundary after it was sent. The generated sequences
-     cover leading, consecutive, and trailing flushes; dropped receivers and
-     disconnection with queued commands remain covered by
-     `worker_batching_tests.rs` and `batching_tests.rs`; a new failing-flush
-     test shows the exact I/O error reaches the caller while later records
-     still proceed. The model lives in `worker_barrier_tests.rs` to keep the
-     error tests below the module cap. Logs:
-     `/tmp/femtologging-234-logs/ack-barrier-test.out` (`test-exit=0`) and
-     `ack-trace-tests.out` (50 matching tests pass).
+     below the 400-line cap. `cargo check --all-targets` passes
+     (`verify-round2.out`, `check-exit=0`).
+  2. Acknowledgement order: the barrier model polls the acknowledgement
+     channels at every write and flush boundary on the worker's own thread
+     and compares the ordered flush/ack milestone sequence, not only their
+     byte positions, so an acknowledgement sent before its flush is caught
+     even though the position is unchanged. Deferred-warning order is pinned
+     by `flush_report_precedes_the_acknowledgement` in `handler_tests.rs`.
+     The generated sequences cover leading, consecutive, and trailing
+     flushes; dropped receivers and disconnection with queued commands remain
+     covered by `worker_batching_tests.rs` and `batching_tests.rs`. The new
+     failing-flush test scripts `BrokenPipe` and asserts the acknowledgement
+     carries that exact error kind while later records proceed. The model
+     lives in `worker_barrier_tests.rs` for the module cap. Focused runs:
+     `batch-test-exit=0` (50 tests) and `barrier-test-exit=0` in
+     `verify-round2.out`.
   3. Mutation evidence completed. Acknowledging before submission (swapping
      the flush and segment-write calls) fails
      `acknowledgement_barrier_matches_the_sequential_model`
@@ -723,8 +732,8 @@ measure actual OS-backed sinks separately.
      regression seeds were deleted. Logs:
      `/tmp/femtologging-234-logs/mutation-c.log` and `mutation-d.log`.
   4. Budget calculation reconciled to the plan's specified baseline; see
-     Outcomes. The earlier totals were corrected to 37 code files/4,924
-     lines and 6 documentation files/243 lines.
+     Outcomes. The totals at this head are 39 code files/5,391 lines,
+     1 configuration file/14 lines, and 6 documentation files/243 lines.
   5. First CI run on the follow-up commit failed two commit gates, both in
      the new benchmark code. Clippy's `indexing_slicing` rejected three direct
      slices of accepted write prefixes; they now use `get(..n)` with
@@ -733,6 +742,30 @@ measure actual OS-backed sinks separately.
      builders. `cargo clippy --benches -- -D warnings` and
      `cs delta origin/main` pass on the corrected tree; the logs are
      `clippy-benches.out` and `cs-delta-worktree.out`.
+  6. Round-two acceptance set (one-shot hook, exact-content capture, valid
+     pairs alternating by valid-pair index). The pipeline
+     `/tmp/femtologging-234-bench-pipeline-round2.sh` built both binaries, and
+     `/tmp/femtologging-234-bench-direct-round2.sh` ran the pairs. Valid
+     pairs, with loads at each arm start:
+     - fix23, single first (18.91/17.89, end 15.55): file +4.90%..+12.85%
+       PASS; stream +162.12%..+218.64% PASS.
+     - fix25, batched first (18.32/14.82, end 13.26): file +5.08%..+14.84%
+       PASS; stream +235.13%..+251.58% PASS.
+     - fix26, single first (13.26/14.96, end 19.27): file −20.42%..−3.30%
+       FAIL; stream +223.93%..+248.77% PASS.
+     The stream criterion passes in every pair. The file criterion fails in
+     fix26: the batched arm averaged 452 µs against 302–308 µs in the other
+     pairs, and the load rose during that arm. The approved criterion requires
+     the lower bound to exceed zero in each pair, so EP-M4 acceptance is not
+     met by this set; the decision is recorded at the top of the plan. Logs:
+     `/tmp/femtologging-234-logs/bench-pipeline-round2.out` and `fix2*.out`.
+  7. Negative control for acknowledgement order: sending the acknowledgement
+     before `writer.flush()` fails
+     `acknowledgement_barrier_matches_the_sequential_model`
+     (`mutation-E-test-exit=101`), so the milestone comparison catches an
+     order violation that the position comparison alone would miss. The
+     source was restored and compared with its backup, and the generated
+     regression seed was deleted. Log: `mutation-e.log`.
 
 ## Surprises & discoveries
 
@@ -794,7 +827,7 @@ worker batching (2.3.4)", 615 insertions, the ExecPlan alone). Measuring from
 `22e775fa` gives the same diff as the merge base `5290d0d6` to this head,
 because the approval commit adds only the excluded plan:
 
-- code: 37 files and 4,924 lines. Both the file and line budgets are exceeded.
+- code: 39 files and 5,391 lines. Both the file and line budgets are exceeded.
 - configuration: 1 file and 14 lines, within budget.
 - documentation: 6 files and 243 lines, within budget.
 
@@ -803,11 +836,12 @@ The reproducible calculation is
 `rust_extension/Cargo.toml` is configuration, `docs/**` is documentation, and
 every other file is code: Rust and Python sources, tests, feature
 specifications, benchmarks, snapshots, and the proptest regression seed. Every
-file is classified exactly once. The earlier recorded totals of 37/4,918 code
-lines and 5/232 documentation lines did not reproduce under that classification
-and are superseded. The assessment at `c3216822` counted 37/4,769 code lines;
-the later commits, chiefly the before-receive harness, the acknowledgement
-trace, and this record, account for the difference.
+file is classified exactly once. The totals grew with the follow-up commits:
+37/4,924 code lines at `d7ba53e9`, 39/5,183 at `e6a48939` as the assessment
+measured, and 39/5,391 at this head, chiefly from the one-shot hook,
+exact-content capture, the acknowledgement trace, and their tests. The earlier
+37/4,918 and 5/232 figures did not reproduce under the classification and are
+superseded.
 
 The overrun is recorded rather than silently relaxed, and no file was
 reclassified to fit. It comes from the two workers' shared helpers, the

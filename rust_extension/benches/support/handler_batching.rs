@@ -38,7 +38,7 @@ use criterion::{BenchmarkId, Criterion, Throughput};
 #[path = "handler_batching_sinks.rs"]
 mod sinks;
 
-pub(crate) use sinks::{Counters, counting_file};
+pub(crate) use sinks::{Counters, SharedSink, counting_file, formatted_burst};
 
 /// Records enqueued per measured iteration.
 ///
@@ -217,7 +217,9 @@ pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
         let id = format!("records_{record_len}_bytes");
         group.bench_with_input(BenchmarkId::new("file", &id), &record_len, |b, &len| {
             b.iter_custom(|iterations| {
-                let counters = Counters::default();
+                let burst_bytes = expected_bytes(1, len) as usize;
+                let expected = formatted_burst(&build_records(RECORDS_PER_ITERATION, len));
+                let counters = Counters::capturing(burst_bytes);
                 let elapsed = time_bursts(iterations, len, || {
                     build_file_handler(&counters, batch_capacity)
                 });
@@ -231,6 +233,11 @@ pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
                     lines as u64,
                     iterations * RECORDS_PER_ITERATION as u64,
                     "the file must receive one line per completed record (writes={writes})",
+                );
+                assert_eq!(
+                    counters.captured(),
+                    expected,
+                    "the first file burst must contain exactly the formatted records",
                 );
                 // `writes` is the number of calls that survived the
                 // production buffering stack; it is reported with the byte
@@ -251,6 +258,21 @@ pub(crate) struct Drained {
     pub(crate) lines: usize,
     /// Read calls that returned data.
     pub(crate) reads: usize,
+    /// The first `capture_limit` bytes read.
+    pub(crate) capture: Vec<u8>,
+}
+
+/// Account for one read chunk's lines and captured prefix.
+fn note_chunk(drained: &mut Drained, chunk: &[u8], capture_limit: usize) {
+    drained.lines += chunk.iter().filter(|&&byte| byte == b'\n').count();
+    if drained.capture.len() >= capture_limit {
+        return;
+    }
+    let room = capture_limit - drained.capture.len();
+    let take = room.min(chunk.len());
+    if let Some(prefix) = chunk.get(..take) {
+        drained.capture.extend_from_slice(prefix);
+    }
 }
 
 /// Read until the writer closes.
@@ -258,11 +280,12 @@ pub(crate) struct Drained {
 /// A read error other than an interruption ends the drain: the benchmark has
 /// already asserted the byte and line counts it expects, and a broken pipe
 /// would fail those assertions rather than needing a second report.
-pub(crate) fn drain_reader(reader: &mut impl Read) -> Drained {
+pub(crate) fn drain_reader(reader: &mut impl Read, capture_limit: usize) -> Drained {
     let mut drained = Drained {
         bytes: 0,
         lines: 0,
         reads: 0,
+        capture: Vec::new(),
     };
     let mut buf = [0u8; 64 * 1024];
     loop {
@@ -270,9 +293,9 @@ pub(crate) fn drain_reader(reader: &mut impl Read) -> Drained {
             Ok(0) => break,
             Ok(count) => {
                 drained.bytes += count;
-                drained.lines += buf.get(..count).map_or(0, |chunk| {
-                    chunk.iter().filter(|&&byte| byte == b'\n').count()
-                });
+                if let Some(chunk) = buf.get(..count) {
+                    note_chunk(&mut drained, chunk, capture_limit);
+                }
                 drained.reads += 1;
             }
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
@@ -295,11 +318,13 @@ pub fn stream_workloads(c: &mut Criterion, batch_capacity: usize) {
         let id = format!("records_{record_len}_bytes");
         group.bench_with_input(BenchmarkId::new("stream", &id), &record_len, |b, &len| {
             b.iter_custom(|iterations| {
+                let burst_bytes = expected_bytes(1, len) as usize;
+                let expected = formatted_burst(&build_records(RECORDS_PER_ITERATION, len));
                 let (writer, mut reader) = bench_ok(
                     UnixStream::pair(),
                     "creating a socket pair for the benchmark",
                 );
-                let drain = thread::spawn(move || drain_reader(&mut reader));
+                let drain = thread::spawn(move || drain_reader(&mut reader, burst_bytes));
                 let elapsed = time_bursts(iterations, len, || {
                     build_stream_handler(writer, DefaultFormatter, batch_capacity)
                 });
@@ -315,6 +340,10 @@ pub fn stream_workloads(c: &mut Criterion, batch_capacity: usize) {
                     iterations * RECORDS_PER_ITERATION as u64,
                     "the stream must receive one line per completed record (reads={})",
                     drained.reads,
+                );
+                assert_eq!(
+                    drained.capture, expected,
+                    "the first stream burst must contain exactly the formatted records",
                 );
                 elapsed
             });
