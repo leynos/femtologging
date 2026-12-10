@@ -97,6 +97,9 @@ libraries. Use the links below to explore each topic.
 - [adrs/adr-0011-release-collection-locks-before-dropping-user-resources.md](./adrs/adr-0011-release-collection-locks-before-dropping-user-resources.md)
   - Records the rule that logger and manager locks cover collection mutation
     only, so re-entrant destructors and finalizers run with no guard held.
+- [adrs/adr-0013-level-filter-severity-bounds.md](./adrs/adr-0013-level-filter-severity-bounds.md)
+  - Records the optional minimum bound on `LevelFilterBuilder`, forming an
+    inclusive severity band with the existing maximum bound.
 - [adrs/adr-0014-per-handler-level-thresholds.md](./adrs/adr-0014-per-handler-level-thresholds.md)
   - Proposes independent producer-side thresholds, configuration scope, and
     the acceptance sequence for issue #727.
