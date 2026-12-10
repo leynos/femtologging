@@ -2,9 +2,10 @@
 
 ## Status
 
-Proposed. This record resolves the layout-specific decision requested by
-[issue #730][issue] when accepted. It makes no production change and does not
-assert that a Request for Comments (RFC) has been accepted or merged.
+Accepted — 2026-12-10. This record resolves the layout-specific decision
+requested by [issue #730][issue]. It makes no production change.
+[RFC 0002][rfc0002] is the implementation request for comments (RFC) that this
+acceptance authorizes; it is proposed, not accepted.
 
 [ADR 0012][adr0012], accepted in full on 2026-12-10, and the
 [message formatting design][message-design] specify brace layouts, and
@@ -179,7 +180,7 @@ Socket and HTTP serialization remain governed by the existing design.
 
 Maintainer acceptance of this ADR is the prerequisite for authoring the
 implementation RFC. The RFC must use the repository's next available RFC number
-and cover the following outline:
+and cover the following outline; [RFC 0002][rfc0002] does so:
 
 1. Baseline, LAY-1 through LAY-5, and the relationship to ADR 0012.
 2. Grammar, compiled representation, typed construction errors, and parser
@@ -239,12 +240,13 @@ configuration atomicity remain unverified until implementation evidence exists.
 
 ## Outstanding decisions
 
-ADR 0012's acceptance already settles the explicit subset and error policy.
-Maintainer acceptance of this record, which applies them to issue #730, is
-pending. This ADR recommends the full scope above; it does not delegate
-unresolved syntax choices to an implementer. After acceptance, the RFC receives
-separate review and acceptance before roadmap changes. Neither a draft pull
-request nor a green documentation gate satisfies those acceptance events.
+ADR 0012's acceptance already settles the explicit subset and error policy, and
+this record applying them to issue #730 was accepted on 2026-12-10.
+[RFC 0002][rfc0002] carries the remaining implementation decisions. This ADR
+recommends the full scope above; it does not delegate unresolved syntax choices
+to an implementer. The RFC receives separate review and acceptance before
+roadmap changes. Neither a draft pull request nor a green documentation gate
+satisfies those acceptance events.
 
 ## Consequences
 
@@ -265,6 +267,7 @@ request nor a green documentation gate satisfies those acceptance events.
 
 [issue]: https://github.com/leynos/femtologging/issues/730
 [adr0012]: adr-0012-message-interpolation-and-layout-styles.md
+[rfc0002]: ../rfcs/rfc-0002-explicit-brace-record-layouts.md
 [message-design]: ../message-interpolation-and-layout-design.md
 [phase35]: ../roadmap.md#35-message-arguments-and-independent-layout-styles
 [builder]: ../../rust_extension/src/config/formatter_builder.rs
