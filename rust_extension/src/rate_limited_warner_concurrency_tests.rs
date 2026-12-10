@@ -78,6 +78,8 @@ struct ScenarioBarriers {
     recorded: Option<Arc<Barrier>>,
     /// Takers and the main thread arrive while counts are held.
     held: Option<Arc<Barrier>>,
+    /// Takers and the main thread arrive after the held ledger is checked.
+    released: Option<Arc<Barrier>>,
     /// Sum of the counts held by takers at the hold barrier.
     held_total: Option<Arc<AtomicU64>>,
 }
@@ -88,6 +90,7 @@ fn scenario_barriers(saturate_first: bool) -> ScenarioBarriers {
         start: Arc::new(Barrier::new(RECORDERS + TAKERS)),
         recorded: saturate_first.then(|| Arc::new(Barrier::new(RECORDERS + TAKERS))),
         held: saturate_first.then(|| Arc::new(Barrier::new(TAKERS + 1))),
+        released: saturate_first.then(|| Arc::new(Barrier::new(TAKERS + 1))),
         held_total: saturate_first.then(|| Arc::new(AtomicU64::new(0))),
     }
 }
@@ -181,13 +184,16 @@ fn take_after_barrier(
         in_flight: None,
         held: false,
     };
-    if let (Some(held), Some(held_total)) = (barriers.held, barriers.held_total) {
+    if let (Some(held), Some(released), Some(held_total)) =
+        (barriers.held, barriers.released, barriers.held_total)
+    {
         ledger.in_flight = warner.take_pending();
         ledger.held = ledger.in_flight.is_some();
         if let Some(count) = ledger.in_flight {
             held_total.fetch_add(count, Ordering::Relaxed);
         }
         held.wait();
+        released.wait();
     }
     for round in 0..takes {
         ledger.step(round + index, &warner);
@@ -220,13 +226,15 @@ fn run_threads(
                 scope.spawn(move || take_after_barrier(index, warner, barriers, TAKES_PER_TAKER))
             })
             .collect();
-        if let (Some(produced), Some(held), Some(held_total)) = (
+        if let (Some(produced), Some(held), Some(released), Some(held_total)) = (
             produced,
             barriers.held.as_ref(),
+            barriers.released.as_ref(),
             barriers.held_total.as_ref(),
         ) {
             held.wait();
             assert_in_flight_ledger(produced, held_total, warner);
+            released.wait();
         }
         let outcomes: Vec<RecorderOutcome> = recorder_handles
             .into_iter()

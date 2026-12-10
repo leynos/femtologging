@@ -6,15 +6,17 @@
 //! They live apart from `handler_tests.rs` so both files stay within the
 //! repository's size limit.
 
-use std::cell::Cell;
-use std::rc::Rc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::handler::{
     FlushCap, PendingDrops, QueueFlushFailure, flush_handler_until, report_drops_then_acknowledge,
 };
 use crate::rate_limited_warner::RateLimitedWarner;
-use crate::sync::{Sender, bounded};
+use crate::sync::{Receiver, Sender, bounded};
+
+/// A flush marker carrying the taken count and the worker's acknowledgement.
+type FlushMarker = (Option<u64>, Sender<()>);
 
 /// Attempt one flush against a full queue with no admission budget.
 ///
@@ -49,15 +51,33 @@ fn refused_flush(warner: &RateLimitedWarner, tx: &Sender<()>) -> u64 {
 
 /// Attempt one flush against a queue with room and a live acknowledgement.
 ///
-/// The marker is processed by `report_drops_then_acknowledge`, as a handler
-/// worker would, so the returned count is the one the report callback received.
-fn accepted_flush(warner: &RateLimitedWarner, tx: &Sender<()>) -> u64 {
+/// The marker travels through the bounded queue to a worker thread, which calls
+/// `report_drops_then_acknowledge` and returns the count its report received.
+fn accepted_flush(
+    warner: &RateLimitedWarner,
+    tx: &Sender<FlushMarker>,
+    rx: Receiver<FlushMarker>,
+) -> u64 {
+    let (reported_tx, reported_rx) = bounded::<u64>(1);
+    let worker = thread::spawn(move || {
+        let (pending_drops, acknowledge) = rx
+            .recv()
+            .expect("the worker should receive the flush marker");
+        report_drops_then_acknowledge(
+            pending_drops,
+            |count| {
+                let _ = reported_tx.send(count);
+            },
+            || {
+                let _ = acknowledge.send(());
+            },
+        );
+    });
+
     let start = Instant::now();
     let deadline = start + Duration::from_millis(50);
     let mut now = || start;
     let mut cap = FlushCap::new(deadline, Duration::from_millis(50), &mut now);
-    let reported = Rc::new(Cell::new(None));
-    let reported_slot = Rc::clone(&reported);
     let outcome: Option<Result<(), QueueFlushFailure>> = flush_handler_until(
         PendingDrops::new(
             || warner.take_pending(),
@@ -65,21 +85,16 @@ fn accepted_flush(warner: &RateLimitedWarner, tx: &Sender<()>) -> u64 {
         ),
         &mut cap,
         || Some(tx.clone()),
-        move |tx, pending_drops, budget| {
-            tx.send_timeout((), budget).ok()?;
-            Some(move |_: Duration| {
-                report_drops_then_acknowledge(
-                    pending_drops,
-                    |count| reported_slot.set(Some(count)),
-                    || {},
-                );
-                Some(())
-            })
+        |tx, pending_drops, budget| {
+            let (ack_tx, ack_rx) = bounded::<()>(1);
+            tx.send_timeout((pending_drops, ack_tx), budget).ok()?;
+            Some(move |budget: Duration| ack_rx.recv_timeout(budget).ok())
         },
     );
     assert_eq!(outcome, Some(Ok(())));
-    reported
-        .get()
+    worker.join().expect("the worker should not panic");
+    reported_rx
+        .recv()
         .expect("the worker report callback must receive the accepted count")
 }
 
@@ -158,20 +173,19 @@ fn an_accepted_flush_does_not_duplicate_a_saturated_count() {
     warner.restore_drops(u64::MAX - 1);
     warner.record_drop();
 
-    let (tx, rx) = bounded::<()>(1);
-    tx.try_send(())
+    let (refuse_tx, _refuse_rx) = bounded::<()>(1);
+    refuse_tx
+        .try_send(())
         .expect("the queue should accept its one item");
     assert_eq!(
-        refused_flush(&warner, &tx),
+        refused_flush(&warner, &refuse_tx),
         u64::MAX,
         "the refused flush must carry the saturated count",
     );
 
-    // Drain the queue so the next attempt is accepted.
-    rx.try_recv()
-        .expect("the test queue should hold its one item");
+    let (marker_tx, marker_rx) = bounded::<FlushMarker>(1);
     assert_eq!(
-        accepted_flush(&warner, &tx),
+        accepted_flush(&warner, &marker_tx, marker_rx),
         u64::MAX,
         "the worker report callback must receive the saturated u64 lower bound unchanged",
     );
