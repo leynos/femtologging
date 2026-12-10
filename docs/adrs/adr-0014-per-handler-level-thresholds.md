@@ -2,10 +2,11 @@
 
 ## Status
 
-Proposed. Maintainer acceptance is pending. This record recommends a decision
-for [issue #727][issue]; it does not authorize runtime implementation. An RFC
-follows acceptance of this ADR. Phase 3 roadmap entries and dependent issues
-follow acceptance of that RFC, not merely publication of either draft.
+Accepted — 2026-12-10, as revised that day. This record decides
+[issue #727][issue]; it does not itself authorize runtime implementation.
+[RFC 0004][rfc0004] is the RFC that this acceptance authorizes. Phase 3 roadmap
+entries and dependent issues follow acceptance of that RFC, not merely
+publication of either draft.
 
 ## Date
 
@@ -247,20 +248,22 @@ The stricter Rust lint baseline and builder requirements in
 `FemtoLevel::as_str` remains the canonical spelling table; threshold parsing
 must use the fallible `FromStr` or `parse_py` path, not `parse_or_warn`, whose
 fallback to `INFO` would violate HT-5. No runtime change or new dependency is
-needed for this documentation reconciliation. The decision remains proposed;
-rebasing does not accept the ADR or authorize RFC and roadmap work.
+needed for this documentation reconciliation. Rebasing did not change the
+decision, which was accepted later, on 2026-12-10.
 
 ## Outstanding decisions
 
-Maintainer acceptance of this proposed direction and scope remains pending. The
-RFC must resolve the exact direct-call boundary and construction APIs before
-roadmap work is authorized. This record and ADR 0016 both reject raw integer
-levels and report thresholds as strings, unlike CPython. Whether Python callers
-may pass and receive stdlib integer constants such as `logging.INFO` is one
-shared question, which both RFCs must settle the same way. Neither a draft PR
-nor an automated review constitutes that acceptance.
+Maintainers accepted this direction and scope on 2026-12-10.
+[RFC 0004][rfc0004] must resolve the exact direct-call boundary and
+construction APIs before roadmap work is authorized. This record and ADR 0016
+both reject raw integer levels and report thresholds as strings, unlike
+CPython. Whether Python callers may pass and receive stdlib integer constants
+such as `logging.INFO` is one shared question, which both RFCs must settle the
+same way. Neither a draft PR nor an automated review constitutes that
+acceptance.
 
 [issue]: https://github.com/leynos/femtologging/issues/727
+[rfc0004]: ../rfcs/rfc-0004-per-handler-level-thresholds.md
 [migration]: ../picologging-migration-guide.md
 [users]: ../users-guide.md
 [filters]: adr-0003-python-stdlib-filter-parity.md
