@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0013: decline dollar layouts
+# Architectural decision record (ADR) 0024: decline dollar layouts
 
 ## Status
 
