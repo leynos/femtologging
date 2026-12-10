@@ -51,6 +51,9 @@ reference points, not claims of complete API equivalence.
 - Keep configured callback filters and their side effects on the producer.
 - Give all supported configuration front ends one threshold meaning.
 - Keep native level numbers distinct from stdlib severity numbers.
+- Match CPython handler semantics, including `NOTSET` as the default and a
+  mutable threshold, using the same vocabulary as logger thresholds (ADR 0016,
+  issue #729).
 - Preserve the existing queue, delivery, and adapter contracts.
 
 ## Proposed direction
@@ -75,10 +78,15 @@ maximum filter of `WARN` deliberately accepts nothing. No option wins by
 precedence. Configuration tooling must document this intersection; it must not
 silently rewrite or reorder the user's filter chain.
 
-The first implementation configures thresholds at construction or full
-configuration replacement. Live handler `setLevel()` mutation, incremental
-configuration, and a cross-handler atomic update operation are deferred. This
-is useful configuration parity, not full mutable stdlib Handler parity.
+Thresholds can be set at construction, by full configuration replacement, and
+at runtime through a handler `set_level()` method, matching CPython's mutable
+`Handler.setLevel()`. The producer reads a handler's threshold once, when it
+selects handlers for a record; a record already selected or queued keeps that
+routing. After `set_level()` returns, every record whose selection starts later
+observes the new value. This is the visibility guarantee that ADR 0016 requires
+of logger `set_level()`. A shared handler has one threshold, whichever loggers
+it is attached to. Incremental configuration and a cross-handler atomic update
+remain out of scope; CPython offers neither.
 
 ## Scope and requirements
 
@@ -94,6 +102,9 @@ is useful configuration parity, not full mutable stdlib Handler parity.
   runtime owner and is not mirrored in a synthetic filter.
 - **HT-5:** Omission preserves current routing. Invalid configuration fails
   before replacing the active runtime configuration.
+- **HT-6:** A runtime `set_level()` applies to every record whose handler
+  selection starts after the call returns. Queued records keep their routing,
+  and an invalid level leaves the threshold unchanged.
 
 ### Technical requirements
 
@@ -121,12 +132,18 @@ Native record numbers remain `TRACE=0`, `DEBUG=1`, `INFO=2`, `WARN=3`,
 `ERROR=4`, and `CRITICAL=5`. The selected public threshold syntax uses native
 `FemtoLevel` values in Rust and enum values or recognized names in Python.
 Dictionary and INI configuration use names. `WARNING` aliases `WARN`. Raw
-integers are rejected rather than guessed to be native or stdlib values.
+integers are rejected rather than guessed to be native or stdlib values; ADR
+0016 applies the same rule to loggers.
 
-Omitting `level` means unrestricted. The handler-specific name `NOTSET` also
-means unrestricted; it never consults an ancestor logger. It is not a new
-record severity. `TRACE` is the minimum native severity and therefore also
-accepts every native record, but remains a concrete severity.
+`NOTSET` means that the handler sets no threshold of its own, and it is the
+default when `level` is omitted, as in CPython. A handler has no parent to
+inherit from, so `NOTSET` admits every record that the logger gate passed. ADR
+0016 gives a logger's `NOTSET` the same meaning; there, a logger without a
+threshold of its own resolves its parent's. `NOTSET` is not a record severity.
+A handler exposes its configured threshold as a canonical string, `NOTSET`
+included, matching the logger `level` property. `TRACE` is the minimum native
+severity and therefore also accepts every native record, but remains a concrete
+severity.
 
 The existing outbound stdlib adapter translates native numbers to stdlib
 numbers: `DEBUG` to 10, `INFO` to 20, `WARN` to 30, `ERROR` to 40, and
@@ -158,18 +175,19 @@ the threshold rejects the record. It also makes later mutation capable of
 changing an already queued record's routing. The existing wrapped stdlib
 handler check remains an explicitly separate interoperability boundary.
 
-### Add mutable thresholds immediately
+### Configuration-time thresholds only
 
-Deferred. Shared handlers, in-flight records, and updates during callback
-execution need a documented observation point. Construction-time state avoids
-that new concurrency contract while satisfying the configuration use case.
+Rejected. An earlier draft deferred runtime mutation to avoid a new concurrency
+contract. That contract is small: the threshold is one atomic value read once
+per record at handler selection, so in-flight and queued records are unaffected
+by a later change. Deferring it would leave handlers unlike CPython's and
+unlike femtologging's own mutable logger thresholds.
 
 ## Relationship to pull request #740
 
-[PR #740][interim] is open at head `7102578da8e7b7faf013bd23f6e4bc397257cfc5`
-on 2026-12-01. It adds inclusive minimum and maximum level-filter bounds and
-rejects an inverted band within a single filter. It is not implemented in the
-baseline inspected here.
+[PR #740][interim] merged on 2026-12-02 and is recorded as ADR 0013. It adds
+inclusive minimum and maximum level-filter bounds and rejects an inverted band
+within a single filter. It was not part of the baseline inspected here.
 
 This decision supersedes the need to use a minimum filter solely to express a
 native handler's minimum threshold, once the threshold implementation ships. It
@@ -177,8 +195,7 @@ does not supersede or remove `LevelFilterBuilder.with_min_level`: explicit
 bands and ordered filter use remain valid. A band invalid within one filter
 remains an error; an empty intersection of independent valid predicates is a
 valid configuration. #740 is not a prerequisite for storing a first-class
-threshold. Its final merge state and APIs must be rechecked before the RFC and
-implementation are finalized.
+threshold. The RFC must use its merged APIs.
 
 ## Consequences and validation obligations
 
@@ -188,17 +205,18 @@ thresholds, rejected destinations, and fan-out, with the baseline and candidate
 using identical build and queue settings.
 
 Verification must cover the finite native severity matrix, rejection before
-callback side effects, sibling independence, ancestor routing, a shared
-handler, unchanged snapshots, and unchanged queue-drop accounting. Invalid
-inputs must leave active routing intact. A negative control that moves the gate
-after callbacks must fail the ordering check; one that gates the logger instead
-must fail the two-destination case. These are future implementation
-obligations, not checks passed by this documentation change.
+callback side effects, sibling independence, ancestor routing, a shared handler,
+`set_level()` racing with emission, unchanged snapshots, and unchanged
+queue-drop accounting. Invalid inputs must leave active routing intact. A
+negative control that moves the gate after callbacks must fail the ordering
+check; one that gates the logger instead must fail the two-destination case.
+These are future implementation obligations, not checks passed by this
+documentation change.
 
 ## Migration plan and acceptance sequence
 
 1. Review and accept this ADR, resolving first-class state versus filter sugar
-   and the configuration-only scope.
+   and runtime mutability.
 2. Write and accept an RFC defining APIs, state ownership, dispatch ordering,
    validation, compatibility boundaries, and verification obligations.
 3. Add a phase 3 roadmap step and file implementation tasks with dependencies.
@@ -236,8 +254,11 @@ rebasing does not accept the ADR or authorize RFC and roadmap work.
 
 Maintainer acceptance of this proposed direction and scope remains pending. The
 RFC must resolve the exact direct-call boundary and construction APIs before
-roadmap work is authorized. Neither a draft PR nor an automated review
-constitutes that acceptance.
+roadmap work is authorized. This record and ADR 0016 both reject raw integer
+levels and report thresholds as strings, unlike CPython. Whether Python callers
+may pass and receive stdlib integer constants such as `logging.INFO` is one
+shared question, which both RFCs must settle the same way. Neither a draft PR
+nor an automated review constitutes that acceptance.
 
 [issue]: https://github.com/leynos/femtologging/issues/727
 [migration]: ../picologging-migration-guide.md
