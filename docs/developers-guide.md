@@ -449,7 +449,7 @@ uvx --python 3.14 \
 The Rust extension build toolchain is pinned so local builds, CI, and the
 compatibility tests validate the same maturin and PyO3 releases:
 
-- `rust-toolchain.toml` selects the dated nightly `nightly-2026-12-02` exactly
+- `rust-toolchain.toml` selects the dated nightly `nightly-2026-12-03` exactly
   and requires `rustfmt`, `clippy`, and `rust-analyzer`. The nightly supplies
   the parallel `rustc` frontend. A floating channel is not used, because rustup
   would resolve it at install time and the toolchain would change without a
@@ -458,7 +458,7 @@ compatibility tests validate the same maturin and PyO3 releases:
   passes the usual gates before the pin moves. Install the toolchain with:
 
   ```shell
-  rustup toolchain install nightly-2026-12-02 --component rustfmt --component clippy \
+  rustup toolchain install nightly-2026-12-03 --component rustfmt --component clippy \
     --component rust-analyzer
   ```
 
@@ -1390,6 +1390,12 @@ assigns `RUSTFLAGS` decides about the frontend and the linker itself:
   `Fetch locked dependencies`. It builds into `target/loom`, so the Loom
   fingerprints, which differ for every crate, never invalidate the ordinary
   build.
+- Wheel, sdist and release builds name the stable `1.100.1` explicitly
+  (`rust-toolchain: 1.100.1` on each `maturin-action` step and
+  `toolchain: 1.100.1` on each `setup-rust` step in `build-wheels.yml`):
+  published artefacts build on a released compiler, and a stable compiler
+  rejects `-Zthreads`. The macOS and Windows wheel step assigns an empty
+  `RUSTFLAGS` too, so `.cargo/config.toml`'s `[build]` flag never reaches it.
 - Release wheel builds run in manylinux containers that carry no `mold`, so
   each Linux `maturin-action` step assigns an empty `RUSTFLAGS`, which
   displaces the Linux table. maturin-action forwards `RUST*` variables into the

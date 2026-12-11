@@ -50,6 +50,8 @@ jobs:
           maturin-version: ${{ env.MATURIN_VERSION }}
           target: ${{ matrix.target }}
           manylinux: auto
+          # Stable on purpose: published artefacts build on a released compiler, and stable rejects -Z flags.
+          rust-toolchain: 1.100.1
           before-script-linux: |
             set -euo pipefail
             command -v perl
@@ -77,6 +79,8 @@ jobs:
           maturin-version: ${{ env.MATURIN_VERSION }}
           target: ${{ matrix.target }}
           manylinux: auto
+          # Stable on purpose: published artefacts build on a released compiler, and stable rejects -Z flags.
+          rust-toolchain: 1.100.1
           container: ${{ env.MANYLINUX_AARCH64_CONTAINER }}
           before-script-linux: |
             set -euo pipefail
@@ -123,6 +127,9 @@ jobs:
       - name: Install the pinned Rust toolchain for the sdist
         if: matrix.arch == 'x86_64'
         uses: leynos/shared-actions/.github/actions/setup-rust@ff1dd759dfffc0db3459e30e833f52437ee62b57
+        with:
+          # Stable on purpose: the sdist is a published artefact, and stable rejects -Z flags.
+          toolchain: 1.100.1
       - name: Build the source distribution
         if: matrix.arch == 'x86_64'
         shell: bash
@@ -215,10 +222,16 @@ jobs:
         with:
           maturin-version: ${{ env.MATURIN_VERSION }}
           target: ${{ matrix.target }}
+          # Stable on purpose: published artefacts build on a released compiler, and stable rejects -Z flags.
+          rust-toolchain: 1.100.1
           command: build
           args: >-
             --release --out dist --manifest-path rust_extension/Cargo.toml
             --features python --interpreter 3.12 3.13 3.14
+        env:
+          # An assigned RUSTFLAGS replaces .cargo/config.toml's rustflags, so
+          # the nightly-only -Zthreads flag never reaches the stable compiler.
+          RUSTFLAGS: ""
       # A wheel that cannot install or import must not become an artefact, so
       # each wheel is probed on the runner that built it, using the CPython
       # versions installed above.
@@ -263,6 +276,9 @@ jobs:
           version: "0.13.2"
       - name: Install the Rust toolchain
         uses: leynos/shared-actions/.github/actions/setup-rust@ff1dd759dfffc0db3459e30e833f52437ee62b57
+        with:
+          # Stable on purpose: the sdist is a published artefact, and stable rejects -Z flags.
+          toolchain: 1.100.1
       - name: Verify vendored OpenSSL build tools
         shell: bash
         env:
