@@ -80,9 +80,9 @@ def _loom_clippy_inside_if_false(document: Document) -> None:
     step["run"] = (
         run_text(step)
         .replace(
-            'RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold" cargo clippy',
+            'RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold" cargo clippy',
             "if false; then\n"
-            'RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold" cargo clippy',
+            'RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold" cargo clippy',
         )
         .replace("--all-targets -- -D warnings", "--all-targets -- -D warnings; fi")
     )

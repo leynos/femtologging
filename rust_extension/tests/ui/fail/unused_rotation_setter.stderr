@@ -9,10 +9,10 @@ note: the lint level is defined here
    |
  7 | #![deny(unused_must_use)]
    |         ^^^^^^^^^^^^^^^
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _unused = ...` to ignore the resulting value without dropping it immediately
    |
-12 |     let _ = RotatingFileHandlerBuilder::new("unused_max_bytes.log").with_max_bytes(1024);
-   |     +++++++
+12 |     let _unused = RotatingFileHandlerBuilder::new("unused_max_bytes.log").with_max_bytes(1024);
+   |     +++++++++++++
 
 error: unused return value of `TimedRotatingFileHandlerBuilder::with_backup_count` that must be used
   --> tests/ui/fail/unused_rotation_setter.rs:13:5
@@ -20,7 +20,7 @@ error: unused return value of `TimedRotatingFileHandlerBuilder::with_backup_coun
 13 |     TimedRotatingFileHandlerBuilder::new("unused_backup_count.log").with_backup_count(3);
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _unused = ...` to ignore the resulting value without dropping it immediately
    |
-13 |     let _ = TimedRotatingFileHandlerBuilder::new("unused_backup_count.log").with_backup_count(3);
-   |     +++++++
+13 |     let _unused = TimedRotatingFileHandlerBuilder::new("unused_backup_count.log").with_backup_count(3);
+   |     +++++++++++++

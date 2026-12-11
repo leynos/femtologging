@@ -9,7 +9,7 @@ note: the lint level is defined here
    |
  7 | #![deny(unused_must_use)]
    |         ^^^^^^^^^^^^^^^
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _unused = ...` to ignore the resulting value without dropping it immediately
    |
-12 |     let _ = FileHandlerBuilder::new("unused_policy.log").with_overflow_policy(OverflowPolicy::Block);
-   |     +++++++
+12 |     let _unused = FileHandlerBuilder::new("unused_policy.log").with_overflow_policy(OverflowPolicy::Block);
+   |     +++++++++++++

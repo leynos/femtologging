@@ -449,15 +449,16 @@ uvx --python 3.14 \
 The Rust extension build toolchain is pinned so local builds, CI, and the
 compatibility tests validate the same maturin and PyO3 releases:
 
-- `rust-toolchain.toml` selects Rust `1.99.1` exactly and requires `rustfmt`,
-  `clippy`, and `rust-analyzer`. A floating `stable` channel is not used,
-  because rustup would resolve it at install time and the toolchain would
-  change without a commit. Dependabot's `rust-toolchain` update entry in
+- `rust-toolchain.toml` selects the dated nightly `nightly-2026-12-02` exactly
+  and requires `rustfmt`, `clippy`, and `rust-analyzer`. The nightly supplies
+  the parallel `rustc` frontend. A floating channel is not used, because rustup
+  would resolve it at install time and the toolchain would change without a
+  commit. Dependabot's `rust-toolchain` update entry in
   `.github/dependabot.yml` proposes each new release as a pull request, which
   passes the usual gates before the pin moves. Install the toolchain with:
 
   ```shell
-  rustup toolchain install 1.99.1 --component rustfmt --component clippy \
+  rustup toolchain install nightly-2026-12-02 --component rustfmt --component clippy \
     --component rust-analyzer
   ```
 
@@ -1264,17 +1265,19 @@ for the pytest and pytest-bdd pair.
 
 ## Rust build standard
 
-Development, test, lint and typecheck builds link with the `mold` linker on
-Linux. This is a default in `.cargo/config.toml`, which Cargo discovers from
-the repository root or from `rust_extension/`, so a bare `cargo build` and
-`maturin develop` get it. The default compiler driver must be GCC 12.1 or
-newer, or clang: older GCC drivers reject `-fuse-ld=mold` even when `mold` is
-installed, and a host with one sets `-Clinker=clang`. `mold` ships for Linux
-only, so the flag lives in a Linux-only target table, and macOS and Windows
-keep their platform linker. On Linux, install `mold` before building: the
-configuration names it, so a build without it fails at link time. The pin is
-the stable `1.99.1`, so the nightly-only parallel frontend flag (`-Zthreads=8`)
-is not used.
+Development, test, lint and typecheck builds use the parallel `rustc` frontend
+(`-Zthreads=8`) on every target and link with the `mold` linker on Linux. These
+are defaults in `.cargo/config.toml`, which Cargo discovers from the repository
+root or from `rust_extension/`, so a bare `cargo build` and `maturin develop`
+get them. The default compiler driver must be GCC 12.1 or newer, or clang:
+older GCC drivers reject `-fuse-ld=mold` even when `mold` is installed, and a
+host with one sets `-Clinker=clang`. `mold` ships for Linux only, so the flag
+lives in a Linux-only target table, and macOS and Windows keep their platform
+linker. On Linux, install `mold` before building: the configuration names it,
+so a build without it fails at link time. The frontend flag is nightly-only,
+which is why the pin is a dated nightly. Cargo selects one `rustflags` source
+rather than merging them, so the Linux table repeats the frontend flag that
+`[build]` carries.
 
 Every target that compiles Rust depends on `make check-build-tools`, which
 reports a missing pinned toolchain or `mold` with the command that installs it.
@@ -1367,21 +1370,21 @@ one thread per CPU, which times out several one-second worker waits on a large
 host. `TEST_THREADS=1` is the way to debug a suspected flake. See the
 [addendum to ADR-0006](adrs/adr-0006-environment-seam-taxonomy.md#addendum-tests-run-on-four-threads-2026-12-04).
 
-An assigned `RUSTFLAGS` replaces every `rustflags` source, so the file has no
-`[build] rustflags` and each build that assigns `RUSTFLAGS` decides about the
-linker itself:
+An assigned `RUSTFLAGS` replaces every `rustflags` source, so each build that
+assigns `RUSTFLAGS` decides about the frontend and the linker itself:
 
 - CI's `setup-rust` exports
-  `rustflags: '-D warnings -Clink-arg=-fuse-ld=mold'`, restating the linker
-  flag the export would otherwise displace, and installs `mold`
-  (`install-mold: 'true'`). The coverage step assigns a warning-only
-  `RUSTFLAGS` again, because the instrumented measurement excludes the
-  development linker. The compile-time UI tests (trybuild) build a nested crate
-  under `target/` that finds `.cargo/config.toml`; with the flag restated, that
-  nested build keeps the same linker as the surrounding job.
+  `rustflags: '-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold'`, restating
+  the frontend and linker flags the export would otherwise displace, and
+  installs `mold` (`install-mold: 'true'`). The coverage step assigns a
+  warning-only `RUSTFLAGS` again, because the instrumented measurement excludes
+  the parallel frontend and the development linker. The compile-time UI tests
+  (trybuild) build a nested crate under `target/` that finds
+  `.cargo/config.toml`; with the flag restated, that nested build keeps the
+  same linker as the surrounding job.
 - The scheduled `heavy-tests` workflow installs `mold` through `setup-rust`
   (`install-mold: 'true'`, `rustflags: ''`) and its three Loom steps assign
-  `RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold"`.
+  `RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold"`.
 - The pull-request `build-test` job installs `mold` through `setup-rust` and
   runs the scheduled Loom all-targets Clippy configuration as its own step after
   `Fetch locked dependencies`. It builds into `target/loom`, so the Loom
@@ -1494,10 +1497,10 @@ not promise that a seed produces the same stream across versions.
 
 ### Cranelift
 
-Exception: Cranelift is not the development-profile backend. Cranelift requires
-a nightly toolchain, and this repository pins the stable `1.99.1` (recorded
-2026-10-31, with no measurement taken on it). Revisit if the repository moves
-to a nightly pin.
+Exception: Cranelift is not the development-profile backend. The repository now
+pins a dated nightly, which would permit it, but the estate standard is LLVM
+(Cranelift is disabled estate-wide until its May 2027 review), so the default
+profile stays on LLVM.
 
 ## Frame filtering and exception-graph limits
 
@@ -2001,7 +2004,7 @@ The workflow has two Loom **model** steps, and the split is deliberate.
 Loom models" executes them under `scripts/run_loom_models.py`:
 
 ```shell
-RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold" LOOM_MAX_PREEMPTIONS=3 uv run --script \
+RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold" LOOM_MAX_PREEMPTIONS=3 uv run --script \
   scripts/run_loom_models.py --expected rust_extension/tests/heavy/loom-models.txt -- \
   cargo test --release --manifest-path rust_extension/Cargo.toml \
   --no-default-features --test heavy loom_ -- --include-ignored
@@ -2057,7 +2060,7 @@ The scheduled configuration is also a pull-request gate. `build-test` runs the
 same command before `make lint`:
 
 ```shell
-RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold" CARGO_TARGET_DIR=target/loom \
+RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold" CARGO_TARGET_DIR=target/loom \
   cargo clippy --manifest-path rust_extension/Cargo.toml \
   --no-default-features --all-targets -- -D warnings
 ```
@@ -4050,12 +4053,14 @@ described under [Coverage publication](#coverage-publication).
 An Ubicloud runner is a self-hosted just-in-time runner, so GitHub's six-hour
 cap for hosted jobs does not bound it and a hung job would hold a billable
 runner. Every job whose `runs-on` can select Ubicloud therefore states its own
-`timeout-minutes`, twice a measured warm Ubicloud run. `build-test` is at 60
-minutes: warm `standard-4` runs reached 37 minutes (run 44118816542), the
-`3.12` lane additionally builds a release wheel for `make check-api-boundary`,
-and the Loom all-targets Clippy compiles every target again under `--cfg loom`
-into its own cold `target/loom`, which pushed every leg past the former
-40-minute ceiling (run 45275965962).
+`timeout-minutes`, twice a measured warm Ubicloud run. `build-test` is at 90
+minutes: warm `standard-4` runs reached 37 minutes (run 44118816542), a cold
+run after a toolchain move needed over an hour (run 48804333421, cancelled at
+the former 60-minute ceiling with nothing cached), the `3.12` lane additionally
+builds a release wheel for `make check-api-boundary`, and the Loom all-targets
+Clippy compiles every target again under `--cfg loom` into its own cold
+`target/loom`, which pushed every leg past the former 40-minute ceiling (run
+45275965962).
 
 The uv cache is the caller's. `generate-coverage` is given
 `cache-provider: external`, because its own uv cache is keyed on the operating

@@ -98,13 +98,14 @@ def test_the_linux_table_carries_mold_and_nothing_else_names_it() -> None:
     assert not any(
         "mold" in str(flag) for source in other_sources for flag in source
     ), "mold ships for Linux only, so no other rustflags source may name it"
-    assert "unstable" not in config, "a stable pin cannot read an [unstable] table"
 
 
-def test_the_pin_is_stable() -> None:
-    """The native metadata key and the parallel frontend need a nightly pin."""
+def test_the_pin_is_a_dated_nightly() -> None:
+    """The parallel frontend needs a nightly, and a date keeps builds repeatable."""
     channel = _load("rust-toolchain.toml")["toolchain"]["channel"]
-    assert not channel.startswith("nightly"), f"expected a stable pin, found {channel}"
+    assert re.fullmatch(r"nightly-\d{4}-\d{2}-\d{2}", channel), (
+        f"expected a dated nightly pin, found {channel}"
+    )
 
 
 def test_development_profile_keeps_the_build_footprint_settings() -> None:

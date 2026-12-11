@@ -74,7 +74,8 @@ def _compile_flags_after_separator(document: Document) -> None:
     found = job(document, HEAVY_JOB)
     step = named_step(found, COMPILE_STEP, subject=HEAVY_JOB)
     step["run"] = (
-        'RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold" cargo test --release '
+        'RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold" '
+        "cargo test --release "
         "--manifest-path rust_extension/Cargo.toml --no-default-features "
         "-- --test heavy --no-run"
     )
@@ -114,7 +115,7 @@ def _compile_step_null_flags(document: Document) -> None:
     found["env"] = {"RUSTFLAGS": "--cfg loom"}
     step = named_step(found, COMPILE_STEP, subject=HEAVY_JOB)
     step["run"] = run_text(step).replace(
-        'RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold" ', ""
+        'RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold" ', ""
     )
     step["env"] = {"RUSTFLAGS": None}
 

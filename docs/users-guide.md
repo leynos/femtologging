@@ -56,7 +56,11 @@ The same requirement keeps working once 0.2.0 itself is released.
 If no pre-built wheel matches the platform, the installer compiles the Rust
 extension from source with [maturin](https://maturin.rs/), which needs `rustc`
 and `cargo` from the [Rust toolchain](https://www.rust-lang.org/tools/install)
-on `PATH`. A checkout of the repository can also be built directly:
+on `PATH`. The source distribution carries neither `rust-toolchain.toml` nor
+`.cargo/config.toml`, so it builds with whichever toolchain you have. A
+checkout of the repository can also be built directly; it selects the pinned
+nightly through `rust-toolchain.toml`, which `rustup` installs on first use,
+and on Linux it links with `mold`:
 
 <!-- tested-example: guide-install-source -->
 ```bash

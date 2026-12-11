@@ -72,8 +72,9 @@ def test_heavy_workflow_delegates_the_standard_clippy_matrix() -> None:
         "heavy-tests must retain only its separate Loom Clippy invocation"
     )
     assert (
-        'RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold" cargo clippy --manifest-path '
-        "rust_extension/Cargo.toml --no-default-features --all-targets -- -D warnings"
+        'RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold" '
+        "cargo clippy --manifest-path rust_extension/Cargo.toml "
+        "--no-default-features --all-targets -- -D warnings"
     ) in normalized_run, "the separate Loom Clippy command must retain its flags"
 
 
@@ -174,7 +175,7 @@ def _tolerated_on_every_leg(document: Workflow) -> None:
 def _split_across_lines(document: Workflow) -> None:
     """Put the assignment on its own line, so the shell runs it separately."""
     loom_step(document)["run"] = (
-        'RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold"\n'
+        'RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold"\n'
         "cargo clippy --manifest-path rust_extension/Cargo.toml "
         "--no-default-features --all-targets -- -D warnings"
     )

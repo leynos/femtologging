@@ -43,7 +43,7 @@ _REQUIRED_FORMATTER_COMMANDS: tuple[str, ...] = (
     "cargo fmt --manifest-path rust_extension/Cargo.toml -- --check",
     "make lint-rust-clippy",
     (
-        'RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold" cargo clippy '
+        'RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold" cargo clippy '
         "--manifest-path rust_extension/Cargo.toml --no-default-features "
         "--all-targets -- -D warnings"
     ),
