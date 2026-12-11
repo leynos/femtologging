@@ -5,8 +5,9 @@
 Accepted — 2026-12-10, in full. The message-interpolation half was accepted
 earlier and is implemented in roadmap task 3.5.1. This acceptance extends to
 the record-layout, configuration-wiring, and network-handler parts. Those parts
-remain unimplemented: roadmap tasks 3.5.3–3.5.9 deliver them, and nothing in
-this record describes them as released. Original context, for
+remain unimplemented except for the percent `format` and `datefmt` wiring in
+`basicConfig()` recorded in the addendum; roadmap tasks 3.5.3–3.5.9 deliver the
+rest, and no other part described here is released. Original context, for
 [issue #697][issue]: this decision did not make message arguments available in
 0.2.0-beta1.
 
