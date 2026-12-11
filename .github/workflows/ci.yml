@@ -35,9 +35,11 @@ jobs:
     # builds a release wheel for the API-boundary check. The Loom all-targets
     # Clippy then compiles every target again under `--cfg loom` into its own
     # cold `target/loom`, and the first pull requests with that gate reached
-    # the old 40-minute ceiling on every leg (run 45275965962). Sixty minutes
-    # leaves room for the cold Loom build and its first cache fill.
-    timeout-minutes: 60
+    # the old 40-minute ceiling on every leg (run 45275965962). The first run
+    # after a toolchain move rebuilds everything cold: the move to the pinned
+    # nightly needed over an hour (run 48804333421, cancelled at 60 minutes
+    # with nothing cached), so the ceiling is ninety.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
