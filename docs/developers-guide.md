@@ -4056,11 +4056,11 @@ runner. Every job whose `runs-on` can select Ubicloud therefore states its own
 `timeout-minutes`, twice a measured warm Ubicloud run. `build-test` is at 90
 minutes: warm `standard-4` runs reached 37 minutes (run 44118816542), a cold
 run after a toolchain move needed over an hour (run 48804333421, cancelled at
-the former 60-minute ceiling with nothing cached), the
-`3.12` lane additionally builds a release wheel for `make check-api-boundary`,
-and the Loom all-targets Clippy compiles every target again under `--cfg loom`
-into its own cold `target/loom`, which pushed every leg past the former
-40-minute ceiling (run 45275965962).
+the former 60-minute ceiling with nothing cached), the `3.12` lane additionally
+builds a release wheel for `make check-api-boundary`, and the Loom all-targets
+Clippy compiles every target again under `--cfg loom` into its own cold
+`target/loom`, which pushed every leg past the former 40-minute ceiling (run
+45275965962).
 
 The uv cache is the caller's. `generate-coverage` is given
 `cache-provider: external`, because its own uv cache is keyed on the operating
