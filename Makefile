@@ -427,6 +427,8 @@ test: check-build-tools build makeutil lint-rust-clippy loom-runner-test feature
 	# Nothing executed them before, and three test-helper examples named
 	# variables that were never bound. An example nobody runs is a comment
 	# that looks like evidence.
+	# Serial, as in the coverage lanes: the stack-info snapshot records pytest's own
+	# call stack, and an xdist worker replaces it with execnet frames.
 	FEMTOLOGGING_EXPECT_TEST_UTIL=1 UV_CONFIG_FILE=$(CURDIR)/.github/uv-test-util.toml uv run --locked pytest -v --doctest-modules
 
 check-api-boundary: build ## Verify production builds withhold test-only APIs

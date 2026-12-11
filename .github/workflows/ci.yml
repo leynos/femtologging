@@ -229,6 +229,15 @@ jobs:
           cargo-manifest: rust_extension/Cargo.toml
           with-default-features: false
           features: python,test-util
+          # Serial pytest, as before generate-coverage grew pytest-workers:
+          # the stack-info snapshot records pytest's own call stack, and
+          # an xdist worker replaces it with execnet frames. Re-tested on
+          # 2026-12-11 with the default `auto`: only
+          # tests/steps/test_stack_info_steps.py::
+          # test_log_with_stack_infotrue_includes_call_stack failed (1 of
+          # 2627), and the frame helper keeps unrecognized `<string>` frames
+          # on purpose (tests/steps/test_external_stack_frames.py).
+          pytest-workers: ''
           # The pull request measures coverage for its own ratchet check and
           # nothing else: it neither publishes the report nor contacts
           # CodeScene. Main owns both, in coverage-main.yml, and the workflow

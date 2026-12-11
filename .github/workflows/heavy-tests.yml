@@ -120,6 +120,8 @@ jobs:
           RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold" cargo clippy --manifest-path rust_extension/Cargo.toml \
             --no-default-features --all-targets -- -D warnings
           uv run --script scripts/run_cargo_feature_tests.py
+          # Serial: the stack-info snapshot records pytest's own call stack, and an
+          # xdist worker replaces it with execnet frames (see ci.yml).
           uv run --locked pytest -q
       # Executing the models is separate from compiling them, and the split is
       # the point: a green compile step says the models type-check and nothing
