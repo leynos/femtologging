@@ -11,8 +11,8 @@ This is the implementation contract for
 and [Bounds and failure model](#bounds-and-failure-model), is implemented
 (roadmap task 3.5.1) in `rust_extension/src/message_interpolation/`. The
 sections on brace *record layouts*, configuration reachability, and
-network-handler restrictions remain proposals for roadmap tasks 3.5.3–3.5.9 and
-are not implemented.
+network-handler restrictions are accepted design (ADR 0012, accepted
+2026-12-10) for roadmap tasks 3.5.3–3.5.9, and are not yet implemented.
 
 Message interpolation produces the record's `message`. Record layout later
 combines that text with logger name, level, time, and structured fields.
@@ -24,7 +24,7 @@ This distinction also applies here.
 Extend `log`, `debug`, `info`, `warning`, `error`, `critical`, and `exception`
 with positional arguments and a keyword-only `message_style`, defaulting to
 `"%"`. Preserve existing positional-only parameters, keyword options, aliases,
-and return types. The proposed general signature is:
+and return types. The general signature is:
 
 ```python
 logger.log(level, message, /, *args, message_style="%",
@@ -49,7 +49,7 @@ examples:
 | `logger.info("{user}", {"user": "Ada"}, message_style="{")` | `Ada`                |
 | `logger.info("100% ready; {}")`                             | `100% ready; {}`     |
 
-*Table 1: Proposed message syntax, independent of record layout.*
+*Table 1: Message syntax, independent of record layout.*
 
 ### Percent and brace semantics
 
@@ -112,7 +112,7 @@ module-level convenience functions.
 5. Construct the record and run logger filters in their existing order.
    Exception/stack capture remains deferred until immediately before the first
    traceback-inspecting filter. Message interpolation is already complete; this
-   proposal does not reuse `inspects_traceback()` as a message capability.
+   design does not reuse `inspects_traceback()` as a message capability.
 6. Produce the existing synchronous default rendering, apply handler filters
    and their snapshots, and attempt non-blocking dispatch. Preserve
    propagation, handler levels, queue-drop accounting, and return semantics. A
@@ -145,14 +145,14 @@ New interpolation and non-string-message paths use these fixed initial limits:
 | Error detail retained      | None; only fixed text and integer counters.                                          |
 | Nested message conversion  | One active conversion per caller thread; recursive attempts are counted and dropped. |
 
-*Table 2: Proposed retained-data and entry bounds.*
+*Table 2: Retained-data and entry bounds.*
 
 The no-argument `str` path preserves the existing complete string without a new
 limit. This exception is necessary for additive compatibility; it means the
-proposal does not impose a global record-size bound. A non-string message with
-no arguments is converted once and its result is truncated to the message
-limit, without treating it as a template. For an interpolated call, an
-oversized converted template fails instead of being truncated into new syntax.
+design does not impose a global record-size bound. A non-string message with no
+arguments is converted once and its result is truncated to the message limit,
+without treating it as a template. For an interpolated call, an oversized
+converted template fails instead of being truncated into new syntax.
 
 The implementation must use the pre-approved `bytebudget` crate for byte
 accounting in this boundary: `ByteCount` for checked byte quantities and
@@ -274,7 +274,7 @@ capability contract.
 `extra` retains its existing key/value validation, limits, precedence, reserved
 names, and enrichment behaviour. A message mapping is never merged into it.
 Structured fields are independently selected by layouts and transports. No new
-record fields or reserved `extra` names are necessary for this proposal.
+record fields or reserved `extra` names are necessary for this design.
 
 `StdlibHandlerAdapter` continues to construct
 `LogRecord(msg=final_text, args=(), …)`. Consequently, `getMessage()` returns
@@ -286,10 +286,10 @@ aggregation in third-party handlers is not provided by this contract.
 
 ## Existing percent layout contract
 
-This proposal preserves the existing percent record-layout language. It does
-not expand it to the Python percent operator used for message interpolation.
-The distinction is intentional: extending layouts would reinterpret strings
-that currently render literally and would require a separate migration choice.
+This design preserves the existing percent record-layout language. It does not
+expand it to the Python percent operator used for message interpolation. The
+distinction is intentional: extending layouts would reinterpret strings that
+currently render literally and would require a separate migration choice.
 
 - Built-in fields remain `name`, `levelname`, `levelno`, `message`, and
   `asctime` and take precedence over record key-values. Other names are looked
@@ -450,8 +450,8 @@ Today the shipped percent renderer and the builder's internal `build()` are
 Python-feature-gated, as is runtime configuration application. Rust-only
 callers can declare formatter definitions and attach custom formatter
 implementations, but cannot construct the shipped percent renderer through the
-public builder. This proposal makes native layout construction reachable
-without expanding the Python manager into a second global Rust runtime:
+public builder. This design makes native layout construction reachable without
+expanding the Python manager into a second global Rust runtime:
 
 - Make `FormatterBuilder::build()` a public, feature-independent operation
   returning `Result<SharedFormatter, LayoutBuildError>` for either style. Export
@@ -469,7 +469,7 @@ without expanding the Python manager into a second global Rust runtime:
 - Keep Python runtime configuration application feature-gated, but make it
   consume the same compiled-map operation. Python callable adapters remain
   behind the Python feature. Removing a guard from the whole configuration
-  module is not the proposed implementation.
+  module is not the specified implementation.
 - Retain `format_string()` and `datefmt_string()` as public declaration
   inspection APIs, with native tests for defaults and configured values. Lack
   of in-repository callers is not evidence that downstream callers do not use
@@ -609,7 +609,7 @@ baselines, report both caller and drained costs, then enforce the corresponding
 with a separately labelled, semantically equivalent caller-preformatted case
 that includes that formatting cost; do not claim a speedup over `TypeError`.
 Test filter rejection and saturation explicitly to expose the eager trade-off.
-Performance results may require revisiting the proposal; they may not silently
+Performance results may require revisiting this design; they may not silently
 change its ownership or failure semantics.
 
 [^1]: [Python logging reference](https://docs.python.org/3.14/library/logging.html#logging.Formatter).

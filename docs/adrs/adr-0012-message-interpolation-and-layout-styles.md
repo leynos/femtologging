@@ -207,5 +207,20 @@ message-argument work described above. `style`, `filemode`, `encoding`, and
 `errors` remain unsupported, and combining `format` or `datefmt` with
 caller-supplied `handlers` raises `ValueError` before the root logger changes.
 
+## Addendum — 2026-12-10: full acceptance
+
+The maintainer accepted this record in full on 2026-12-10. The
+message-interpolation half was already accepted and is implemented in roadmap
+task 3.5.1. Acceptance now extends to the record-layout, configuration-wiring,
+and network-handler parts. Those parts remain unimplemented except for the
+percent `format` and `datefmt` wiring in `basicConfig()` recorded in the
+2026-12-01 addendum; roadmap tasks 3.5.3–3.5.9 deliver the rest, and no other
+part described here is released.
+
+This addendum supersedes the Status sentence that the record-layout,
+configuration-wiring, and network-handler parts "remain proposed", and the
+Outstanding decisions sentence that maintainer acceptance "is pending". The
+rest of the record stands.
+
 [issue]: https://github.com/leynos/femtologging/issues/697
 [design]: ../message-interpolation-and-layout-design.md

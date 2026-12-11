@@ -272,7 +272,8 @@ Deliver familiar Python message arguments while retaining owned worker records.
 Measure the caller-side cost before considering deferred conversion. The
 [message formatting design](./message-interpolation-and-layout-design.md) and
 [ADR 0012](./adrs/adr-0012-message-interpolation-and-layout-styles.md) define
-the proposed contract; these tasks do not describe released functionality.
+the accepted contract; unchecked tasks may include functionality already
+released in part, but are not complete.
 
 - [x] 3.5.1. Implement the bounded Python message interpolation boundary with
   percent positional/mapping arguments, non-string messages, and explicit brace
