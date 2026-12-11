@@ -9,7 +9,7 @@ note: the lint level is defined here
    |
  7 | #![deny(unused_must_use)]
    |         ^^^^^^^^^^^^^^^
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _ = ...` to ignore the value
    |
 12 |     let _ = SocketHandlerBuilder::new().with_capacity(16);
    |     +++++++
@@ -20,7 +20,7 @@ error: unused return value of `HTTPHandlerBuilder::with_json_format` that must b
 13 |     HTTPHandlerBuilder::new().with_json_format();
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _ = ...` to ignore the value
    |
 13 |     let _ = HTTPHandlerBuilder::new().with_json_format();
    |     +++++++

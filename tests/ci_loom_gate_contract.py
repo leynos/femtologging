@@ -40,7 +40,7 @@ CI_JOB: typ.Final = "build-test"
 #: The gate's step name and the scheduled command it must run verbatim.
 CI_LOOM_CLIPPY_STEP: typ.Final = "Loom all-targets Clippy"
 LOOM_CLIPPY_COMMAND: typ.Final = (
-    'RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold" cargo clippy '
+    'RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold" cargo clippy '
     "--manifest-path rust_extension/Cargo.toml --no-default-features "
     "--all-targets -- -D warnings"
 )

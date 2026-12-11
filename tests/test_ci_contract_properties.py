@@ -100,7 +100,7 @@ def _formatter_job(run: str) -> Job:
 _BASE_SCRIPT: typ.Final[str] = (
     "cargo fmt --manifest-path rust_extension/Cargo.toml -- --check\n"
     "make lint-rust-clippy\n"
-    'RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold" cargo clippy '
+    'RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold" cargo clippy '
     "--manifest-path rust_extension/Cargo.toml --no-default-features "
     "--all-targets -- -D warnings\n"
     "uv run --locked pytest -q\n"

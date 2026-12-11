@@ -247,10 +247,12 @@ impl Worker {
     fn flush_connection(&mut self) -> io::Result<()> {
         match self.connection.as_mut() {
             Some(conn) => {
-                let result = self.signal.clamp(self.config.write_timeout).map_or_else(
-                    || Ok(()),
-                    |timeout| conn.set_write_timeout(timeout).and_then(|_| conn.flush()),
-                );
+                let result = self
+                    .signal
+                    .clamp(self.config.write_timeout)
+                    .map_or(Ok(()), |timeout| {
+                        conn.set_write_timeout(timeout).and_then(|_| conn.flush())
+                    });
                 if result.is_err() {
                     self.connection = None;
                 }

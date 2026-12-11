@@ -207,50 +207,6 @@ pub(crate) fn ensure_filter_ids_resolved(filter_ids: &[String]) -> Result<(), Ha
     }
 }
 
-#[cfg(test)]
-mod tests {
-    //! Tests for the shared builder state helpers.
-
-    use super::*;
-
-    #[test]
-    fn set_capacity_stores_non_zero_value() {
-        let mut builder = CommonBuilder::default();
-        builder.set_capacity(32);
-
-        let stored = builder
-            .capacity
-            .expect("set_capacity must store a NonZeroUsize for non-zero input");
-        assert_eq!(stored.get(), 32);
-        assert!(
-            builder.capacity_set,
-            "set_capacity must mark capacity as configured"
-        );
-    }
-
-    #[test]
-    fn set_capacity_zero_is_reported_invalid() {
-        let mut builder = CommonBuilder::default();
-        builder.set_capacity(0);
-
-        assert!(
-            builder.capacity.is_none(),
-            "zero capacity must not store a value"
-        );
-        assert!(
-            builder.capacity_set,
-            "zero capacity must record that configuration was attempted"
-        );
-        let err = builder
-            .is_capacity_valid()
-            .expect_err("zero capacity must be rejected during validation");
-        assert!(matches!(
-            err,
-            HandlerBuildError::InvalidConfig(message) if message == "capacity must be greater than zero"
-        ));
-    }
-}
-
 /// Maintains handler construction and delivery contracts so configuration is validated before asynchronous runtime state is published.
 #[derive(Clone, Debug)]
 pub(crate) struct FileLikeBuilderState {
@@ -368,5 +324,49 @@ impl FileLikeBuilderState {
     /// Expose the configured formatter identifier, if any.
     pub(crate) const fn formatter(&self) -> Option<&FormatterConfig> {
         self.common.formatter.as_ref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Tests for the shared builder state helpers.
+
+    use super::*;
+
+    #[test]
+    fn set_capacity_stores_non_zero_value() {
+        let mut builder = CommonBuilder::default();
+        builder.set_capacity(32);
+
+        let stored = builder
+            .capacity
+            .expect("set_capacity must store a NonZeroUsize for non-zero input");
+        assert_eq!(stored.get(), 32);
+        assert!(
+            builder.capacity_set,
+            "set_capacity must mark capacity as configured"
+        );
+    }
+
+    #[test]
+    fn set_capacity_zero_is_reported_invalid() {
+        let mut builder = CommonBuilder::default();
+        builder.set_capacity(0);
+
+        assert!(
+            builder.capacity.is_none(),
+            "zero capacity must not store a value"
+        );
+        assert!(
+            builder.capacity_set,
+            "zero capacity must record that configuration was attempted"
+        );
+        let err = builder
+            .is_capacity_valid()
+            .expect_err("zero capacity must be rejected during validation");
+        assert!(matches!(
+            err,
+            HandlerBuildError::InvalidConfig(message) if message == "capacity must be greater than zero"
+        ));
     }
 }

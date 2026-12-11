@@ -70,15 +70,16 @@ jobs:
       - name: Install rust
         # restate the development standard: an exported RUSTFLAGS replaces the
         # repository's rustflags, so `-D warnings` alone would silently drop
-        # the Linux mold default from every Rust step in this job. The
-        # coverage step below assigns a warning-only RUSTFLAGS again, because
-        # the measurement route deliberately excludes the development linker.
+        # the parallel frontend and the Linux mold default from every Rust step
+        # in this job. The coverage step below assigns a warning-only
+        # RUSTFLAGS again, because the measurement route deliberately excludes
+        # the development standard.
         # install-mold also serves the compile-time UI tests (trybuild), whose
         # nested crate finds .cargo/config.toml.
         uses: leynos/shared-actions/.github/actions/setup-rust@8e6a325765ba382691d1b1c65fcccf1fc1d1b00c
         with:
           install-mold: 'true'
-          rustflags: '-D warnings -Clink-arg=-fuse-ld=mold'
+          rustflags: '-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold'
       - name: Cache ~/.cargo and target/
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
@@ -150,7 +151,7 @@ jobs:
         # ordinary build.
         env:
           CARGO_TARGET_DIR: target/loom
-        run: RUSTFLAGS="--cfg loom -C link-arg=-fuse-ld=mold" cargo clippy --manifest-path rust_extension/Cargo.toml --no-default-features --all-targets -- -D warnings
+        run: RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold" cargo clippy --manifest-path rust_extension/Cargo.toml --no-default-features --all-targets -- -D warnings
       - name: Lint
         run: make lint
       - name: Dead-code gate
