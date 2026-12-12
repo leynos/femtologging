@@ -454,8 +454,10 @@ compatibility tests validate the same maturin and PyO3 releases:
   the parallel `rustc` frontend. A floating channel is not used, because rustup
   would resolve it at install time and the toolchain would change without a
   commit. Dependabot's `rust-toolchain` update entry in
-  `.github/dependabot.yml` proposes each new release as a pull request, which
-  passes the usual gates before the pin moves. Install the toolchain with:
+  `.github/dependabot.yml` runs weekly on Thursday at 09:00 UTC and proposes
+  the Thursday-dated nightly as a pull request, which passes the usual gates
+  before the pin moves. Merge it only when its date is a Thursday and CI is
+  green. Install the toolchain with:
 
   ```shell
   rustup toolchain install nightly-2026-12-03 --component rustfmt --component clippy \
