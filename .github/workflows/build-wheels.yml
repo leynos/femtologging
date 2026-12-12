@@ -126,7 +126,7 @@ jobs:
           enable-cache: true
       - name: Install the pinned Rust toolchain for the sdist
         if: matrix.arch == 'x86_64'
-        uses: leynos/shared-actions/.github/actions/setup-rust@ff1dd759dfffc0db3459e30e833f52437ee62b57
+        uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
         with:
           # Stable on purpose: the sdist is a published artefact, and stable rejects -Z flags.
           toolchain: 1.100.1
@@ -275,7 +275,7 @@ jobs:
         with:
           version: "0.13.2"
       - name: Install the Rust toolchain
-        uses: leynos/shared-actions/.github/actions/setup-rust@ff1dd759dfffc0db3459e30e833f52437ee62b57
+        uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
         with:
           # Stable on purpose: the sdist is a published artefact, and stable rejects -Z flags.
           toolchain: 1.100.1
