@@ -152,7 +152,8 @@ jobs:
           cargo-manifest: rust_extension/Cargo.toml
           with-default-features: false
           features: python,test-util
-          # Serial pytest, in step with ci.yml's coverage step, which gives the
+          # Serial pytest until https://github.com/leynos/femtologging/issues/773
+          # is fixed, in step with ci.yml's coverage step, which gives the
           # reason: the stack-info snapshot records pytest's own call stack, and
           # an xdist worker replaces it with execnet frames.
           pytest-workers: ''
