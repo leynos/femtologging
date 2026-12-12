@@ -149,6 +149,9 @@ libraries. Use the links below to explore each topic.
 - [adrs/adr-0020-foreign-handler-compatibility.md](./adrs/adr-0020-foreign-handler-compatibility.md)
   - Proposes an explicit picologging handler adapter, with caller-capture and
     asynchronous execution requirements gated on ADR and RFC acceptance.
+- [adrs/adr-0021-retain-closed-log-levels.md](./adrs/adr-0021-retain-closed-log-levels.md)
+  - Assesses custom levels against CPython and picologging, recommending
+    retention of the closed level set until a concrete need is established.
 
 ## Logging Architecture
 
