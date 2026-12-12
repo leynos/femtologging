@@ -97,3 +97,27 @@ def test_every_published_artefact_build_names_stable_and_drops_the_flags() -> No
                 toolchain = str(settings.get("toolchain", ""))
                 assert toolchain == RELEASED_TOOLCHAIN, f"{name}: not stable"
     assert seen == 5, f"expected five artefact toolchain steps, saw {seen}"
+
+
+def _rustflag_values(document: dict[str, typ.Any]) -> list[tuple[str, str]]:
+    """Return every ``(where, value)`` that could set rustflags in a workflow."""
+    found = [("workflow env", str((document.get("env") or {}).get("RUSTFLAGS", "")))]
+    for job_id, body in document["jobs"].items():
+        found.append((
+            f"{job_id} env",
+            str((body.get("env") or {}).get("RUSTFLAGS", "")),
+        ))
+        for step in job_steps(document, job_id):
+            name = f"{job_id}: {step.get('name')}"
+            found.extend([
+                (name, str((step.get("env") or {}).get("RUSTFLAGS", ""))),
+                (name, str((step.get("with") or {}).get("rustflags", ""))),
+            ])
+    return found
+
+
+def test_no_wheel_or_sdist_rustflags_source_carries_a_nightly_flag() -> None:
+    """No workflow, job, step env or setup-rust input can hand ``-Z`` to stable."""
+    document = load_workflow(WHEEL_WORKFLOW)
+    offenders = [where for where, value in _rustflag_values(document) if "-Z" in value]
+    assert not offenders, f"nightly-only flags reach stable builds: {offenders}"
