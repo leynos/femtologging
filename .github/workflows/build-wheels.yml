@@ -410,6 +410,9 @@ jobs:
           PROBE_PATH: ${{ github.workspace }}/scripts/release_wheel_probe.py
           WHEEL_RUNNER_TEMP: ${{ runner.temp }}
           UV_BUILD_CONSTRAINT: ${{ github.workspace }}/.github/maturin-build-constraints.txt
+          # uv builds in a directory outside the workspace, where setup-rust's
+          # directory override does not apply, so name stable here as well.
+          RUSTUP_TOOLCHAIN: 1.100.1
         run: |
           set -euo pipefail
           scratch_dir=$(mktemp -d "${WHEEL_RUNNER_TEMP}/femtologging-sdist-rebuild.XXXXXX")

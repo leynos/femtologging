@@ -59,30 +59,41 @@ def test_the_coverage_step_keeps_only_the_warning_flag() -> None:
     assert flags == "-D warnings", f"the coverage step must not take the flags: {flags}"
 
 
+RELEASED_TOOLCHAIN = "1.100.1"
+WHEEL_WORKFLOW = ROOT / ".github" / "workflows" / "build-wheels.yml"
+
+
+def test_the_sdist_rebuild_names_stable_outside_the_workspace() -> None:
+    """The rebuild builds outside the workspace, so its step names stable itself."""
+    document = load_workflow(WHEEL_WORKFLOW)
+    rebuild = [
+        step
+        for step in job_steps(document, "verify-wheel-install")
+        if str(step.get("name", "")).startswith("Rebuild the sdist")
+    ]
+    assert len(rebuild) == 1, "expected one sdist rebuild step"
+    named = (rebuild[0].get("env") or {}).get("RUSTUP_TOOLCHAIN")
+    assert named == RELEASED_TOOLCHAIN, "sdist rebuild must name stable"
+
+
 def test_every_published_artefact_build_names_stable_and_drops_the_flags() -> None:
     """Wheel and sdist steps pin stable, and none can inherit ``-Zthreads``."""
-    document = load_workflow(ROOT / ".github" / "workflows" / "build-wheels.yml")
-    pinned = tomllib.loads((ROOT / "rust-toolchain.toml").read_text("utf-8"))
-    channel = pinned["toolchain"]["channel"]
-    assert channel.startswith("nightly-"), "the repository pin is a nightly"
+    document = load_workflow(WHEEL_WORKFLOW)
     seen = 0
     for job_id in document["jobs"]:
         for step in job_steps(document, job_id):
             uses = str(step.get("uses", ""))
             settings = step.get("with", {}) or {}
+            name = step.get("name")
             if "maturin-action" in uses:
                 seen += 1
                 toolchain = str(settings.get("rust-toolchain", ""))
-                name = step.get("name")
-                assert toolchain, f"{name}: maturin-action must name a toolchain"
-                assert not toolchain.startswith("nightly"), f"{name}: not stable"
+                assert toolchain == RELEASED_TOOLCHAIN, f"{name}: not stable"
                 flags = (step.get("env") or {}).get("RUSTFLAGS")
-                assert flags is not None, f"{step.get('name')}: RUSTFLAGS unset"
-                assert not flags, f"{step.get('name')}: RUSTFLAGS must be empty"
+                assert flags is not None, f"{name}: RUSTFLAGS unset"
+                assert not flags, f"{name}: RUSTFLAGS must be empty"
             if "setup-rust" in uses:
                 seen += 1
                 toolchain = str(settings.get("toolchain", ""))
-                name = step.get("name")
-                assert toolchain, f"{name}: setup-rust must name a toolchain"
-                assert not toolchain.startswith("nightly"), f"{name}: not stable"
+                assert toolchain == RELEASED_TOOLCHAIN, f"{name}: not stable"
     assert seen == 5, f"expected five artefact toolchain steps, saw {seen}"
