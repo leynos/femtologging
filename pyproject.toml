@@ -36,7 +36,7 @@ dev = [
     "hypothesis>=6.135,<7",
     # The lint contract tests parse the CI workflows.
     "pyyaml>=6.0.3,<7",
-    "pytest==9.1.1",
+    "pytest==9.2.0",
     "pytest-timeout",
     "pytest-bdd==9.0.0",
     "syrupy",
@@ -44,7 +44,7 @@ dev = [
     "maturin[patchelf]==1.13.3",
     # Bounded caller-cost experiment for the message boundary. Development
     # only; pinned so a measurement is reproducible across runs.
-    "pyperf==2.10.0",
+    "pyperf==2.11.0",
     "pytest-xdist",
 ]
 
