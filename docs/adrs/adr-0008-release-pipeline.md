@@ -80,15 +80,17 @@ the workflow's `MATURIN_VERSION`, keeping their backend aligned with the wheel
 builder. Python 3.15, free-threaded and Windows arm64 wheels are not in this
 matrix.
 
-Linux builds and wheel verification use the existing `ubicloud-standard-4` lane
-for release tags only. Every pull request, including those from forks and
-Dependabot, and every other trigger use `ubuntu-latest` instead: neither job is
-on the critical path and neither feeds a cache the pull-request lanes restore
-(the sdist step's uv cache is a GitHub cache on the hosted pool), so the larger
-runner buys nothing, and untrusted pull-request code never executes on
-Ubicloud. The release build therefore trusts that runner service to produce the
-uploaded files; the hosted attestation job records the artefact digests but
-does not independently prove the build runner's integrity.
+Linux builds and wheel verification run on `ubuntu-latest` on every trigger,
+release tags included. Neither job is on the critical path and neither feeds a
+cache the pull-request lanes restore (the sdist step's uv cache is a GitHub
+cache on the hosted pool), so a larger metered runner buys nothing, and
+untrusted pull-request code never executes on a self-hosted pool. The release
+build therefore trusts GitHub's hosted runner service to produce the uploaded
+files, as the macOS and Windows legs already do; the hosted attestation job
+records the artefact digests but does not independently prove the build
+runner's integrity. Pull-request CI exercises the reusable wheel jobs on the
+same runner but not the tag-triggered publication, so the release path stays
+unverified until a tag runs it (change of 12 December 2026, DF12-91).
 
 The workflow phases are:
 
@@ -197,9 +199,9 @@ those external settings exist.
   rerun can converge.
 - The release-wheel probe covers timed-rotation hooks. Fresh-failure test
   hooks remain a known ungated residual surface.
-- The Ubicloud Linux lane is part of the release supply-chain trust boundary
-  and an availability dependency. A compromised runner could alter an artefact
-  before the hosted attestation job records its digest.
+- The GitHub-hosted Linux build runner is part of the release supply-chain
+  trust boundary and an availability dependency. A compromised runner could
+  alter an artefact before the hosted attestation job records its digest.
 - The release workflow is a single point of failure for publication
   correctness; contract tests and scratch-directory reconciliation tests cover
   the checked-in workflow steps and helpers.

@@ -25,7 +25,8 @@ jobs:
     # Ubicloud. The 3.13, 3.14 and 3.15 lanes are not required and run on the
     # hosted pool, which is free on a public repository.
     runs-on: >-
-      ${{ (matrix.python-version != '3.12'
+      ${{ (vars.UBICLOUD_RUNNERS == 'off'
+      || matrix.python-version != '3.12'
       || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
       && 'ubuntu-latest' || 'ubicloud-standard-4' }}
