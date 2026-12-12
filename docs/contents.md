@@ -55,6 +55,12 @@ libraries. Use the links below to explore each topic.
   - Specifies message arguments, ownership, failure containment,
     independent record layouts, and implementation acceptance criteria.
 
+## Requests for comments
+
+- [rfcs/rfc-0004-per-handler-level-thresholds.md](./rfcs/rfc-0004-per-handler-level-thresholds.md)
+  - Specifies first-class handler thresholds, runtime `set_level()`, the
+    producer check before handler filters, and verification for issue #727.
+
 ## Architecture decision records
 
 - [adrs/adr-0012-message-interpolation-and-layout-styles.md][adr0012]
@@ -97,6 +103,12 @@ libraries. Use the links below to explore each topic.
 - [adrs/adr-0011-release-collection-locks-before-dropping-user-resources.md](./adrs/adr-0011-release-collection-locks-before-dropping-user-resources.md)
   - Records the rule that logger and manager locks cover collection mutation
     only, so re-entrant destructors and finalizers run with no guard held.
+- [adrs/adr-0013-level-filter-severity-bounds.md](./adrs/adr-0013-level-filter-severity-bounds.md)
+  - Records the optional minimum bound on `LevelFilterBuilder`, forming an
+    inclusive severity band with the existing maximum bound.
+- [adrs/adr-0014-per-handler-level-thresholds.md](./adrs/adr-0014-per-handler-level-thresholds.md)
+  - Proposes independent producer-side thresholds, configuration scope, and
+    the acceptance sequence for issue #727.
 
 ## Logging Architecture
 
