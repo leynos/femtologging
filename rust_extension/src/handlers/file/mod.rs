@@ -15,6 +15,7 @@
 mod builder_options;
 mod config;
 mod flush;
+mod flush_tracker;
 mod handler_impl;
 mod io_utils;
 pub(crate) mod policy;
@@ -265,10 +266,18 @@ impl FemtoFileHandler {
         let BuilderOptions {
             rotation,
             start_barrier,
+            batch,
+            #[cfg(any(test, feature = "test-util"))]
+            before_receive,
             ..
         } = options;
         let mut worker_cfg = WorkerConfig::from(&config);
         worker_cfg.start_barrier = start_barrier;
+        worker_cfg.batch = batch;
+        #[cfg(any(test, feature = "test-util"))]
+        {
+            worker_cfg.before_receive = before_receive;
+        }
         let overflow_policy = config.overflow_policy;
         let (tx, completion, terminal, handle) =
             spawn_worker(writer, formatter, worker_cfg, rotation);
@@ -301,6 +310,8 @@ impl FemtoFileHandler {
             capacity,
             flush_interval,
             overflow_policy,
+            batch,
+            before_receive,
             start_barrier,
         } = config;
         let handler_config = HandlerConfig {
@@ -308,7 +319,9 @@ impl FemtoFileHandler {
             flush_interval,
             overflow_policy,
         };
-        let options = BuilderOptions::<W>::new(NoRotation, start_barrier);
+        let mut options = BuilderOptions::<W>::new(NoRotation, start_barrier);
+        options.batch = batch;
+        options.before_receive = before_receive;
         Self::build_from_worker(writer, formatter, handler_config, options)
     }
 }

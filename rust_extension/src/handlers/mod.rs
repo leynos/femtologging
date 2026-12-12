@@ -12,6 +12,8 @@ use thiserror::Error;
 
 use crate::handler::FemtoHandlerTrait;
 
+pub(crate) mod batch_io;
+pub(crate) mod batching;
 mod builder_macros;
 pub(crate) mod common;
 pub mod file;

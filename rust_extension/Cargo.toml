@@ -169,6 +169,7 @@ rstest = "0.28"
 # supplies the step attributes and the `#[scenario]` binding.
 rstest-bdd = "0.6.0"
 rstest-bdd-macros = "0.6.0"
+# Snapshot assertions for deterministic message-only handler output.
 insta = "1.49.0"
 logtest = "2.0"
 proptest = "1.0.0"
@@ -197,6 +198,19 @@ camino = "1.2.0"
 name = "log_bridge"
 harness = false
 required-features = ["log-compat"]
+
+# The two batching entrypoints share routines and register identical benchmark
+# IDs, differing only in drain capacity. They need `test-util` for the handler
+# construction seams and `python` because the stream handler is Python-facing.
+[[bench]]
+name = "handler_batching"
+harness = false
+required-features = ["python", "test-util"]
+
+[[bench]]
+name = "handler_batching_single"
+harness = false
+required-features = ["python", "test-util"]
 
 [[test]]
 name = "log_compat_max_level"

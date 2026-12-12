@@ -14,12 +14,12 @@ use std::{
 use log::{error, warn};
 
 use super::config::HandlerConfig;
+use super::flush_tracker::FlushTracker;
+use crate::handlers::batch_io::{self, Segment};
+use crate::handlers::batching::{BatchConfig, BatchStartError, recv_batch};
 use crate::shutdown::{CompleteOnDrop, ShutdownCompletion, TerminalStatus};
-use crate::sync::{JoinHandle, Receiver, RecvError, Sender, bounded, spawn};
+use crate::sync::{JoinHandle, Sender, bounded, spawn};
 use crate::{formatter::FemtoFormatter, log_record::FemtoLogRecord};
-
-/// Bounds the non-blocking drain after the worker receives its first command.
-pub(crate) const DEFAULT_BATCH_CAPACITY: usize = 64;
 
 /// Commands sent to the worker thread.
 ///
@@ -46,6 +46,19 @@ where
     /// Returns `Ok(true)` if rotation occurred, `Ok(false)` if no rotation was needed,
     /// or `Err` if rotation failed.
     fn before_write(&mut self, writer: &mut W, formatted: &str) -> io::Result<bool>;
+
+    /// Report whether the worker may submit several records in one write.
+    ///
+    /// The default is deliberately conservative: a strategy that consults each
+    /// record's formatted length or the writer's current position must observe
+    /// every record boundary, and grouping would hide them. Returning `true`
+    /// certifies that [`before_write`] has no record-dependent side effects and
+    /// that omitting its calls for grouped records cannot change behaviour.
+    ///
+    /// [`before_write`]: RotationStrategy::before_write
+    fn groups_records(&self) -> bool {
+        false
+    }
 }
 
 /// Explicit strategy representing the absence of rotation logic.
@@ -61,45 +74,11 @@ impl<W: Write + Seek> RotationStrategy<W> for NoRotation {
     fn before_write(&mut self, _writer: &mut W, _formatted: &str) -> io::Result<bool> {
         Ok(false)
     }
-}
 
-/// Configuration for batch draining in the worker loop.
-///
-/// `capacity` is the maximum number of commands processed in one blocking
-/// receive plus non-blocking drain cycle.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct BatchConfig {
-    /// Limits the number of commands handled in one receive-and-drain cycle.
-    capacity: usize,
-}
-
-/// Reports why a worker batch could not be assembled.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BatchConfigError {
-    /// The requested batch capacity was zero.
-    ZeroCapacity,
-}
-
-impl BatchConfig {
-    /// Create a batch configuration with a non-zero drain capacity.
-    pub const fn new(capacity: usize) -> Result<Self, BatchConfigError> {
-        if capacity == 0 {
-            return Err(BatchConfigError::ZeroCapacity);
-        }
-        Ok(Self { capacity })
-    }
-
-    /// Return the maximum number of commands drained in one batch.
-    pub const fn capacity(self) -> usize {
-        self.capacity
-    }
-}
-
-impl Default for BatchConfig {
-    fn default() -> Self {
-        Self {
-            capacity: DEFAULT_BATCH_CAPACITY,
-        }
+    fn groups_records(&self) -> bool {
+        // The callback is a no-op, so grouping records cannot skip work that
+        // depended on seeing each one.
+        true
     }
 }
 
@@ -116,115 +95,40 @@ pub struct WorkerConfig {
     pub flush_interval: usize,
     /// Optional barrier for synchronising worker startup in tests.
     pub start_barrier: Option<Arc<Barrier>>,
+    /// Optional hook called once before the first receive.
+    ///
+    /// Benchmarks hold the consumer here until the queued burst is ready, so
+    /// no measured arm pays receive work the other does not. Calling it once
+    /// keeps the hook's own cost out of the per-receive loop for every arm,
+    /// including capacity one, which receives far more often. Production
+    /// construction leaves it unset.
+    #[cfg(any(test, feature = "test-util"))]
+    pub before_receive: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl WorkerConfig {
+    /// Build a configuration with the default batch and no test-only seams.
+    const fn base(capacity: usize, flush_interval: usize) -> Self {
+        Self {
+            capacity,
+            batch: BatchConfig::DEFAULT,
+            flush_interval,
+            start_barrier: None,
+            #[cfg(any(test, feature = "test-util"))]
+            before_receive: None,
+        }
+    }
 }
 
 impl Default for WorkerConfig {
     fn default() -> Self {
-        Self {
-            capacity: super::config::DEFAULT_CHANNEL_CAPACITY,
-            batch: BatchConfig::new(DEFAULT_BATCH_CAPACITY).unwrap_or_default(),
-            flush_interval: 1,
-            start_barrier: None,
-        }
+        Self::base(super::config::DEFAULT_CHANNEL_CAPACITY, 1)
     }
 }
 
 impl From<&HandlerConfig> for WorkerConfig {
     fn from(cfg: &HandlerConfig) -> Self {
-        Self {
-            capacity: cfg.capacity,
-            batch: BatchConfig::new(DEFAULT_BATCH_CAPACITY).unwrap_or_default(),
-            flush_interval: cfg.flush_interval,
-            start_barrier: None,
-        }
-    }
-}
-
-/// Errors returned when a batch cannot start because its channel is closed or
-/// its requested drain capacity is zero.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum RecvBatchError {
-    /// The command channel closed before a first command arrived.
-    Disconnected,
-    /// A caller supplied an invalid zero drain capacity.
-    ZeroCapacity,
-}
-
-/// Receives one command and drains at most `batch_capacity - 1` additional
-/// commands without blocking.
-fn recv_batch(
-    rx: &Receiver<FileCommand>,
-    batch_capacity: usize,
-) -> Result<Vec<FileCommand>, RecvBatchError> {
-    if batch_capacity == 0 {
-        return Err(RecvBatchError::ZeroCapacity);
-    }
-    let first = rx
-        .recv()
-        .map_err(|_: RecvError| RecvBatchError::Disconnected)?;
-    let mut batch = Vec::with_capacity(batch_capacity);
-    batch.push(first);
-    while batch.len() < batch_capacity {
-        match rx.try_recv() {
-            Ok(command) => batch.push(command),
-            Err(_) => break,
-        }
-    }
-    Ok(batch)
-}
-
-/// Tracks how many writes occurred and triggers periodic flushes.
-pub(crate) struct FlushTracker {
-    /// Counts writes since the last successful explicit or periodic flush.
-    writes: usize,
-    /// Flushes after this many writes; zero disables periodic flushing.
-    flush_interval: usize,
-}
-
-impl FlushTracker {
-    /// Starts a write counter with the configured periodic-flush interval.
-    pub(crate) const fn new(flush_interval: usize) -> Self {
-        Self {
-            writes: 0,
-            flush_interval,
-        }
-    }
-
-    /// Records one write and propagates any flush error produced at the new
-    /// interval boundary.
-    pub(crate) fn record_write<W: Write>(&mut self, writer: &mut W) -> io::Result<()> {
-        self.writes += 1;
-        self.flush_if_due(writer).map_err(|e| {
-            warn!(
-                "FemtoFileHandler flush error after write {}/{}: {e}",
-                self.writes, self.flush_interval
-            );
-            e
-        })?;
-        Ok(())
-    }
-
-    /// Restarts periodic-flush counting after a successful flush.
-    pub(crate) const fn reset(&mut self) {
-        self.writes = 0;
-    }
-
-    /// Determines whether a flush should occur.
-    ///
-    /// A flush is due when the interval is positive, at least one write has
-    /// occurred, and the write count is a multiple of the interval.
-    const fn should_flush(&self) -> bool {
-        self.flush_interval != 0
-            && self.writes > 0
-            && self.writes.is_multiple_of(self.flush_interval)
-    }
-
-    /// Flushes the writer only when the configured write count is due.
-    fn flush_if_due<W: Write>(&self, writer: &mut W) -> io::Result<()> {
-        if self.should_flush() {
-            writer.flush()?;
-        }
-        Ok(())
+        Self::base(cfg.capacity, cfg.flush_interval)
     }
 }
 
@@ -293,10 +197,19 @@ where
 
     /// Processes commands in receive order so records and flush acknowledgements
     /// observe one worker-owned I/O sequence.
+    ///
+    /// A strategy that permits grouping drains consecutive records into one
+    /// bounded segment and submits them with a vectored write; every other
+    /// strategy keeps the per-record path, where `before_write` precedes the
+    /// matching record's write.
     fn process_batch<F>(&mut self, formatter: &F, commands: Vec<FileCommand>)
     where
         F: FemtoFormatter,
     {
+        if self.rotation.groups_records() {
+            self.process_grouped_batch(formatter, commands);
+            return;
+        }
         for command in commands {
             match command {
                 FileCommand::Record(record) => self.handle_record(formatter, &record),
@@ -304,6 +217,80 @@ where
             }
         }
     }
+
+    /// Maximum records the next segment may hold before a flush is due.
+    fn segment_record_cap(&self) -> usize {
+        self.tracker
+            .records_until_flush()
+            .min(batch_io::MAX_SEGMENT_RECORDS)
+    }
+
+    /// Drains a grouped batch, splitting it at explicit flushes and periodic
+    /// flush boundaries.
+    fn process_grouped_batch<F>(&mut self, formatter: &F, commands: Vec<FileCommand>)
+    where
+        F: FemtoFormatter,
+    {
+        let mut segment = Segment::new();
+        for command in commands {
+            match command {
+                FileCommand::Record(record) => {
+                    let line = format_line(formatter, &record);
+                    self.retain_line(line, &mut segment);
+                }
+                FileCommand::Flush(ack_tx) => {
+                    // Everything queued before the flush must be submitted
+                    // before its acknowledgement.
+                    self.submit_segment(&mut segment);
+                    self.handle_flush(&ack_tx);
+                }
+            }
+        }
+        self.submit_segment(&mut segment);
+    }
+
+    /// Retains `line` in `segment`, submitting first when either bound is met.
+    fn retain_line(&mut self, line: Vec<u8>, segment: &mut Segment) {
+        let mut pending = line;
+        let mut cap = self.segment_record_cap();
+        while let Err(returned) = segment.push(pending, cap) {
+            self.submit_segment(segment);
+            // A submission can cross a periodic-flush boundary, so the next
+            // segment's ceiling is recomputed rather than reused.
+            cap = self.segment_record_cap();
+            pending = returned;
+        }
+        if segment.len() >= cap {
+            self.submit_segment(segment);
+        }
+    }
+
+    /// Submits the segment's records and counts only whole ones for flushing.
+    fn submit_segment(&mut self, segment: &mut Segment) {
+        if segment.is_empty() {
+            return;
+        }
+        let lines = segment.take();
+        let outcome = batch_io::submit_segment(&mut self.writer, &lines);
+        if let Some(err) = outcome.first_error {
+            warn!("FemtoFileHandler write error: {err}");
+        }
+        // The tracker warns about a failed periodic flush itself, and the
+        // write path has no further recovery to attempt for it.
+        let _flush_error = self
+            .tracker
+            .record_writes(&mut self.writer, outcome.completed_records);
+    }
+}
+
+/// Formats one record and appends the newline the handler has always written.
+fn format_line<F>(formatter: &F, record: &FemtoLogRecord) -> Vec<u8>
+where
+    F: FemtoFormatter,
+{
+    let mut line = formatter.format(record).into_bytes();
+    line.push(b'\n');
+    line
 }
 
 /// Spawn a background worker thread for file handling.
@@ -349,6 +336,8 @@ where
         batch,
         flush_interval,
         start_barrier,
+        #[cfg(any(test, feature = "test-util"))]
+        before_receive,
     } = config;
     let (tx, rx) = bounded(capacity);
     let completion = ShutdownCompletion::new();
@@ -371,13 +360,20 @@ where
             b.wait();
         }
         let mut state = WorkerState::new(writer, rotation, flush_interval);
+        // Benchmarks hold the worker here until the burst is queued. The hook
+        // runs once, before the first receive, so no per-receive cost can
+        // favour the arm that receives less often.
+        #[cfg(any(test, feature = "test-util"))]
+        if let Some(hook) = before_receive.as_ref() {
+            hook();
+        }
         // Keep receive, record, flush, and terminal-shutdown work on the same
         // worker-owned writer so their I/O stays in channel order.
         loop {
-            match recv_batch(&worker_rx, batch.capacity()) {
+            match recv_batch(&worker_rx, batch) {
                 Ok(commands) => state.process_batch(&worker_formatter, commands),
-                Err(RecvBatchError::Disconnected) => break,
-                Err(RecvBatchError::ZeroCapacity) => {
+                Err(BatchStartError::Disconnected) => break,
+                Err(BatchStartError::ZeroCapacity) => {
                     error!("FemtoFileHandler batch capacity must be greater than zero");
                     break;
                 }
@@ -388,13 +384,9 @@ where
     (tx, completion, terminal, handle)
 }
 
-#[cfg(test)]
-#[path = "flush_tracker_tests.rs"]
-mod flush_tracker_tests;
-
-// These tests drive `recv_batch` with `crossbeam_channel` endpoints, which the
-// worker's own endpoints are only outside `--cfg loom`; the heavy lane's file
-// model covers the Loom configuration.
+// The grouping tests drive concrete `crossbeam_channel` endpoints and a
+// concrete writer, which the Loom configuration does not provide; the heavy
+// lane's file model covers the Loom configuration.
 #[cfg(all(test, not(loom)))]
-#[path = "worker_batch_tests.rs"]
-mod worker_batch_tests;
+#[path = "worker_grouping_tests.rs"]
+mod worker_grouping_tests;

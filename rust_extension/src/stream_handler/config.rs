@@ -5,6 +5,10 @@
 
 use std::time::Duration;
 
+#[cfg(feature = "test-util")]
+use std::sync::Arc;
+
+use crate::handlers::batching::BatchConfig;
 use crate::monotonic_clock::{SharedClock, system_clock};
 use crate::rate_limited_warner::{DEFAULT_WARN_INTERVAL, RateLimitedWarner};
 
@@ -25,6 +29,20 @@ pub struct HandlerConfig {
     /// the warner so a test can script the deadline without also changing when
     /// drop warnings are due.
     pub clock: SharedClock,
+    /// Maximum commands one drain collects before the worker submits them.
+    ///
+    /// This is an internal throughput bound, not a user-facing queue size: the
+    /// queue capacity above still governs backpressure and overflow.
+    pub batch: BatchConfig,
+    /// Optional hook the worker calls once before its first receive.
+    ///
+    /// Benchmarks use this to hold the consumer until the queued burst is
+    /// ready, so no measured arm pays receive work the other does not. The
+    /// single call keeps the hook's cost out of the per-receive loop, which
+    /// matters most for capacity one because it receives far more often.
+    /// Production construction leaves it unset.
+    #[cfg(any(test, feature = "test-util"))]
+    pub before_receive: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl Default for HandlerConfig {
@@ -34,6 +52,9 @@ impl Default for HandlerConfig {
             flush_timeout: Duration::from_secs(1),
             warner: RateLimitedWarner::new(DEFAULT_WARN_INTERVAL),
             clock: system_clock(),
+            batch: BatchConfig::default(),
+            #[cfg(any(test, feature = "test-util"))]
+            before_receive: None,
         }
     }
 }
@@ -66,6 +87,27 @@ impl HandlerConfig {
     /// ```
     pub fn with_clock(mut self, clock: SharedClock) -> Self {
         self.clock = clock;
+        self
+    }
+
+    /// Set the maximum commands one worker drain collects.
+    ///
+    /// This is the internal throughput bound used by the batching benchmarks
+    /// and tests; the public queue `capacity` and overflow policy are unchanged.
+    /// Available with the `test-util` feature.
+    #[cfg(feature = "test-util")]
+    pub fn with_batch(mut self, batch: BatchConfig) -> Self {
+        self.batch = batch;
+        self
+    }
+
+    /// Set a hook the worker calls before every receive.
+    ///
+    /// Available with the `test-util` feature; production construction never
+    /// sets it.
+    #[cfg(feature = "test-util")]
+    pub fn with_before_receive(mut self, hook: Option<Arc<dyn Fn() + Send + Sync>>) -> Self {
+        self.before_receive = hook;
         self
     }
 

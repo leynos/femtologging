@@ -175,11 +175,57 @@ _Table 1: Trade-offs between batching strategies._
 
 ## Decision outcome / proposed direction
 
-Adopt **Option A (drain-loop batching)** as the primary strategy. Phase 1 in
-the current codebase is limited to the **batched receive and per-command
-dispatch plumbing**. True batch writes remain follow-on work, and
-scatter-gather I/O remains a future optimization once `write_all_vectored`
-stabilizes.
+Adopt **Option A (drain-loop batching)** as the primary strategy. Phase 1 ships
+the batched receive plumbing and, from 2.3.4 onward, real vectored writes for
+the file and stream handlers.
+
+**Amendment (2026-12-07).** The original decision deferred scatter-gather I/O
+until `write_all_vectored` stabilized, and proposed a contiguous `Vec<u8>` plus
+`write_all` as the interim write path. That interim step was not implemented.
+The `Write::write_vectored` method itself has been stable since Rust 1.36 and
+its contract explicitly permits short writes, so the handlers now use it
+through a small completion helper rather than waiting for the all-buffers
+convenience method. The contiguous-buffer choice is retained here as history:
+it was the intended interim step, not a shipped design, and nothing in the code
+depends on it.
+
+The helper, `rust_extension/src/handlers/batch_io.rs`, offers formatted lines as
+`IoSlice`s in chunks of at most 64 nonempty slices, advances a cursor of
+(record index, byte offset) by the count the writer accepts, retries
+`Interrupted` without advancing, reports zero progress as `WriteZero`, and
+returns other errors rather than spinning. A terminal error reports the
+accepted prefix, the count of whole records, and the first unfinished record;
+the worker drops that record and resumes at its successor rather than replaying
+accepted bytes.
+
+Phase 1's remaining entries below are still open: this amendment covers the
+file and stream write path and its benchmarks, not HTTP, socket, or logger
+dispatch batching.
+
+**Measured results (2026-12-10).** The file and stream workers were compared at
+capacity 64 against 1 with 256-byte records, a file flush interval of 64, the
+production `BufWriter<File>` over a temporary file, and a socket pair with a
+draining reader for the stream. A one-shot before-receive hook holds the worker
+before its first receive while a burst is queued; timing runs from release to
+the acknowledged flush, and each cycle verifies the burst's exact formatted
+bytes and completed-record count. Criterion used 50 samples with a 5 s
+measurement. Three valid pairs, alternating arm order:
+
+| Pair  | Host loads    | File throughput    | Stream throughput  |
+| ----- | ------------- | ------------------ | ------------------ |
+| fix33 | 19.59 / 21.47 | +58.1% to +126.1%  | +179.6% to +232.0% |
+| fix34 | 19.09 / 18.46 | +156.0% to +225.0% | +226.5% to +355.2% |
+| fix36 | 19.92 / 20.75 | +8.7% to +28.0%    | +196.4% to +329.9% |
+
+The stream gain is large because each record otherwise costs a kernel write.
+The file gain is smaller and load-sensitive, as the rationale predicted: the
+`BufWriter` already coalesces kernel writes, so batching removes worker
+dispatch, and the capacity-one arm's per-record receive reacts more strongly to
+host state. An earlier set at loads 13–19 measured +4.9% to +14.8% in two pairs
+and −20.4% to −3.3% in one. An experiment that capped segments at 16 records to
+stay inside the buffer had a null acceptance set in two pairs and was reverted.
+The adopted 64-record ceiling meets the acceptance criterion on the
+pre-registered round-three set.
 
 **Rationale:**
 
@@ -190,26 +236,20 @@ signalling architecture. Under sustained load — the scenario where batching
 matters most — `try_recv()` naturally collects large batches. Under light
 traffic, it degrades gracefully to the current one-at-a-time behaviour.
 
-In the shipped Phase 1 plumbing, `recv_batch()` and `BatchConfig` let the file
-worker block once and then drain additional commands before dispatch. The file
-path still performs per-record writes through `WorkerState::handle_record()` and
-`super::io_utils::write_record()` in
-`rust_extension/src/handlers/file/worker.rs`, and the stream path still writes
-per record in `handle_record_command()` in
-`rust_extension/src/stream_handler/mod.rs`. The contiguous-buffer `Vec<u8>` plus
-`write_all` path described below remains the intended next step for Phase 1
-write batching rather than an already-landed implementation.
-
-This staged approach keeps the acknowledgement and batching contracts stable
-while the actual file and stream write path is upgraded in a later change. If
-true vectored writes become practical in stable Rust, the handlers can still
-switch internally without changing the external batching contract.
+In the original Phase 1 plumbing, `recv_batch()` and `BatchConfig` let the file
+worker block once and then drain additional commands before dispatch, while the
+file and stream paths still wrote one record at a time. That plumbing now lives
+in `rust_extension/src/handlers/batching.rs`, shared by both workers. The
+grouped write path is described in the amendment above; a rotation strategy
+that inspects each record keeps the per-record path through
+`RotationStrategy::groups_records()`, whose default is conservative.
 
 Options B, C, and D are not selected at this time. Option B's added latency
 under light load is unacceptable for debug and interactive logging without
-significant configuration effort. Option C still depends on unstable
-`write_all_vectored` for a robust stable-Rust implementation, and Option D
-introduces migration risk for marginal ergonomic gain over Option A.
+significant configuration effort. Option C is now selected for file and stream
+writes through stable `Write::write_vectored`; the unstable
+`write_all_vectored` convenience method is not required. Option D introduces
+migration risk for marginal ergonomic gain over Option A.
 
 ## Goals and non-goals
 

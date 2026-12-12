@@ -156,6 +156,12 @@ pub use formatter::{
 };
 /// Re-export the base handler trait, wrapper, and flush deadline context.
 pub use handler::{FemtoHandler, FemtoHandlerTrait, FlushContext, HandlerError};
+/// Test-only access to the internal batch-drain bound.
+///
+/// Re-exported at the crate root only for unit tests, benchmarks and builds
+/// that opt in to `test-util`; the default Rust API never names it.
+#[cfg(any(test, feature = "test-util"))]
+pub use handlers::batching::BatchConfig;
 /// Test-only file-handler construction seam.
 ///
 /// Re-exported at the crate root only for unit tests and builds that opt in to
