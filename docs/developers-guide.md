@@ -4058,6 +4058,15 @@ ref, so each pull request warms its own scope. The one main-branch writer whose
 cache the pull-request lanes read is `coverage-main.yml`'s baseline publisher,
 described under [Coverage publication](#coverage-publication).
 
+The `UBICLOUD_RUNNERS` repository Actions variable switches the Ubicloud lanes.
+Unset or `on` changes nothing; `off` sends `build-test`'s `3.12` lane and
+`coverage-main.yml`'s `coverage-baseline` to GitHub-hosted runners. The toggle
+is the first term of the lane's guard, so the fork and Dependabot terms still
+decide those pull requests. PR CI does not exercise `off`: before switching it,
+check that the hosted runs restore their caches and that the coverage baseline
+publishes. The tag-only wheel jobs run on `ubuntu-latest` unconditionally (ADR
+0008).
+
 An Ubicloud runner is a self-hosted just-in-time runner, so GitHub's six-hour
 cap for hosted jobs does not bound it and a hung job would hold a billable
 runner. Every job whose `runs-on` can select Ubicloud therefore states its own
