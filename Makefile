@@ -259,6 +259,12 @@ lint-env-policy: check-build-tools ## Enforce the environment-access policy acro
 		INPUT_LINT_ARGS="$(ENV_POLICY_LINT_ARGS)" \
 		uv run --script $(LINT_LANES_SCRIPT)
 
+# Serial: the six pytest runs from here to `check-api-boundary` (lint lanes,
+# Loom runner, feature-matrix runner, private-docs policy, spelling
+# integration, API boundary) are helper and contract suites that take 0 to 22 s
+# each in CI (jobs API, run 48769879008), and the API boundary suite is one
+# file that builds a single wheel. xdist's worker start-up would cost more than
+# it saves.
 lint-lanes-test: ## Unit-test the Rust lint lane driver
 	@$(UV_ENV) uv tool run ruff@$(RUFF_VERSION) format --isolated \
 		--target-version py313 --check $(LINT_LANES_SCRIPT) \
@@ -421,6 +427,9 @@ test: check-build-tools build makeutil lint-rust-clippy loom-runner-test feature
 	# Nothing executed them before, and three test-helper examples named
 	# variables that were never bound. An example nobody runs is a comment
 	# that looks like evidence.
+	# Serial until https://github.com/leynos/femtologging/issues/773
+	# is fixed, as in the coverage lanes: the stack-info snapshot records pytest's own
+	# call stack, and an xdist worker replaces it with execnet frames.
 	FEMTOLOGGING_EXPECT_TEST_UTIL=1 UV_CONFIG_FILE=$(CURDIR)/.github/uv-test-util.toml uv run --locked pytest -v --doctest-modules
 
 check-api-boundary: build ## Verify production builds withhold test-only APIs
