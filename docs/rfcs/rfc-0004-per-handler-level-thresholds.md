@@ -8,7 +8,7 @@
 - **Tracking issue:** [#727](https://github.com/leynos/femtologging/issues/727)
 - **Decision records:** [ADR 0014][adr0014] (accepted 2026-12-10), building on
   [ADR 0013][adr0013] (merged), [ADR 0011][adr0011] and [ADR 0007][adr0007].
-  The level vocabulary is shared with [ADR 0016][adr0016] (issue #729) and the
+  The level vocabulary is shared with ADR 0016 ([issue #729][issue729]) and the
   logger-level RFC, RFC 0006.
 
 ## Summary
@@ -409,7 +409,9 @@ These are release gates for the implementation, not results claimed here.
 The tasks below are in dependency order. The letters are local to this RFC and
 are not roadmap numbers. Roadmap step
 [§3.6](../roadmap.md#36-per-handler-level-thresholds) carries the corresponding
-tasks 3.6.1 to 3.6.7.
+tasks 3.6.1 to 3.6.7: task A is [#779][t1], task B is [#780][t2], task C is
+[#781][t3], task D is [#782][t4], task E is [#783][t5], task F is [#784][t6]
+and task G is [#785][t7].
 
 | Task | Content under this RFC                                                                                                            | Depends on                    |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
@@ -488,10 +490,17 @@ The decision shared with RFC 0006 on stdlib integer levels must stay identical
 in both documents.
 
 [adr0007]: ../adrs/adr-0007-bounded-logger-cardinality-and-shared-dispatch.md
+[t1]: https://github.com/leynos/femtologging/issues/779
+[t2]: https://github.com/leynos/femtologging/issues/780
+[t3]: https://github.com/leynos/femtologging/issues/781
+[t4]: https://github.com/leynos/femtologging/issues/782
+[t5]: https://github.com/leynos/femtologging/issues/783
+[t6]: https://github.com/leynos/femtologging/issues/784
+[t7]: https://github.com/leynos/femtologging/issues/785
 [adr0011]: ../adrs/adr-0011-builder-setter-const-contract.md
 [adr0013]: ../adrs/adr-0013-level-filter-severity-bounds.md
 [adr0014]: ../adrs/adr-0014-per-handler-level-thresholds.md
-[adr0016]: ../adrs/adr-0016-level-inheritance.md
+[issue729]: https://github.com/leynos/femtologging/issues/729
 [bench]: ../benchmarking-and-optimization-design.md#111-regression-gates
 [producer]: ../../rust_extension/src/logger/producer/mod.rs
 [handler-filters]: ../../rust_extension/src/logger/producer/handler_filters.rs
