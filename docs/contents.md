@@ -76,6 +76,9 @@ libraries. Use the links below to explore each topic.
 - [rfcs/rfc-0007-configurable-third-party-handlers.md](./rfcs/rfc-0007-configurable-third-party-handlers.md)
   - Specifies the `allow_handler_classes` policy, class-path resolution,
     preflight, resource limits, and staged publication for issue #732.
+- [rfcs/rfc-0008-picologging-handler-adapter.md](./rfcs/rfc-0008-picologging-handler-adapter.md)
+  - Specifies the optional picologging handler adapter, its field matrix,
+    exclusive ownership, and boundary tests for issue #733.
 
 ## Architecture decision records
 
@@ -140,6 +143,9 @@ libraries. Use the links below to explore each topic.
 - [adrs/adr-0019-configurable-third-party-handlers.md](./adrs/adr-0019-configurable-third-party-handlers.md)
   - Proposes explicit authorization for third-party handler classes, the
     existing Python protocol, and bounded configuration ownership.
+- [adrs/adr-0020-foreign-handler-compatibility.md](./adrs/adr-0020-foreign-handler-compatibility.md)
+  - Proposes an explicit picologging handler adapter, with caller-capture and
+    asynchronous execution requirements gated on ADR and RFC acceptance.
 
 ## Logging Architecture
 
