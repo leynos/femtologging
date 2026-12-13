@@ -12,9 +12,12 @@ jobs:
   changes:
     # Classifies the pull request so that one touching only configuration no
     # job below reads skips the paid lanes. A fork or Dependabot pull request
-    # cannot obtain an Ubicloud runner, so it uses the hosted pool.
+    # cannot obtain an Ubicloud runner, so it uses the hosted pool, as does
+    # every pull request while the UBICLOUD_RUNNERS switch is off: the lanes
+    # wait for this job, so it must not need a runner the switch has retired.
     runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
+      ${{ (vars.UBICLOUD_RUNNERS == 'off'
+      || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
       && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     timeout-minutes: 5

@@ -140,3 +140,17 @@ def test_the_config_only_list_holds_no_markdown() -> None:
     ]
     assert listed.strip(), "ci.yml must pass an explicit config-only-paths list"
     assert not markdown, markdown
+
+
+def test_the_classifier_honours_the_ubicloud_switch() -> None:
+    """Keep the classifier runnable when the Ubicloud switch is off.
+
+    ``build-test`` and the wheel build wait for ``changes``, so a ``changes``
+    job pinned to an Ubicloud runner would hold them while the switch has
+    retired that pool.
+    """
+    changes = workflow_job(CI_WORKFLOW, "changes")
+    runner = " ".join(str(changes["runs-on"]).split())
+    assert "vars.UBICLOUD_RUNNERS == 'off'" in runner, (
+        "the classifier job must fall back to a hosted runner when the switch is off"
+    )
