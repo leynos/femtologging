@@ -793,7 +793,8 @@ transfers unchanged:
   library's (20). Only `StdlibHandlerAdapter` converts it.
 - **Custom levels and record factories.** Picologging supports neither, and
   neither does femtologging, so code built around them needs a redesign rather
-  than a rename.
+  than a rename. [ADR 0022](adrs/adr-0022-decline-logrecord-factories.md)
+  assesses the CPython factory gap and recommends existing enrichment seams.
 
 Where a record is genuinely needed, use `handle_record(record)`, which receives
 a plain dictionary with `logger`, `level`, `message`, and a `metadata` mapping,
