@@ -7,11 +7,10 @@ lower bound exceeds zero for both workers in all three valid pairs (file
 stream criterion in all three pairs but failed the file lower bound in one of
 three (−20.4%..−3.3%); both sets and their load conditions are recorded in
 Progress, and the round-three set was pre-registered before it was observed.
-The code-budget overrun is recorded under Outcomes. Explicit maintainer
-acceptance of that overrun, and of executing the unchanged Loom models once at
-the final head rather than at each milestone, remain outstanding decisions
-recorded in Progress; the assessment does not treat the standing instruction to
-complete and merge as the former. Approval was recorded on 2026-11-30 at
+The maintainer authorized a budget exception raising the ceiling to 50 files
+and 10,000 lines and authorized the Loom milestone-evidence deviation on
+2026-12-14; both decisions and the budget's composition are recorded under
+Outcomes. Approval was recorded on 2026-11-30 at
 `fde6952c21e4d07366b1bc15b09cdce72b530642`.
 
 Branch: `2-3-4-drain-loop-batching-and-vectored-io-for-file-handlers`.
@@ -822,8 +821,20 @@ measure actual OS-backed sinks separately.
         target is unchanged from the base; the plan asked for execution at
         EP-M1 through EP-M3, so the assessment asks for milestone records or a
         decision on the deviation.
-      The PR remains draft because the pre-readiness assessments are not
-      clear. No further implementation change can resolve either decision.
+      The PR remained draft at that point because the pre-readiness
+      assessments were not clear; no implementation change could resolve either
+      decision.
+
+  12. Maintainer decisions (2026-12-14). Both open items were resolved by the
+      user, not by a code change:
+      - Budget exception authorized: the ceiling is raised to 50 code files
+        and 10,000 lines. The measured 40 files/5,642 lines therefore sit
+        within the authorized ceiling, and the earlier 30/2,400 figure is
+        superseded by that decision. The spend and the reduction work are
+        recorded under Outcomes.
+      - Loom milestone evidence authorized as deviating: the single 11/11 run
+        at the final head, against a heavy target unchanged from the approved
+        base, is accepted in place of per-milestone execution.
 
 ## Surprises & discoveries
 
@@ -908,8 +919,67 @@ classification and are superseded.
 The overrun is recorded rather than silently relaxed, and no file was
 reclassified to fit. It comes from the two workers' shared helpers, the
 multi-framework verification the plan mandates (proptest, rstest-bdd, insta,
-pytest-bdd, syrupy), and the benchmark harness. The user's instruction to
-complete the work and merge is recorded here as acceptance of the overrun.
+pytest-bdd, syrupy), and the benchmark harness.
+
+**Authorized budget exception (2026-12-14).** The maintainer raised the ceiling
+to 50 code files and 10,000 lines. The measured 40 files/5,642 lines are within
+it with headroom, and the original 30/2,400 figures no longer bind. The
+authorization covers this PR as delivered; it is not a standing change to the
+plan's default tolerances.
+
+Where the budget went, by area (additions/deletions from `22e775fa`):
+
+| Area                                | Files | Added | Deleted | Churn |
+| ----------------------------------- | ----- | ----- | ------- | ----- |
+| File batching (`src/handlers`)      | 16    | 1,908 | 280     | 2,188 |
+| Benchmarks                          | 7     | 1,646 | 0       | 1,646 |
+| Stream batch (`src/stream_handler`) | 7     | 918   | 36      | 954   |
+| Rust integration tests              | 4     | 451   | 0       | 451   |
+| Python tests and package            | 4     | 390   | 0       | 390   |
+| Documentation                       | 6     | 220   | 30      | 250   |
+| Configuration and other source      | 3     | 27    | 0       | 27    |
+
+Production code is about half the spend. The file arm carries the shared
+machinery: `batch_io.rs` (bounded segment, cursor, vectored submission),
+`batching.rs` (the extracted receive helper), `flush_tracker.rs`, and the
+worker regrouping. The stream arm reuses that machinery rather than duplicating
+it, so its own additions are the command split, the segment writer, and
+configuration. The rest is verification the plan mandates, largely tests and
+the acceptance benchmark.
+
+Work done to keep the spend down, with the duplication, NIH, and unnecessary
+addition each repair removed:
+
+- **No second batching abstraction (NIH).** The existing file receive helper
+  was extracted into a shared `handlers/batching.rs` and generalized over the
+  command type, and both workers use it. That extraction is roughly break-even
+  in lines but prevents a parallel implementation with its own tests.
+- **One write helper (duplication).** `write_vectored_all`, `Segment`, and
+  `submit_segment` are written once in `batch_io.rs` and shared. The stream
+  worker's segment writer wraps the same `submit_segment` instead of
+  reimplementing prefix accounting.
+- **No new runtime dependency (unnecessary addition).** `Cargo.toml` gains only
+  two dev-dependency pins (`rstest-bdd`, `insta`) and two `[[bench]]` entries;
+  the vectored writes use the stable standard-library `Write` trait.
+- **One benchmark harness for both arms (duplication).** `handler_batching` and
+  `handler_batching_single` pass 64 and 1 to the same support routines and
+  register identical IDs, so only the capacity differs. The declared adjacent
+  workloads sit in a three-entry table rather than three near-identical
+  functions, and the gated file and stream arms share one `benchmark_gated`
+  driver.
+- **Progressive splitting (duplication and the 400-line cap).** Test modules
+  were split only where a real seam appeared: `batch_io` into property and
+  scripted tests, the stream error tests from the ordering model, and the
+  benchmark sinks and stream workloads from the shared support. Each split has
+  a distinct subject rather than an arbitrary line count.
+- **CodeScene-driven reduction.** Review found two duplications and repeated
+  argument counts; the two sample builders were collapsed onto one
+  `assemble_sample` over a `Capture` trait, and the per-burst hooks were
+  grouped into `BurstHooks`. The final `cs delta origin/main` reports no new
+  findings (`cs-delta-perburst2.out`).
+- **One obsolete test file removed.** `worker_batch_tests.rs` (125 lines) was
+  replaced by `worker_grouping_tests.rs`, which tests the new grouping
+  contract, rather than kept alongside it.
 
 16-record segment experiment (2026-12-09, reverted). A 16-record cap keeps a
 256-byte-record submission near 4 KiB, below the `BufWriter`'s default 8 KiB
