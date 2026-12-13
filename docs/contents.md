@@ -57,6 +57,9 @@ libraries. Use the links below to explore each topic.
 
 ## Requests for comments
 
+- [rfcs/rfc-0001-host-owned-logging-shutdown.md](./rfcs/rfc-0001-host-owned-logging-shutdown.md)
+  - Proposes explicit cleanup authority, ordering, idempotency, and delivery
+    limits, with phase 3 follow-ups gated on acceptance.
 - [rfcs/rfc-0002-explicit-brace-record-layouts.md](./rfcs/rfc-0002-explicit-brace-record-layouts.md)
   - Specifies the explicit brace record-layout grammar, typed build errors,
     configuration contracts, and verification for issue #730.
