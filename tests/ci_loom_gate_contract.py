@@ -18,6 +18,7 @@ from __future__ import annotations
 import shlex
 import typing as typ
 
+from tests.ci_config_scope_contract import job_condition_is_acceptable
 from tests.ci_gate_scope_contract import (
     job_tolerance_is_acceptable,
     step_tolerance_is_acceptable,
@@ -222,7 +223,7 @@ def _gate_problems(build_test: dict[str, object], step: dict[str, object]) -> li
         problems.append(
             f"the {CI_LOOM_CLIPPY_STEP!r} step must not tolerate its own failure"
         )
-    if "if" in build_test:
+    if not job_condition_is_acceptable(build_test):
         problems.append(f"the {CI_JOB} job must carry no condition")
     if not job_tolerance_is_acceptable(build_test):
         problems.append(
