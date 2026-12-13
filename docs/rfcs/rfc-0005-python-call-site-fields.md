@@ -1,0 +1,575 @@
+# RFC 0005: Python call-site fields
+
+## Preamble
+
+- **RFC number:** 0005
+- **Status:** Proposed
+- **Created:** 2026-12-10
+- **Tracking issue:** [#728][issue728]
+- **Decision records:** [ADR 0015][adr0015] (accepted 2026-12-10), building on
+  [ADR 0012][adr0012] (accepted 2026-12-10) and constraining
+  [ADR 0020][adr0020] (proposed)
+- **Related RFCs:** [RFC 0002][rfc0002] and [RFC 0003][rfc0003]
+
+## Summary
+
+Make the Python caller's location (`pathname`, `filename`, `module`, `lineno`
+and `funcName`) a per-logger opt-in, off by default. When the originating
+logger has opted in, the producer reads the caller's frame once, on the calling
+thread, before enqueue and before any filter that inspects traceback data. It
+stores an owned, bounded `CallSite` on the record. Native layouts,
+`record_to_dict`, the filter view and `StdlibHandlerAdapter` all read that
+value unchanged.
+
+Module-level convenience calls therefore stop reporting a location unless their
+target logger opts in. ADR 0015 accepted this as an intentional, observable
+change. This RFC fixes the contracts that ADR left open: frame depth,
+out-of-range `stacklevel`, Unicode truncation, frame-access failures and
+reserved keys. It makes no production change.
+
+## Problem
+
+Module-level calls capture a location implicitly. Direct logger calls capture
+none. No entry point accepts `stacklevel`, and `funcName` is never populated
+for Python callers.[^1] Applications that format or filter on location
+therefore have no single rule for which call reports which frame, or what
+bounds apply.
+
+Picologging 0.9.3 also builds source fields on the producer, but its source
+does not establish that its public API honours CPython's `stacklevel`.[^2] This
+RFC follows CPython's `findCaller` model where the envelope allows, and records
+each divergence under [Divergences from CPython](#divergences-from-cpython).
+
+## Current state
+
+Paths are relative to `rust_extension/src/` unless stated. Each item was
+checked against the snapshot.
+
+- Module functions `debug`, `info`, `warn` and `error` are generated in
+  [`convenience_functions.rs`][conv]. `log_at_level` checks the level gate,
+  then calls `capture_python_caller(py, 0)` at line 100. Depth `0` is correct,
+  because a `#[pyfunction]` adds no Python frame. The read takes `co_filename`,
+  `f_lineno` and `f_globals['__name__']` without bounds. It never reads
+  `co_name`.
+- `log`, `debug`, `info`, `warning`, `error`, `critical` and `exception` are
+  methods on `FemtoLogger` in [`convenience_methods.rs`][convm]. `py_log` sets
+  no source fields and reads no frame, so `filename` stays `""` and
+  `line_number` stays `0`.
+- Capture runs in `log_record_with_capture` in [`producer/mod.rs`][producer].
+  `apply_filters_with_capture` runs the leading filters, then the capture
+  closure. `inspects_traceback()` defaults to `true` in
+  [`filters/mod.rs`][filters]. Only `LevelFilter` and `NameFilter` opt out.
+- `RecordMetadata` in [`log_record.rs`][logrec] holds `module_path`, `filename`
+  and `line_number`, among other fields. `FemtoLogRecord` has no call-site
+  field.
+- `record_to_dict` in [`formatter/python.rs`][pyfmt] writes `module_path`,
+  `filename` and `line_number` under `metadata`. The filter view in
+  [`record_view.rs`][view] writes `pathname`, `filename`, `module` (taken from
+  `module_path`) and `lineno`, but no `funcName`.
+- `_make_log_record` in [`_adapter_record.py`][adaptrec] passes `filename` and
+  `line_number` as `pathname` and `lineno`, sets `args=()`, and sets no `func`.
+- The Rust macros, `log_compat` and `tracing_compat` take their location from
+  Rust metadata and read no Python frame.
+- [`frames/caller.rs`][caller] provides `caller_frame`. It reads
+  `sys._getframe(0)`, maps the interpreter's shallow-stack `ValueError` to
+  `None`, and returns any other error. [`frames.rs`][frames] records a lost
+  frame for such an error.
+- [`limits.rs`][limits] defines `CaptureLimits`: 64 frames, 512 bytes per
+  filename, 256 bytes per function name, and a 256 KiB aggregate per capture.
+  The truncation marker is `"..."`.
+- [`reserved.rs`][reserved] already reserves `pathname`, `filename`, `module`,
+  `lineno` and `funcName`, and also `module_path` and `line_number`.
+- The [stub][stub] exposes `propagate` and `set_propagate` on `FemtoLogger`,
+  with no call-site member. The logger allow-list in [`config.py`][config]
+  accepts `level`, `handlers`, `propagate` and `filters`. No `stacklevel`
+  exists in the extension or the stub.
+- The [users' guide][ug] states that calling-module details are not captured
+  for Python callers.
+
+### Discrepancies with ADR 0015
+
+Where the snapshot disagrees with ADR 0015, this RFC follows the code. The ADR
+should be amended before this RFC is merged.
+
+- **Frame depth.** The ADR says the module path reads `sys._getframe(1)`. The
+  code reads depth `0`, as its comment explains.
+- **Entry points.** The ADR places capture before the level check in
+  `log_with_explicit_metadata`, which does not exist in the snapshot. The
+  module path gates first and then captures.
+- **ADR 0012 status.** The ADR says it "remains labelled Proposed". The snapshot
+  records it as accepted on 2026-12-10, with its interpolation half implemented
+  in roadmap task 3.5.1.
+- **ADR 0015 status.** The snapshot copy reads Proposed, dated 2026-12-01. This
+  RFC follows the acceptance of 2026-12-10, and the ADR's status line needs
+  updating.
+- **`module`.** The filter view takes `module` from `module_path`, while the
+  stdlib path derives it from `pathname`. The ADR assumes the second.
+- **Unknown values.** ADR 0020 says `_make_log_record` uses `<unknown>` and `0`
+  when location is absent. Femtologging always sends `""` and `0`, so that
+  fallback never applies.
+- **Benchmark gates.** Section 11.1 of the [benchmark design][bench] sets a 3%
+  gate for the disabled hot path. ADR 0015 sets 5%.
+
+## Goals and non-goals
+
+- Goals:
+  - A per-logger, disabled-by-default opt-in for the five fields (CS-1).
+  - One caller-selection contract with a bounded `stacklevel` (CS-2).
+  - Owned call-site data on the existing record, layout, dictionary and adapter
+    paths, with final messages and empty `args` unchanged (CS-3, CS-4).
+  - Capture before enqueue, with no lock held during Python access, and no frame
+    access when disabled or rejected (CS-5).
+  - Explicit ceilings and observable truncation (CS-6, CS-7).
+  - Release gates on the ADR 0015 performance envelope (CS-8).
+- Non-goals:
+  - Raw `args` identity, deferred interpolation or mutable message objects.
+  - Locals, globals mappings, source-file reads or source-line lookup.
+  - Automatic skipping of wrapper frames; `stacklevel` selects the depth.
+  - C-API or private CPython frame-layout shortcuts in the first implementation.
+  - Wire-format expansion of socket or HTTP payloads, or sanitizing of paths.
+
+## Proposed design
+
+### Opt-in policy
+
+`FemtoLogger` gains a field beside `disabled` in [`logger/mod.rs`][logmod]:
+`captures_call_site: AtomicBool`, default `false`. The flag is never inherited
+from the parent, and a parent's flag never changes a child's capture. Each
+surface sets it as follows:
+
+- Python: `FemtoLogger.set_call_site(enabled: bool) -> None`, with a read-only
+  `call_site` property, mirroring `set_propagate` and `propagate`.
+- Rust: `LoggerConfigBuilder::with_call_site(bool)`, a `const` `#[must_use]`
+  setter like `with_propagate`, applied through the same runtime-mutation path.
+- `dictConfig()`: a boolean `call_site` key under `loggers.<name>` and `root`,
+  validated as `propagate` is.
+- `fileConfig()`: a `call_site` option under `[logger_ID]` and `[logger_root]`,
+  accepting the tokens that `propagate` accepts. It joins the logger options
+  validated in step 6 of RFC 0003.
+
+Module-level functions consult the logger named by `name`, which is root when
+omitted. The originating logger decides once, and parent propagation forwards
+the record without recapturing it. The stub gains the members below, and every
+Python logging entry point gains a keyword-only `stacklevel: int = 1`:
+
+```python
+class FemtoLogger:
+    def set_call_site(self, enabled: bool) -> None: ...
+    @property
+    def call_site(self) -> bool: ...
+
+
+def info(
+    message: object,
+    /,
+    *args: object,
+    message_style: typ.Literal["%", "{"] = "%",
+    name: str | None = None,
+    stacklevel: int = 1,
+) -> str | None: ...
+```
+
+### Owned call-site record
+
+The record owns one value that describes the outcome of capture. The five
+source fields are the projection of the `Captured` case:
+
+```rust
+/// Source location of a Python caller, owned by one record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallSite {
+    /// Caller's `co_filename`, possibly a bounded prefix.
+    pathname: BoundedText,
+    /// Final path component of `pathname`.
+    filename: BoundedText,
+    /// `filename` without its final extension, as `LogRecord.module`.
+    module: BoundedText,
+    /// Caller's `co_name`, when present.
+    func_name: Option<BoundedText>,
+    /// `f_lineno` of the selected frame.
+    lineno: u32,
+}
+
+/// Text retained from a source string, and whether it was cut short.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoundedText {
+    text: Box<str>,
+    truncated: bool,
+}
+
+/// Call-site outcome carried by every record.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum CallSiteState {
+    /// The originating logger did not opt in. No frame was read.
+    #[default]
+    Disabled,
+    /// Capture ran, but no usable frame was found.
+    Unavailable,
+    /// Capture succeeded. Each field carries its own `truncated` flag.
+    Captured(CallSite),
+}
+```
+
+`FemtoLogRecord` gains `call_site: CallSiteState` and an accessor. The capture
+closure sets it through the same route as the exception and stack payloads.
+Rust-origin records stay `Disabled`, and their `RecordMetadata` values remain
+the fallback for every projection. `RecordMetadata.filename` and `line_number`
+stay for serializers, and one function writes them from `CallSite` for
+Python-origin records, so the call site has a single writer.
+
+### Caller selection and `stacklevel`
+
+`stacklevel` counts Python frames only, because the extension contributes none.
+`1` selects the direct caller:
+
+```rust
+/// Caller depth requested by a Python entry point; `1` is the direct caller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StackLevel(u8);
+
+/// Largest accepted `stacklevel`, equal to the inspected-frame ceiling.
+pub(crate) const MAX_STACKLEVEL: u8 = 64;
+
+/// A call-site request that cannot be honoured.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum CallSiteError {
+    #[error("stacklevel must be between 1 and 64, got {value}")]
+    StackLevelOutOfRange { value: i64 },
+}
+```
+
+- Validation runs before the level gate, like `message_style`. An out-of-range
+  value raises `ValueError` even when the logger is disabled. Validation reads
+  no frame.
+- A valid value deeper than the stack yields `Unavailable`. It does not raise,
+  and it does not report the outermost frame.
+- With capture disabled, `stacklevel` is validated and then ignored, without a
+  warning.
+
+### Frame depth per entry point
+
+Depth is measured from the Python frame that invoked the entry point. Rust
+frames and C calls add no Python frame. V-1 must confirm every row.
+
+| Entry point                                                 | Frame read at `stacklevel=1`             | Status                              |
+| ----------------------------------------------------------- | ---------------------------------------- | ----------------------------------- |
+| `FemtoLogger.log`                                           | `sys._getframe(0)`, the caller           | Expected; V-1 confirms              |
+| `FemtoLogger.debug`, `info`, `warning`, `error`, `critical` | `sys._getframe(0)`, the caller           | Expected; V-1 confirms              |
+| `FemtoLogger.exception`                                     | `sys._getframe(0)`, the caller           | Expected; V-1 confirms              |
+| Module `debug`, `info`, `warn`, `error`                     | `sys._getframe(0)`, the caller           | Confirmed by source comment; V-1    |
+| Calls made through C (`map`, `functools`)                   | The Python frame that invoked the C call | Expected; V-1 confirms              |
+| Femtologging Python wrappers                                | None found in the snapshot               | Any future wrapper must be declared |
+| Rust macros, `log_compat`, `tracing_compat`                 | No frame                                 | Not applicable                      |
+
+_Table 1: Expected frame depth for each entry point._
+
+A user-written wrapper is an ordinary frame and is counted, so `stacklevel=2`
+selects the wrapper's caller. Frame reads are synchronous with the call, so no
+Rust closure introduces a Python frame.
+
+### Walk and failure semantics
+
+Capture runs on the calling thread, with the GIL held and the frame live:
+
+1. Validate `stacklevel`.
+2. Pass the level and disabled gates and the leading filters that do not
+   inspect traceback data. No frame has been read yet.
+3. Call `caller_frame` (depth `0`), reusing its shallow-stack classification.
+4. Follow `f_back` for `stacklevel - 1` hops. Each hop is one inspected frame,
+   so a call inspects at most 64 frames.
+5. Read `co_filename`, `co_name` and `f_lineno`, and charge each retained string
+   to the call-site ledger.
+
+Failure classes:
+
+- A shallow stack, a walk past the outermost frame, or a missing or non-integer
+  `f_lineno` gives `Unavailable`. The record is still logged.
+- An ordinary `Exception` from frame access, including one raised by an audit
+  hook, gives `Unavailable` and a lost-frame record, as `collect_stack_frames`
+  does. The hook's error is never read as "nothing to capture".
+- A `BaseException` that is not an `Exception` (`KeyboardInterrupt`,
+  `SystemExit`, `GeneratorExit`) propagates to the caller before admission.
+  Outstanding decision 2 records this.
+
+### Bounds, truncation and accounting
+
+| Field      | Source                                | Ceiling in bytes, marker included |
+| ---------- | ------------------------------------- | --------------------------------- |
+| `pathname` | `co_filename`, leading prefix         | 1024                              |
+| `filename` | Final path component                  | 512                               |
+| `module`   | `filename` without its last extension | 256                               |
+| `funcName` | `co_name`                             | 256                               |
+| Total      | Sum of the four ceilings              | 2048 (CS-6)                       |
+
+_Table 2: Retained-byte ceilings for call-site strings._
+
+- Truncation keeps the longest prefix that ends on a `char` boundary and fits in
+  the ceiling less three bytes, then appends `TRUNCATION_SUFFIX`. The marker is
+  counted, the result is valid UTF-8, and the `truncated` flag is set.
+- `filename` is found by scanning backwards through at most the final 4 KiB of
+  `co_filename`, using `std::path::is_separator`, which matches
+  `os.path.basename` on each platform. If no separator appears in that window,
+  `filename` is built from the window and marked truncated.
+- `module` follows `os.path.splitext`, which skips leading dots. Table-driven
+  tests cover `<stdin>`, `.bashrc`, `...` and `a.tar.gz`.
+- Charging order is fixed: `pathname`, `filename`, `module`, `funcName`, then
+  the traceback fields in their existing order.
+- Call-site bytes use a separate `CallSiteBudget`, not `CaptureBudget`, so the
+  exception and stack allowance does not shrink. Worst-case retained bytes per
+  capture are 2048 plus the existing allowance. This is a sum, not a shared
+  pool.
+- Retained-byte bounds do not limit interpreter allocation or audit-hook run
+  time.
+
+### Capture seam and filter ordering
+
+Call-site capture runs inside the closure that `apply_filters_with_capture`
+invokes at the split point, before traceback capture and before enqueue. Because
+`inspects_traceback()` defaults to `true`, a Python callback filter always
+runs after capture and sees the call site. Only `LevelFilter` and `NameFilter`
+can precede it, and neither reads the location. The module-level path must
+route its read through this closure, rather than reading the frame before the
+filter chain, so a record rejected by a leading filter pays no frame access.
+
+### Projections
+
+Each surface reads `CallSite` when the state is `Captured`. Otherwise it uses
+the existing `RecordMetadata` values, so Rust-origin records render as they do
+today.
+
+| Surface                                     | Captured                                                                    | Disabled or unavailable                         |
+| ------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------- |
+| Native layouts (RFC 0002 `resolve_field`)   | The five fields                                                             | `""` for text fields and `0` for `lineno`       |
+| `record_to_dict`                            | `metadata` as today, plus a `call_site` key                                 | Same keys; `call_site.state` gives the case     |
+| Filter view (`record_view.rs`)              | The five fields, with `module` from the call site                           | Empty strings and `0`                           |
+| `_make_log_record` (`StdlibHandlerAdapter`) | `pathname`, `lineno` and `func`; the stdlib derives `filename` and `module` | `pathname="<unknown>"`, `lineno=0`, `func=None` |
+
+_Table 3: Source-field values by surface and capture state._
+
+The `call_site` key carries `state` (`"disabled"`, `"unavailable"` or
+`"captured"`) and a `truncated` list. `_make_log_record` maps an empty
+`filename` to `"<unknown>"`, which makes ADR 0020's described fallback real.
+Native layouts keep empty values, the existing convention.
+
+### Reserved context keys
+
+The five call-site names are already reserved, so `extra` rejects them as it
+does today. The `call_site` key is added to `RESERVED_FEMTO_KEYS`, beside
+`metadata`, so a structured field cannot shadow it in a Python handler payload.
+That rejects a previously accepted `extra` key of the same name.
+
+### Divergences from CPython
+
+| Aspect                           | CPython 3.12 `findCaller`                  | Proposed                              | Reason                                         |
+| -------------------------------- | ------------------------------------------ | ------------------------------------- | ---------------------------------------------- |
+| `stacklevel` range               | No range check is documented               | 1 to 64, `ValueError` before the gate | Bounded work (CS-6)                            |
+| Depth beyond the outermost frame | Walk stops and reports the outermost frame | `Unavailable`                         | Explicit unknown values, not a misleading site |
+| Logging-internal frames          | Skipped by source file                     | No femtologging Python frames to skip | Native entry points                            |
+| `pathname` length                | Whole `co_filename`                        | Prefix up to 1024 bytes, marked       | Bounded retention                              |
+| Surrogates in file names         | Preserved                                  | Replaced with U+FFFD, not marked      | Owned UTF-8 text                               |
+
+_Table 4: Divergences from CPython's caller selection and source fields._
+
+Lossy decoding is a divergence rather than a truncation, so it is not marked.
+
+## Requirements traceability
+
+| Requirement             | Satisfied by                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------ |
+| CS-1 per-logger opt-in  | `captures_call_site`, `set_call_site`, `call_site` config keys, no inheritance |
+| CS-2 caller selection   | Depth table, `StackLevel`, keyword-only `stacklevel`, `Unavailable` state      |
+| CS-3 owned schema       | `CallSite`, `BoundedText`, `CallSiteState`, projections, `call_site` key       |
+| CS-4 unchanged delivery | Final message kept, `args=()`, raw arguments excluded from the record          |
+| CS-5 admission order    | Capture inside the deferred closure, gates before frame access, no locks held  |
+| CS-6 bounds             | Ceilings table, 64-frame walk, 4 KiB scan window                               |
+| CS-7 accounting         | `CallSiteBudget` separate from `CaptureBudget`, fixed charge order, sum rule   |
+| CS-8 envelope           | Verification obligation V-4 and the benchmark protocol                         |
+
+_Table 5: ADR 0015 requirements and the design elements that meet them._
+
+## Verification obligations
+
+These are release gates for the implementation. They are not results claimed
+here.
+
+- **V-1 (CS-1, CS-2, CS-5), frame boundaries.** Real Python fixtures must report
+  the exact file, function and line for each depth-table row, for module
+  functions, for user wrappers at `stacklevel` 1 to 3, and for calls through
+  `map`. A probe on `sys._getframe` counts frame accesses and shows zero when
+  the logger is disabled or a leading filter rejects. A deliberately off-by-one
+  depth is the negative control. Run on every supported CPython lane.
+- **V-2 (CS-3), projections.** A native layout and a wrapped stdlib formatter
+  render matching fields after drain. Propagation is exercised with differing
+  parent settings, and a callback filter inspects the captured location.
+- **V-3 (CS-4, CS-6, CS-7), bounds and lifetimes.** Generated Unicode and
+  synthetic names (`<stdin>`, `<string>`, `<frozen ...>`) obey the ledger, and
+  paths longer than the scan window are covered. A property test asserts that
+  retained bytes never exceed 2048. Weak-reference probes on caller-local
+  objects must see them collected while workers are stalled, queues reject
+  records and shutdown drops pending records. Context propagation is excluded
+  from the probe. A name that does not exist on disk must still be captured,
+  which shows that no source read occurs. A seeded over-budget copy is the
+  negative control.
+- **V-4 (CS-8), performance.** The protocol below.
+
+### Benchmark protocol
+
+The ADR 0015 envelope is a release gate. Capture disabled: median and p99
+caller latency may regress by at most 5%, for rejected and accepted literal
+calls measured separately. Capture enabled, direct caller: at most 1
+microsecond added at the median and 3 microseconds at p99, against the
+candidate with capture disabled. Drained throughput may fall by at most 10% for
+the declared file or stream workload.
+
+- Run on a controlled, dedicated host with a fixed frequency policy and no
+  co-tenant load. Shared CI runners are not acceptance hosts.
+- Compare against the pinned pre-feature revision, recorded when implementation
+  starts, built with the same optimized profile, CPython and workload.
+- Measure rejected and accepted literal calls, the enabled direct caller,
+  traversal at 1, 8 and 64 inspected frames, unavailable frames, exceptions
+  plus stack capture, and saturated queues. Report the non-direct cases as
+  bounded worst cases, since the direct-caller ceiling does not cover them.
+- Take at least ten paired, alternating runs after warm-up. Record raw samples
+  and a 95% confidence interval for each delta. The upper bound must meet the
+  threshold, and an inconclusive interval needs more runs.
+- Report caller latency and drained throughput separately. Count dropped records
+  and exclude them from throughput claims. A probe must confirm that the
+  benchmark exercises the source-field path.
+- Publish the build identity, runtime, host, sink, queue capacity, input
+  distribution and drain policy. Picologging 0.9.3 and a recorded CPython with
+  equivalent fields are context, not gates.
+
+## Compatibility and migration
+
+This is an intentional, observable change for pre-1.0 users:
+
+- Module-level calls stop reporting `pathname`, `module`, `lineno` and
+  `module_path` unless their target logger opts in. Direct calls gain no
+  location by default.
+- The `module_path` value for Python callers changes (Outstanding decision 4).
+- `RecordMetadata.filename` for Python callers is bounded to 1024 bytes with a
+  marker, and socket and HTTP payloads carry the bounded value.
+- An `extra` key named `call_site` now raises `ValueError`.
+- Serializer field sets are unchanged, and the additions (`stacklevel`,
+  `set_call_site`, `call_site` and the configuration keys) are additive.
+
+Release notes and the users' guide section on differences from the standard
+library must describe the default change. After shipping, the picologging
+migration guide's section on rebuilding record-dependent code should show the
+opt-in through the documentation-example harness. The snapshot does not fix how
+a Python caller obtains the root logger, so that example is chosen during the
+configuration task and is added only once the feature ships.
+
+## Implementation dependencies
+
+Tasks are described by outcome. They are filed only after this RFC is accepted,
+and their numbering follows the roadmap at that point.
+
+| Task                               | Content under this RFC                                             | Depends on              |
+| ---------------------------------- | ------------------------------------------------------------------ | ----------------------- |
+| Frame-boundary fixtures            | V-1 fixtures, frame-access probe, depth table confirmation         | None                    |
+| Measurement harness                | Benchmark protocol, paired runs, raw samples, confidence intervals | None                    |
+| Owned call-site ledger             | `CallSite`, `BoundedText`, `CallSiteBudget`, walker, truncation    | Frame-boundary fixtures |
+| Logger opt-in surfaces             | `captures_call_site`, Python and Rust setters, `call_site` keys    | Owned call-site ledger  |
+| Native and stdlib projections      | Layout fields, `record_to_dict`, filter view, adapter mapping      | Logger opt-in surfaces  |
+| Configuration front ends           | `dictConfig()`, `fileConfig()` logger option, stub, reserved key   | Logger opt-in surfaces  |
+| Documentation and release evidence | Users' guide, migration guide, release notes, benchmark acceptance | All of the above        |
+
+_Table 6: Proposed dependency order for the call-site work._
+
+### Dependency of ADR 0020
+
+ADR 0020 cannot release its adapter until this contract is implemented. This
+RFC supplies the caller-location contract, including the rule that user
+wrappers are counted and `stacklevel` selects the caller. It also supplies the
+`CallSiteState` cases with their explicit unknown values, the owned fields that
+`record_to_dict` exposes, and the Rust-origin fallback for bridge records. As
+ADR 0020 notes, worker-side inspection cannot supply these values.
+
+## Alternatives considered
+
+- **Read frames on the worker.** Rejected by ADR 0015, because it reports the
+  dispatcher.
+- **Retain `Py<PyFrame>` or resolve lazily.** Rejected, because it retains
+  frames and their locals.
+- **Private CPython frame layout.** Rejected by ADR 0015. A later C API shortcut
+  needs its own evidence.
+- **Clamp `stacklevel` to the outermost frame.** Rejected, because it reports a
+  misleading location as if it were exact.
+- **Skip wrappers by name or file.** Rejected, because names are not stable
+  selectors. `stacklevel` is explicit.
+- **Derive `module` from `__name__`.** Rejected, because the stdlib field is
+  filename-derived and reading the globals mapping conflicts with CS-6.
+- **Charge call-site bytes to `CaptureBudget`.** Rejected, because it would
+  silently shrink the exception and stack allowance.
+
+## Outstanding decisions
+
+Each recommendation is the position this RFC takes.
+
+1. **`stacklevel` range and walks beyond the stack.** Should values outside 1 to
+   64 raise `ValueError`, and should a walk beyond the stack yield
+   `Unavailable`?
+   - Recommendation: yes to both. Validate before the gate, even when the logger
+     is disabled. Do not clamp, and do not warn when capture is off.
+2. **Frame-access failures and process-control exceptions.** Should a
+   `BaseException` that is not an `Exception`, raised during frame access,
+   propagate?
+   - Recommendation: propagate it before admission, so no record is enqueued.
+     Ordinary exceptions become `Unavailable` with a lost-frame record. An
+     interrupt must not be swallowed or turned into a logged record.
+3. **Truncation, lossy decoding and the scan window.** Are the ceilings, the 4
+   KiB scan window and the U+FFFD replacement acceptable?
+   - Recommendation: accept them. The ceilings sum to 2048 bytes, which equals
+     CS-6. Surrogate replacement is a documented divergence. A different window
+     is an RFC change, and it must keep the work bound that CS-6 states.
+4. **`module_path` for Python-origin records.** Should the `__name__` read be
+   removed, so that `module_path` is empty for Python callers and the stdlib
+   `module` comes from the call site?
+   - Recommendation: remove it. CS-6 rules out reading the globals mapping, and
+     a single filename-derived `module` removes the disagreement recorded under
+     Discrepancies. Document the value change. Keeping the lookup would cost one
+     dictionary read, and it could be kept only if measurement shows it is within
+     the envelope.
+
+## Recommendation
+
+Accept this RFC. Before implementation, amend ADR 0015 to correct the frame
+depth, the entry-point names, the ADR 0012 status and the ADR 0015 status line.
+The first implementation tasks should be the frame-boundary fixtures and the
+measurement harness, because ADR 0015 requires that evidence before capture and
+schema work. The projections then depend on the owned ledger, as Table 6 sets
+out. ADR 0020 should be revised to match the `Unavailable` and `<unknown>`
+contracts defined here.
+
+[adr0012]: ../adrs/adr-0012-message-interpolation-and-layout-styles.md
+[adr0015]: ../adrs/adr-0015-python-call-site-fields.md
+[adr0020]: ../adrs/adr-0020-foreign-handler-compatibility.md
+[rfc0002]: rfc-0002-explicit-brace-record-layouts.md
+[rfc0003]: rfc-0003-ini-formatter-and-filter-configuration.md
+[issue728]: https://github.com/leynos/femtologging/issues/728
+[conv]: ../../rust_extension/src/convenience_functions.rs
+[convm]: ../../rust_extension/src/logger/convenience_methods.rs
+[logmod]: ../../rust_extension/src/logger/mod.rs
+[producer]: ../../rust_extension/src/logger/producer/mod.rs
+[filters]: ../../rust_extension/src/filters/mod.rs
+[logrec]: ../../rust_extension/src/log_record.rs
+[pyfmt]: ../../rust_extension/src/formatter/python.rs
+[view]: ../../rust_extension/src/filters/python_callback/record_view.rs
+[caller]: ../../rust_extension/src/traceback_capture/frames/caller.rs
+[frames]: ../../rust_extension/src/traceback_capture/frames.rs
+[limits]: ../../rust_extension/src/traceback_capture/limits.rs
+[reserved]: ../../rust_extension/src/log_context/reserved.rs
+[adaptrec]: ../../femtologging/_adapter_record.py
+[stub]: ../../femtologging/_femtologging_rs.pyi
+[config]: ../../femtologging/config.py
+[ug]: ../users-guide.md#differences-from-the-standard-library
+[bench]: ../benchmarking-and-optimization-design.md#111-regression-gates
+[picologging-producer]: https://github.com/microsoft/picologging/blob/0.9.3/src/picologging/logger.cxx
+
+[^1]: [CPython 3.12 logging reference](https://docs.python.org/3.12/library/logging.html#logrecord-attributes),
+    including `Logger.findCaller`, `stacklevel` and `LogRecord` attributes.
+
+[^2]: Picologging 0.9.3 [producer frame capture][picologging-producer]. Its
+    caller supplies a fixed stack level of 1.
