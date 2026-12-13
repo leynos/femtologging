@@ -57,6 +57,9 @@ libraries. Use the links below to explore each topic.
 
 ## Requests for comments
 
+- [rfcs/rfc-0002-explicit-brace-record-layouts.md](./rfcs/rfc-0002-explicit-brace-record-layouts.md)
+  - Specifies the explicit brace record-layout grammar, typed build errors,
+    configuration contracts, and verification for issue #730.
 - [rfcs/rfc-0004-per-handler-level-thresholds.md](./rfcs/rfc-0004-per-handler-level-thresholds.md)
   - Specifies first-class handler thresholds, runtime `set_level()`, the
     producer check before handler filters, and verification for issue #727.
@@ -121,6 +124,10 @@ libraries. Use the links below to explore each topic.
 - [adrs/adr-0016-level-inheritance.md](./adrs/adr-0016-level-inheritance.md)
   - Proposes default level inheritance and defines the acceptance sequence
     for the RFC and phase 3 implementation tasks.
+- [adrs/adr-0017-explicit-brace-formatter-layouts.md](./adrs/adr-0017-explicit-brace-formatter-layouts.md)
+  - Assesses explicit brace layouts against CPython and picologging and
+    records the acceptance sequence for the layout RFC and phase 3 roadmap
+    work.
 
 ## Logging Architecture
 

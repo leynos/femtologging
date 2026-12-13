@@ -117,6 +117,27 @@ def _clean_registry() -> cabc.Iterator[None]:
     gc.collect()
 
 
+def _fork_with_checked_warning() -> int:
+    """Fork and verify any warning names CPython's multi-threaded fork risk."""
+    # CPython warns only when multiple Python-managed threads are active; its
+    # warning condition does not reliably count the dispatcher's Rust workers.
+    # Capture the optional warning so a Python-threaded test runner stays quiet,
+    # while checking any warning is the expected consequence of this fork.
+    with warnings.catch_warnings(record=True) as fork_warnings:
+        warnings.simplefilter("always", DeprecationWarning)
+        child_pid = os.fork()
+    # Keep assertion failures in the parent; children must reach their explicit
+    # exit paths rather than unwind through the inherited test runner.
+    if child_pid > 0:
+        assert all(
+            warning.category is DeprecationWarning
+            and "multi-threaded, use of fork() may lead to deadlocks"
+            in str(warning.message)
+            for warning in fork_warnings
+        ), "any fork warning must be CPython's multi-threaded fork warning"
+    return child_pid
+
+
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="fork is only available on POSIX")
 def test_a_child_process_rebinds_inherited_and_new_loggers() -> None:
     """A child must not reuse its parent's queues after their workers vanish."""
@@ -125,19 +146,7 @@ def test_a_child_process_rebinds_inherited_and_new_loggers() -> None:
     read_fd, write_fd = os.pipe()
     handler = _PipeHandler(write_fd)
     parent_logger.add_handler(handler)
-    # CPython warns only when multiple Python-managed threads are active; its
-    # warning condition does not reliably count the dispatcher's Rust workers.
-    # Capture the optional warning so a Python-threaded test runner stays quiet,
-    # while checking any warning is the expected consequence of this fork.
-    with warnings.catch_warnings(record=True) as fork_warnings:
-        warnings.simplefilter("always", DeprecationWarning)
-        child_pid = os.fork()
-    assert all(
-        warning.category is DeprecationWarning
-        and "multi-threaded, use of fork() may lead to deadlocks"
-        in str(warning.message)
-        for warning in fork_warnings
-    ), "any fork warning must be CPython's multi-threaded fork warning"
+    child_pid = _fork_with_checked_warning()
 
     if child_pid == 0:
         try:
@@ -338,7 +347,7 @@ def test_a_child_progresses_while_a_parent_holds_a_shard_guard() -> None:
         holder.start()
         holder_started = True
         _wait_until_guard_entered()
-        child_pid = os.fork()
+        child_pid = _fork_with_checked_warning()
         if child_pid == 0:
             try:
                 _run_guard_child(logger, write_fd)
