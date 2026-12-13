@@ -158,6 +158,9 @@ libraries. Use the links below to explore each topic.
 - [adrs/adr-0023-decline-incremental-dictconfig.md](./adrs/adr-0023-decline-incremental-dictconfig.md)
   - Assesses CPython and picologging baselines and recommends existing runtime
     APIs instead of incremental dictionary configuration.
+- [adrs/adr-0024-decline-dollar-layouts.md](./adrs/adr-0024-decline-dollar-layouts.md)
+  - Assesses dollar layouts against CPython and picologging, recommending
+    declining implementation alongside the existing brace layout proposal.
 
 ## Logging Architecture
 
