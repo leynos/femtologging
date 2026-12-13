@@ -1,5 +1,8 @@
 version: 2
 
+# Comment-only edits to this file run no paid build (see the developers' guide,
+# "Config-only pull requests"); the configuration contract runs in the shim.
+
 # maturin (uv) and PyO3 (Cargo) are versioned independently yet build one
 # extension, so an update to either alone may not build against the other.
 # Joining both to this group puts the available updates for the pair into one
