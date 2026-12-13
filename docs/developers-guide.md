@@ -1265,6 +1265,27 @@ entry that processes each package
 <https://github.com/leynos/concordat/pull/338>), and accepts an `ignore` rule
 for the pytest and pytest-bdd pair.
 
+### Config-only pull requests
+
+A pull request that changes only configuration no CI job reads (Dependabot
+configuration, CODEOWNERS, funding and CodeRabbit configuration) skips the paid
+`build-test` lanes and the wheel build. The `changes` job runs the shared
+`config-only-changes` action and publishes `config-only`; it is `false` on
+every other event, and workflow and action files are never config-only. Issue
+and pull request templates are Markdown that `make markdownlint` reads, so
+`ci.yml` passes its own `config-only-paths` list without them.
+
+`build-test` runs when
+`!cancelled() && needs.changes.outputs.config-only != 'true'`; the
+`!cancelled()` term runs the lanes when `changes` itself fails, instead of
+skipping a required check. The ruleset requires `build-test (3.12)`, and a
+skipped matrix job reports its unexpanded name, so `build-test-config-only`
+publishes the same four names on `config-only == 'true'`. Its 3.12 cell runs
+`tests/test_dependabot_config_contract.py`, the one test that reads a file the
+classifier treats as config-only. `tests/test_config_scope_shim_contract.py`
+expands both matrices and fails when the two jobs stop publishing identical
+names.
+
 ## Rust build standard
 
 Development, test, lint and typecheck builds use the parallel `rustc` frontend

@@ -17,6 +17,7 @@ import typing as typ
 import pytest
 import yaml
 
+from tests.ci_config_scope_contract import job_condition_is_acceptable
 from tests.ci_gate_scope_contract import (
     job_tolerance_is_acceptable,
     step_tolerance_is_acceptable,
@@ -122,7 +123,9 @@ def test_ci_runs_each_policy_gate_unconditionally(command: str) -> None:
     assert "if" not in step, (
         f"the {command!r} step in job {job_name} must carry no condition"
     )
-    assert "if" not in job, f"job {job_name} runs {command!r} but carries a condition"
+    assert job_condition_is_acceptable(job), (
+        f"job {job_name} runs {command!r} but carries a condition"
+    )
     assert step_tolerance_is_acceptable(step), (
         f"the {command!r} step in job {job_name} must not tolerate its own failure"
     )
