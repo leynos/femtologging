@@ -262,8 +262,25 @@ such as `logging.INFO` is one shared question, which both RFCs must settle the
 same way. Neither a draft PR nor an automated review constitutes that
 acceptance.
 
+## Addendum — 2026-12-14: RFC 0004 acceptance
+
+[RFC 0004][rfc0004] was accepted on 2026-12-14, which satisfies the acceptance
+sequence above. Its decisions keep direct `handle` calls unthresholded, store
+the threshold in one `HandlerThreshold` per native handler behind
+`FemtoHandlerTrait::min_level`, and use `Release`/`Acquire` ordering. Roadmap
+step [§3.6][roadmap] now tracks the implementation.
+
+This addendum also supersedes the raw-integer rule as it applies to handler
+thresholds. RFC 0004 accepts the stdlib integer constants `0`, `5`, `10`, `20`,
+`30`, `40` and `50` alongside the names, mapping `5` to `TRACE` as a
+femtologging extension, while every other integer raises `ValueError` and read
+back stays a canonical string. ADR 0016 and RFC 0006 settle the same question
+for logger thresholds, and the two documents must agree. Automatic enumeration
+of stdlib numbers and user-defined levels remain out of scope.
+
 [issue]: https://github.com/leynos/femtologging/issues/727
 [rfc0004]: ../rfcs/rfc-0004-per-handler-level-thresholds.md
+[roadmap]: ../roadmap.md#36-per-handler-level-thresholds
 [migration]: ../picologging-migration-guide.md
 [users]: ../users-guide.md
 [filters]: adr-0003-python-stdlib-filter-parity.md

@@ -3,7 +3,7 @@
 ## Preamble
 
 - **RFC number:** 0004
-- **Status:** Proposed
+- **Status:** Accepted — 2026-12-14
 - **Created:** 2026-12-10
 - **Tracking issue:** [#727](https://github.com/leynos/femtologging/issues/727)
 - **Decision records:** [ADR 0014][adr0014] (accepted 2026-12-10), building on
@@ -23,7 +23,10 @@ it at runtime. The default, `NOTSET`, keeps current routing.
 
 This RFC turns [ADR 0014][adr0014] into an implementation contract. It names
 the state owner, the producer seam, the Python surface, the configuration front
-ends and the verification obligations. It makes no production change.
+ends and the verification obligations. It makes no production change. It was
+accepted on 2026-12-14 with decisions 1 to 5 resolved as recorded below, and
+[roadmap §3.6](../roadmap.md#36-per-handler-level-thresholds) tracks the
+implementation.
 
 ## Problem
 
@@ -87,7 +90,7 @@ handler `level` outright.
 ### Discrepancies with ADR 0014
 
 The statements below in [ADR 0014][adr0014] do not match the baseline code. The
-design resolves each one or lists it as an outstanding decision.
+design resolves each one, and each is now an accepted decision.
 
 - The ADR says Python callers pass "enum values or recognized names". No
   `FemtoLevel` class is registered with the module, and the extractor accepts
@@ -96,12 +99,15 @@ design resolves each one or lists it as an outstanding decision.
 - The ADR says `NOTSET` matches CPython. The native type has no `NOTSET`, and
   both `FromStr` and `parse_py` reject it.
 - The ADR says raw integers are rejected. Today an integer raises `TypeError`
-  from the string extractor, and outstanding decision 2 would change that.
+  from the string extractor, and accepted decision 2 changes that.
 - The ADR names `FemtoHandlerTrait` and `CommonBuilder` as reuse points. The
   trait has no level surface, and `CommonBuilder` does not reach socket or HTTP
   builders, so both need additions.
-- The ADR reads "Proposed" and dates the decision 2026-12-01. This RFC records
-  acceptance on 2026-12-10, and the ADR file must be updated when it merges.
+
+ADR 0014 was accepted on 2026-12-10, before this RFC was reviewed. Its
+Outstanding decisions require this RFC to settle the direct-call boundary, the
+Python level arguments and the construction APIs, and an acceptance note
+records the integer decision in that record.
 
 ## Goals and non-goals
 
@@ -277,7 +283,7 @@ impl Threshold {
 }
 ```
 
-The accepted inputs follow the shared resolution in outstanding decision 2:
+The accepted inputs follow the shared resolution accepted in decision 2:
 
 - `bool` raises `TypeError`. It is checked before `int`, because `bool` is an
   `int` subclass in Python.
@@ -323,7 +329,7 @@ logger thresholds, so both accept exactly the same values.
 method, are direct delivery calls and do not consult the threshold. CPython
 compares levels in `Logger.callHandlers`, not in `Handler.handle`.[^3]
 Threshold routing therefore applies to producer-selected dispatch only.
-Outstanding decision 1 records this boundary.
+Decision 1 records this boundary.
 
 ## Requirements traceability
 
@@ -401,7 +407,9 @@ These are release gates for the implementation, not results claimed here.
 ## Implementation dependencies
 
 The tasks below are in dependency order. The letters are local to this RFC and
-are not roadmap numbers. Roadmap reconciliation follows acceptance.
+are not roadmap numbers. Roadmap step
+[§3.6](../roadmap.md#36-per-handler-level-thresholds) carries the corresponding
+tasks 3.6.1 to 3.6.7.
 
 | Task | Content under this RFC                                                                                                            | Depends on                    |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
@@ -413,7 +421,7 @@ are not roadmap numbers. Roadmap reconciliation follows acceptance.
 | F    | Verification matrix: severity and ordering tests, negative controls, concurrency, pytest-bdd                                      | B to E; Rust tests start at B |
 | G    | Benchmark evidence, release notes, and guide examples through the harness                                                         | F                             |
 
-_Table 2: Proposed task order for the per-handler threshold._
+_Table 2: Accepted task order for the per-handler threshold._
 
 Tasks A and B are independent and may run in parallel. Task G must not be
 marked complete on the strength of this design alone.
@@ -439,41 +447,45 @@ marked complete on the strength of this design alone.
 - **Native integers at the Python boundary.** Rejected. Native `WARN` is 3 and
   stdlib `WARNING` is 30, and native `TRACE` is 0 where stdlib `NOTSET` is 0.
 
-## Outstanding decisions
+## Accepted decisions
 
-1. **Direct `handle` contract.** The Rust `handle` and the Python
-   `FemtoStreamHandler.handle` method bypass the threshold. Recommendation:
-   keep them unthresholded and document them as delivery primitives, matching
-   CPython, where `Handler.handle` performs no level comparison. Gating applies
-   only to producer-selected dispatch.
-2. **Stdlib integers at the Python boundary (shared with RFC 0006).**
-   Recommendation: accept the names and the integers `0`, `5`, `10`, `20`, `30`,
-   `40` and `50`, with `5` as `TRACE` by femtologging's extension. Other
-   integers raise `ValueError`, `bool` raises `TypeError`, and read-back stays
-   a canonical string. ADR 0014 states that it and ADR 0016 both reject raw
-   integer levels, so both need an amendment or an acceptance note recording
-   this.
-3. **Memory ordering (shared with RFC 0006).** Recommendation: `Release` on
-   `set` and `Acquire` on `get`, as argued in the design. RFC 0006 receives the
-   same instruction, which moves its logger-level loads off `Relaxed`.
-4. **Storage owner and trait surface.** Recommendation: store the threshold in
-   the native handler through `HandlerThreshold` and expose it through
-   `FemtoHandlerTrait::min_level`, defaulting to `Threshold::NotSet`. Do not
-   store it on `HandlerAttachment`. Verification must show that the pyclass
+These decisions were outstanding when the RFC was proposed. Acceptance on
+2026-12-14 adopted each recommendation as written.
+
+1. **Direct `handle` contract.** Adopted. The Rust `handle` and the Python
+   `FemtoStreamHandler.handle` method bypass the threshold and stay
+   unthresholded delivery primitives, matching CPython, where `Handler.handle`
+   performs no level comparison. Gating applies only to producer-selected
+   dispatch.
+2. **Stdlib integers at the Python boundary (shared with RFC 0006).** Adopted.
+   The names and the integers `0`, `5`, `10`, `20`, `30`, `40` and `50` are
+   accepted, with `5` as `TRACE` by femtologging's extension. Other integers
+   raise `ValueError`, `bool` raises `TypeError`, and read-back stays a
+   canonical string. ADR 0014 and ADR 0016 reject raw integer levels as
+   originally drafted; an acceptance note in ADR 0014 records this superseding
+   decision, and RFC 0006 must settle the same question identically.
+3. **Memory ordering (shared with RFC 0006).** Adopted. `Release` on `set` and
+   `Acquire` on `get`, as argued in the design. RFC 0006 receives the same
+   instruction, which moves its logger-level loads off `Relaxed`.
+4. **Storage owner and trait surface.** Adopted. The native handler stores the
+   threshold through `HandlerThreshold` and exposes it through
+   `FemtoHandlerTrait::min_level`, defaulting to `Threshold::NotSet`. It is not
+   stored on `HandlerAttachment`. Verification must show that the pyclass
    object, the registry entry and every `PyHandler` wrapper observe one
    `set_level()`.
-5. **Rejection telemetry.** Recommendation: record rejection only in the
-   internal `femtologging::internal` trace, under a bounded label. Add no
-   public counter, which this RFC does not justify, and leave the drop counters
-   unchanged.
+5. **Rejection telemetry.** Adopted. Rejection is recorded only in the internal
+   `femtologging::internal` trace, under a bounded label. No public counter is
+   added, and the drop counters are unchanged.
 
 ## Recommendation
 
-Accept this RFC and settle outstanding decisions 1 to 3 jointly with RFC 0006
-before roadmap work is filed. Start with tasks A and B, which establish the
-shared parser and the producer seam that every later task depends on. Do not
-extend `dictConfig()` or `fileConfig()` until the parser and builder surface
-exist, so that invalid configuration cannot reach live state.
+This RFC is accepted, with decisions 1 to 5 settled above. Implementation
+starts with tasks A and B, which establish the shared parser and the producer
+seam that every later task depends on, and these map to roadmap tasks 3.6.1 and
+3.6.2. `dictConfig()` and `fileConfig()` are not extended until the parser and
+builder surface exist, so that invalid configuration cannot reach live state.
+The decision shared with RFC 0006 on stdlib integer levels must stay identical
+in both documents.
 
 [adr0007]: ../adrs/adr-0007-bounded-logger-cardinality-and-shared-dispatch.md
 [adr0011]: ../adrs/adr-0011-builder-setter-const-contract.md

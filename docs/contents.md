@@ -58,8 +58,9 @@ libraries. Use the links below to explore each topic.
 ## Requests for comments
 
 - [rfcs/rfc-0004-per-handler-level-thresholds.md](./rfcs/rfc-0004-per-handler-level-thresholds.md)
-  - Specifies first-class handler thresholds, runtime `set_level()`, the
-    producer check before handler filters, and verification for issue #727.
+  - Records the accepted contract for first-class handler thresholds, runtime
+    `set_level()`, the producer check before handler filters, and verification
+    for issue #727.
 
 ## Architecture decision records
 
@@ -107,8 +108,9 @@ libraries. Use the links below to explore each topic.
   - Records the optional minimum bound on `LevelFilterBuilder`, forming an
     inclusive severity band with the existing maximum bound.
 - [adrs/adr-0014-per-handler-level-thresholds.md](./adrs/adr-0014-per-handler-level-thresholds.md)
-  - Proposes independent producer-side thresholds, configuration scope, and
-    the acceptance sequence for issue #727.
+  - Records the accepted decision for independent producer-side thresholds,
+    configuration scope, and the acceptance sequence for issue #727, including
+    the RFC 0004 acceptance addendum.
 
 ## Logging Architecture
 

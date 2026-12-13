@@ -364,6 +364,68 @@ released in part, but are not complete.
   and existing serialization for directly constructed HTTP handlers. See
   [network handlers][layout-network].
 
+### 3.6. Per-handler level thresholds
+
+Give each native handler its own minimum severity, checked by the producer
+before that handler's filters and queue admission, so one logger can serve a
+debug destination and an alerts destination independently. The design is
+accepted in [ADR 0014](./adrs/adr-0014-per-handler-level-thresholds.md) and set
+out as an implementation contract in
+[RFC 0004](./rfcs/rfc-0004-per-handler-level-thresholds.md). The tasks below
+follow its dependency order; the RFC's letters A to G correspond to 3.6.1 to
+3.6.7. None of these tasks is complete merely because the design is accepted.
+
+- [ ] 3.6.1. Add the shared threshold parser and `Threshold` value in
+  `level.rs`, including the `NOTSET` encoding and the Python argument
+  resolution, with its parser table. Success: a fixed table covers every
+  accepted spelling, every accepted stdlib integer, `bool` and other types, and
+  negative controls such as `1`-`4`, `6`-`9`, `15`, `55`, `WARNIN` and a padded
+  `" NOTSET"`; `parse_or_warn` is never used. See
+  [RFC 0004 Python API](./rfcs/rfc-0004-per-handler-level-thresholds.md#python-api-and-stubs)
+  and
+  [verification obligations](./rfcs/rfc-0004-per-handler-level-thresholds.md#verification-obligations).
+- [ ] 3.6.2. Add `HandlerThreshold`, `FemtoHandlerTrait::min_level` and
+  `admits_level`, the producer check before `apply_filter_chain`, and snapshot
+  and `PyHandler` forwarding, with no public configuration yet. Success: the
+  severity matrix of six record severities against seven threshold states
+  admits exactly at and above the threshold; a rejected record never reaches
+  the handler's filter chain or callback, and sibling and ancestor handlers are
+  still considered. See
+  [threshold state](./rfcs/rfc-0004-per-handler-level-thresholds.md#threshold-state-and-its-owner)
+  and
+  [producer seam](./rfcs/rfc-0004-per-handler-level-thresholds.md#producer-seam).
+- [ ] 3.6.3. Add `level` fields and `const` setters to the stream, file-like,
+  socket and HTTP builders and thread them through `build_inner`. Requires
+  3.6.2. Success: each builder sets one threshold at construction and the
+  socket and HTTP builders are reachable through Rust configuration. See
+  [construction paths](./rfcs/rfc-0004-per-handler-level-thresholds.md#construction-paths)
+  and [ADR 0011](./adrs/adr-0011-builder-setter-const-contract.md).
+- [ ] 3.6.4. Expose the Python surface: handler `set_level()`, the `level`
+  property, builder `with_level()`, `as_dict()` emission and class stubs.
+  Requires 3.6.1, 3.6.2, 3.6.3. Success: `set_level()` parses before storing so
+  an invalid value leaves the threshold unchanged; a shared handler observes one
+  `set_level()` on both routes; `make typecheck` passes with the class stubs.
+  See
+  [Python API](./rfcs/rfc-0004-per-handler-level-thresholds.md#python-api-and-stubs).
+- [ ] 3.6.5. Wire `dictConfig()` and `fileConfig()` handler `level` with
+  validation before live replacement, leaving `basicConfig()` unchanged.
+  Requires 3.6.1, 3.6.3. Success: invalid configurations and `set_level()`
+  arguments leave active routing intact, and pytest-bdd scenarios cross every
+  front end and assert drained output. See
+  [compatibility and migration](./rfcs/rfc-0004-per-handler-level-thresholds.md#compatibility-and-migration).
+- [ ] 3.6.6. Complete the verification matrix: ordering and negative controls,
+  ancestor routing, concurrency, unchanged snapshot and queue-drop accounting,
+  and failure isolation. Requires 3.6.2 to 3.6.5. Success: a build that moves
+  the check after callbacks fails the ordering test, one that gates the logger
+  fails the two-destination test, and a stress or Loom model covers
+  `set_level()` racing with emission. See
+  [verification obligations](./rfcs/rfc-0004-per-handler-level-thresholds.md#verification-obligations).
+- [ ] 3.6.7. Publish benchmark evidence, release notes and guide examples.
+  Requires 3.6.6. Success: benchmarks measure an omitted threshold, an enabled
+  threshold, a rejected destination and fan-out with identical build and queue
+  settings, no performance gain is asserted, and the handler-`level` behaviour
+  change is recorded in the release notes.
+
 ## 4. Verification, performance, and release readiness
 
 ### 4.1. Testing and benchmarking
