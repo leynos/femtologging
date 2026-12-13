@@ -73,6 +73,9 @@ libraries. Use the links below to explore each topic.
 - [rfcs/rfc-0006-level-inheritance-and-effective-levels.md](./rfcs/rfc-0006-level-inheritance-and-effective-levels.md)
   - Specifies default `NOTSET` inheritance, maintained effective thresholds,
     configuration behaviour, and migration for issue #729.
+- [rfcs/rfc-0007-configurable-third-party-handlers.md](./rfcs/rfc-0007-configurable-third-party-handlers.md)
+  - Specifies the `allow_handler_classes` policy, class-path resolution,
+    preflight, resource limits, and staged publication for issue #732.
 
 ## Architecture decision records
 
@@ -134,6 +137,9 @@ libraries. Use the links below to explore each topic.
     work.
 - [adrs/adr-0018-fileconfig-filters-and-formatters.md](./adrs/adr-0018-fileconfig-filters-and-formatters.md)
   - Assesses INI formatter parity and whether filters belong in fileConfig.
+- [adrs/adr-0019-configurable-third-party-handlers.md](./adrs/adr-0019-configurable-third-party-handlers.md)
+  - Proposes explicit authorization for third-party handler classes, the
+    existing Python protocol, and bounded configuration ownership.
 
 ## Logging Architecture
 
