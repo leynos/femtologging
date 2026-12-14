@@ -723,10 +723,13 @@ record-at-a-time loop whenever the flush interval and segment bounds allow more
 than one record in a submission. The default `flush_interval=1` cuts a segment
 at every completed record, so the gain there is small; raise the interval to
 let a burst share a submission. The grouping changes neither the recorded bytes
-nor the flush points: every record still appears once, in logging order, with
-the trailing newline it always had, and a periodic flush still occurs after
-exactly `flush_interval` completed records. No delay is added to a lone record:
-the grouping only collects what is already waiting.
+nor the flush points: every successfully written record appears once, in
+logging order, with the trailing newline it always had, and a periodic flush
+still occurs after exactly `flush_interval` completed records. A write that
+accepts part of a record and then fails leaves that fragment in the file; the
+worker drops the rest of the record and appends the next one after the
+fragment, so that one record may appear only in part. No delay is added to a
+lone record: the grouping only collects what is already waiting.
 
 `flush()` reports that the worker has attempted everything queued before the
 call and has flushed the underlying file; it does not promise that the storage
