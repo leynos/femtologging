@@ -353,7 +353,15 @@ These are release gates for the implementation, not results claimed here.
   Negative controls include `1` to `4`, `6` to `9`, `15`, `55`, `True`,
   `False`, a misspelt name such as `WARNIN`, and a padded `" NOTSET"`. The
   parser never calls `parse_or_warn`, whose fallback to `INFO` would violate
-  HT-5.
+  HT-5. A `proptest` property covers generated strings, integers and other
+  `PyAny` inputs to check that every accepted value round-trips through
+  `encode`/`decode` and every rejected value raises the documented exception
+  class, so the table is not the only evidence.
+- **Threshold ordering:** a `proptest` property checks that for any pair of
+  native severities and any threshold state, `admits_level` is monotonic: a
+  handler that admits one level admits every higher level, and `NOTSET` admits
+  every native severity. This covers the HT-1 comparison over the whole finite
+  domain rather than the sampled 42-case matrix alone.
 - **Severity matrix:** six record severities cross seven threshold states,
   `NOTSET` and the six levels. Each of the 42 cases admits a record exactly
   when its severity is at or above the threshold, which covers the HT-1

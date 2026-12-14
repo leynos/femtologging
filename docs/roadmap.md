@@ -380,7 +380,8 @@ follow its dependency order; the RFC's letters A to G correspond to 3.6.1 to
   resolution, with its parser table. Success: a fixed table covers every
   accepted spelling, every accepted stdlib integer, `bool` and other types, and
   negative controls such as `1`-`4`, `6`-`9`, `15`, `55`, `WARNIN` and a padded
-  `" NOTSET"`; `parse_or_warn` is never used. See
+  `" NOTSET"`; a `proptest` property covers generated inputs and round-trips;
+  `parse_or_warn` is never used. See
   [RFC 0004 Python API](./rfcs/rfc-0004-per-handler-level-thresholds.md#python-api-and-stubs)
   and
   [verification obligations](./rfcs/rfc-0004-per-handler-level-thresholds.md#verification-obligations).
@@ -388,9 +389,9 @@ follow its dependency order; the RFC's letters A to G correspond to 3.6.1 to
   `admits_level`, the producer check before `apply_filter_chain`, and snapshot
   and `PyHandler` forwarding, with no public configuration yet. Success: the
   severity matrix of six record severities against seven threshold states
-  admits exactly at and above the threshold; a rejected record never reaches
-  the handler's filter chain or callback, and sibling and ancestor handlers are
-  still considered. See
+  admits exactly at and above the threshold, a `proptest` property confirms the
+  comparison is monotonic, a rejected record never reaches the handler's filter
+  chain or callback, and sibling and ancestor handlers are still considered. See
   [threshold state](./rfcs/rfc-0004-per-handler-level-thresholds.md#threshold-state-and-its-owner)
   and
   [producer seam](./rfcs/rfc-0004-per-handler-level-thresholds.md#producer-seam).
