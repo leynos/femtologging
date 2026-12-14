@@ -273,12 +273,12 @@ acceptance.
 [RFC 0004][rfc0004] was accepted on 2026-12-14, completing the second step of
 the acceptance sequence above. Its decisions keep direct `handle` calls
 unthresholded, store the threshold in one `HandlerThreshold` per native handler
-behind `FemtoHandlerTrait::min_level`, and use `Release`/`Acquire` ordering.
-The third step is also taken: roadmap step [§3.6][roadmap] tracks the
-implementation, and issues #779 to #785 carry its tasks. This record and the
-RFC merge together as the fourth step, after which [#727][issue] records the
-filed tasks and meets its acceptance criteria. Production work stays in those
-separate issues.
+behind `FemtoHandlerTrait::min_level`, and use `Release`/`Acquire` ordering to
+give HT-6 its happens-before edge. The third step is also taken: roadmap step
+[§3.6][roadmap] tracks the implementation, and issues #779 to #785 carry its
+tasks. This record and the RFC merge together as the fourth step, after which
+[#727][issue] records the filed tasks and meets its acceptance criteria.
+Production work stays in those separate issues.
 
 This addendum also supersedes the raw-integer rule as it applies to handler
 thresholds. RFC 0004 accepts the stdlib integer constants `0`, `5`, `10`, `20`,
