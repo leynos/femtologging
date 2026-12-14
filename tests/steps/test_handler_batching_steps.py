@@ -81,6 +81,12 @@ def given_two_records_flush_then_third(tmp_path: Path) -> _Run:
     handler = _build_handler(path)
     records = _log(handler, ["first", "second"])
     assert handler.flush() is True, "the first group's flush must be acknowledged"
+    # Read the file the instant the acknowledgement returns, before the third
+    # record is logged. A worker that acknowledged early and wrote the group
+    # only at close would fail here rather than pass once close flushed it.
+    assert _persisted_lines(path) == _expected_lines(records), (
+        "the first group must reach the file before its flush is acknowledged"
+    )
     records.extend(_log(handler, ["third"]))
     return _Run(path, handler, records)
 
@@ -137,7 +143,12 @@ def given_queued_records(tmp_path: Path) -> _Run:
 
 @when("the last sender closes")
 def when_last_sender_closes(run: _Run) -> None:
-    """Close the handler, which is the last holder of the worker queue."""
+    """Close the handler, which is the last holder of the worker queue.
+
+    Every record was accepted while the worker was busy, so whichever record
+    the worker had not yet drained is pending when close begins. The worker
+    keeps draining after close, which is what the following step observes.
+    """
     run.handler.close()
 
 

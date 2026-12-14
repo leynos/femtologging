@@ -734,8 +734,8 @@ measure actual OS-backed sinks separately.
      regression seeds were deleted. Logs:
      `/tmp/femtologging-234-logs/mutation-c.log` and `mutation-d.log`.
   4. Budget calculation reconciled to the plan's specified baseline; see
-     Outcomes. The totals at this head are 43 code files/5,823 lines,
-     1 configuration file/14 lines, and 6 documentation files/252 lines.
+     Outcomes. The totals at this head are 43 code files/5,952 lines,
+     1 configuration file/14 lines, and 6 documentation files/282 lines.
   5. First CI run on the follow-up commit failed two commit gates, both in
      the new benchmark code. Clippy's `indexing_slicing` rejected three direct
      slices of accepted write prefixes; they now use `get(..n)` with
@@ -828,7 +828,7 @@ measure actual OS-backed sinks separately.
   12. Maintainer decisions (2026-12-14). Both open items were resolved by the
       user, not by a code change:
       - Budget exception authorized: the ceiling is raised to 50 code files
-        and 10,000 lines. The measured 43 files/5,823 lines therefore sit
+        and 10,000 lines. The measured 43 files/5,952 lines therefore sit
         within the authorized ceiling, and the earlier 30/2,400 figure is
         superseded by that decision. The spend and the reduction work are
         recorded under Outcomes.
@@ -861,6 +861,36 @@ measure actual OS-backed sinks separately.
       Local evidence: `cargo test ... batch` 51 passed; `dropped` filter 16
       passed; `compile_time_ui` passed; `cargo clippy --all-targets --
       -D warnings` clean; `cs delta origin/main` clean.
+
+  14. Formal review remediation (2026-12-14). The first formal review raised
+      nine inline findings; all were valid and fixed:
+      - ADR 0004's Phase 1 checklist now marks the batch write path and its
+        benchmarks complete and describes the vectored implementation instead
+        of the superseded contiguous buffer.
+      - The configuration design states the oversized-record exception to the
+        256 KiB segment bound and the peak storage it implies.
+      - The users guide qualifies the file gain by the flush interval, since the
+        default interval of one cuts a segment per record.
+      - The gated benchmark's `Gate` now keeps both flags under one mutex, so
+        its condition variable is never used with two mutexes.
+      - The benchmark docs no longer call the counting-buffer stack the
+        production stack; they record that capacity 64 takes `BufWriter`'s
+        scalar path and is not production-equivalent.
+      - The proptest regression seed moved to `batch_io_property_tests.txt`,
+        matching the file that owns the properties, so it replays.
+      - The segment-bounds property now generates lengths at and above
+        `MAX_SEGMENT_BYTES`, so it reaches the byte rule and oversized-first
+        admission.
+      - The three `before_receive` doc comments say the hook runs once.
+      - The Rust BDD scenario checks the first group's output the instant the
+        flush is acknowledged, before logging the third record; the Python
+        scenario reads the file at the same point. The queued-tail scenario
+        now holds the worker at a startup gate, queues the whole burst, starts
+        close on another thread, and releases the worker so shutdown begins
+        with a pending tail.
+      Local evidence: `handler_batching_bdd` 3 passed; `batch` 51 passed;
+      clippy `--all-targets -D warnings` clean; Python 9 passed; `cs delta`
+      clean.
 
 ## Surprises & discoveries
 
@@ -926,11 +956,11 @@ worker batching (2.3.4)", 615 insertions, the ExecPlan alone). Measuring from
 `22e775fa` gives the same diff as the merge base `5290d0d6` to this head,
 because the approval commit adds only the excluded plan:
 
-- code: 43 files and 5,823 lines. The plan's original 30-file/2,400-line
+- code: 43 files and 5,952 lines. The plan's original 30-file/2,400-line
   limits are exceeded; the maintainer's 50-file/10,000-line exception covers
   the measured total.
 - configuration: 1 file and 14 lines, within budget.
-- documentation: 6 files and 252 lines, within budget.
+- documentation: 6 files and 282 lines, within budget.
 
 The reproducible calculation is
 `git diff --numstat 22e775fa HEAD -- . ':(exclude)docs/execplans/**'`.
@@ -939,7 +969,7 @@ every other file is code: Rust and Python sources, tests, feature
 specifications, benchmarks, snapshots, and the proptest regression seed. Every
 file is classified exactly once. The totals grew with the follow-up commits:
 37/4,924 code lines at `d7ba53e9`, 39/5,183 at `e6a48939` as the assessment
-measured, and 43/5,823 at this head, chiefly from the one-shot hook,
+measured, and 43/5,952 at this head, chiefly from the one-shot hook,
 exact-content capture, the per-burst checks, the acknowledgement trace, and
 their tests. The earlier 37/4,918 and 5/232 figures did not reproduce under the
 classification and are superseded.
@@ -950,7 +980,7 @@ multi-framework verification the plan mandates (proptest, rstest-bdd, insta,
 pytest-bdd, syrupy), and the benchmark harness.
 
 **Authorized budget exception (2026-12-14).** The maintainer raised the ceiling
-to 50 code files and 10,000 lines. The measured 43 files/5,823 lines are within
+to 50 code files and 10,000 lines. The measured 43 files/5,952 lines are within
 it with headroom, and the original 30/2,400 figures no longer bind. The
 authorization covers this PR as delivered; it is not a standing change to the
 plan's default tolerances.
@@ -959,12 +989,12 @@ Where the budget went, by area (additions/deletions from `22e775fa`):
 
 | Area                                | Files | Added | Deleted | Churn |
 | ----------------------------------- | ----- | ----- | ------- | ----- |
-| File batching (`src/handlers`)      | 16    | 2,027 | 280     | 2,307 |
-| Benchmarks                          | 7     | 1,646 | 0       | 1,646 |
+| File batching (`src/handlers`)      | 16    | 2,052 | 280     | 2,332 |
+| Benchmarks                          | 7     | 1,669 | 0       | 1,669 |
 | Stream batch (`src/stream_handler`) | 7     | 933   | 36      | 969   |
-| Rust integration tests              | 7     | 491   | 7       | 498   |
-| Python tests and package            | 4     | 390   | 0       | 390   |
-| Documentation                       | 6     | 222   | 30      | 252   |
+| Rust integration tests              | 7     | 561   | 7       | 568   |
+| Python tests and package            | 4     | 401   | 0       | 401   |
+| Documentation                       | 6     | 242   | 40      | 282   |
 | Configuration and other source      | 3     | 27    | 0       | 27    |
 
 Production code is about half the spend. The file arm carries the shared

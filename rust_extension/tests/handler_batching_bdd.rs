@@ -7,7 +7,10 @@
 //! flush-barrier claims are observed rather than inferred.
 
 use std::io::{self, Seek, SeekFrom, Write};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc;
+use std::sync::{Arc, Barrier, Mutex};
+use std::thread;
+use std::time::Duration;
 
 use _femtologging_rs::{
     DefaultFormatter, FemtoFileHandler, FemtoHandlerTrait, FemtoLevel, FemtoLogRecord,
@@ -20,6 +23,9 @@ use rstest_bdd_macros::{given, scenario, then, when};
 
 /// Bytes each writer call accepts when the scenario caps progress.
 const SHORT_WRITE_BYTES: usize = 3;
+
+/// How long a scenario waits for the worker to reach its startup gate.
+const STARTUP_WAIT: Duration = Duration::from_secs(5);
 
 /// One observed writer operation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -120,6 +126,10 @@ struct World {
     handler: Option<FemtoFileHandler>,
     /// Expected output lines, in logging order.
     expected: Vec<String>,
+    /// Startup gate held open by the scenario that needs a pending tail.
+    startup_gate: Option<Arc<Barrier>>,
+    /// Fires when the worker reaches that gate.
+    worker_entered: Option<mpsc::Receiver<()>>,
 }
 
 impl World {
@@ -133,6 +143,30 @@ impl World {
         config.overflow_policy = OverflowPolicy::Drop;
         self.handler = Some(FemtoFileHandler::with_writer_for_test(config));
         self.recorder = Some(recorder);
+        self
+    }
+
+    /// Build a handler whose worker is held before its first receive.
+    ///
+    /// The returned receiver fires when the worker reaches the gate, so a
+    /// scenario can queue records knowing none has been consumed. The gate
+    /// holds two parties: the worker and the releasing scenario.
+    fn with_recorder_and_startup_gate(mut self, recorder: Recorder) -> Self {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let gate = Arc::new(Barrier::new(2));
+        let worker_gate = Arc::clone(&gate);
+        let mut config = TestConfig::new(recorder.clone(), DefaultFormatter);
+        config.capacity = 1024;
+        config.flush_interval = 0;
+        config.overflow_policy = OverflowPolicy::Drop;
+        config.before_receive = Some(Arc::new(move || {
+            let _ = entered_tx.send(());
+            worker_gate.wait();
+        }));
+        self.handler = Some(FemtoFileHandler::with_writer_for_test(config));
+        self.recorder = Some(recorder);
+        self.startup_gate = Some(gate);
+        self.worker_entered = Some(entered_rx);
         self
     }
 
@@ -179,6 +213,19 @@ fn two_records_then_flush(world: &mut World) {
     assert!(
         world.handler.as_ref().expect("a handler is built").flush(),
         "the first group's flush must be acknowledged",
+    );
+    // Read the writer the instant the acknowledgement returns, before the
+    // third record can be logged. A worker that acknowledged early and wrote
+    // the group later would fail here rather than pass once close flushed
+    // everything.
+    let flushed_text = world
+        .recorder
+        .as_ref()
+        .expect("the scenario must build a writer")
+        .text();
+    assert!(
+        flushed_text.starts_with("core [INFO] first\ncore [INFO] second\n"),
+        "the first group must reach the writer before its flush is acknowledged: {flushed_text:?}",
     );
     world.log("third");
 }
@@ -258,8 +305,16 @@ fn bytes_appear_once(world: &mut World) {
 
 #[given("a handler with accepted records waiting in its queue")]
 fn queued_tail(world: &mut World) {
-    let built = std::mem::take(world).with_recorder(Recorder::short());
+    let built = std::mem::take(world).with_recorder_and_startup_gate(Recorder::short());
     *world = built;
+    // Wait until the worker is provably held before its first receive, so
+    // every record below is queued when close begins.
+    world
+        .worker_entered
+        .as_ref()
+        .expect("the scenario must install a startup gate")
+        .recv_timeout(STARTUP_WAIT)
+        .expect("the worker must reach its startup gate");
     for index in 0..256 {
         world.log(&format!("queued-{index:04}"));
     }
@@ -267,14 +322,29 @@ fn queued_tail(world: &mut World) {
 
 #[when("the last sender closes and the writer makes progress")]
 fn close_and_progress(world: &mut World) {
-    let recorder = world.close();
-    let text = recorder.text();
-    let expected: String = world
-        .expected
-        .iter()
-        .map(|line| format!("{line}\n"))
-        .collect();
-    assert_eq!(text, expected, "close must drain the accepted tail");
+    let handler = Arc::new(
+        world
+            .handler
+            .take()
+            .expect("the scenario must build a handler"),
+    );
+    let closer = Arc::clone(&handler);
+    let (started_tx, started_rx) = mpsc::channel();
+    let close_thread = thread::spawn(move || {
+        let _ = started_tx.send(());
+        closer.close();
+    });
+    started_rx
+        .recv_timeout(STARTUP_WAIT)
+        .expect("the close call must start while the queue holds its tail");
+    // Release the worker only now that close is in flight, so shutdown begins
+    // with the whole burst still queued.
+    world
+        .startup_gate
+        .as_ref()
+        .expect("the scenario must install a startup gate")
+        .wait();
+    close_thread.join().expect("the close thread must finish");
 }
 
 #[then("all queued records are attempted before worker completion")]

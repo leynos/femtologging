@@ -73,7 +73,7 @@ pub struct TestConfig<W, F> {
     pub batch: BatchConfig,
     /// Optional barrier the worker waits on before processing, so tests control startup order.
     pub start_barrier: Option<Arc<Barrier>>,
-    /// Optional hook the worker calls before every receive.
+    /// Optional hook the worker calls once before its first receive.
     pub before_receive: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 

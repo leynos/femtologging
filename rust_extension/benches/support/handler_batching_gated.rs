@@ -44,14 +44,26 @@ use crate::support::{
 const GATE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A one-shot gate the worker waits on before its first receive.
+///
+/// Both flags share one mutex because they share one condition variable. Rust
+/// documents that waiting on a condition variable with a different mutex can
+/// panic, so a single lock keeps the worker's wait and the verifier's arrival
+/// wait on the same primitive.
 #[derive(Default)]
 struct Gate {
-    /// Whether the gate has opened; stays open once released.
-    is_open: Mutex<bool>,
-    /// Whether the worker has reached the gate.
-    is_entered: Mutex<bool>,
+    /// Whether the gate has opened, and whether the worker has arrived.
+    state: Mutex<GateState>,
     /// Signalled when the worker arrives or the gate opens.
     changed: Condvar,
+}
+
+/// Gate flags guarded by the gate's one mutex.
+#[derive(Default)]
+struct GateState {
+    /// Whether the gate has opened; stays open once released.
+    is_open: bool,
+    /// Whether the worker has reached the gate.
+    is_entered: bool,
 }
 
 impl Gate {
@@ -62,31 +74,28 @@ impl Gate {
 
     /// Open the gate and release every waiter.
     fn open(&self) {
-        *self
-            .is_open
+        self.state
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_open = true;
         self.changed.notify_all();
     }
 
     /// Block until the gate opens; later calls return immediately.
     fn pass(&self) {
-        let mut is_open = self
-            .is_open
+        let mut state = self
+            .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if *is_open {
+        if state.is_open {
             return;
         }
-        *self
-            .is_entered
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
+        state.is_entered = true;
         self.changed.notify_all();
-        while !*is_open {
-            is_open = self
+        while !state.is_open {
+            state = self
                 .changed
-                .wait(is_open)
+                .wait(state)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
     }
@@ -94,26 +103,26 @@ impl Gate {
     /// Wait until the worker has arrived at the closed gate.
     fn wait_entered(&self) -> bool {
         let deadline = Instant::now() + GATE_TIMEOUT;
-        let mut entered = self
-            .is_entered
+        let mut state = self
+            .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        while !*entered {
+        while !state.is_entered {
             let now = Instant::now();
             if now >= deadline {
                 return false;
             }
             let (next, _) = self
                 .changed
-                .wait_timeout(entered, deadline - now)
+                .wait_timeout(state, deadline - now)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            entered = next;
+            state = next;
         }
         true
     }
 }
 
-/// Build the hook that holds a worker at `gate` before every receive.
+/// Build the hook that holds a worker at `gate` before its first receive.
 fn gate_hook(gate: &Arc<Gate>) -> Arc<dyn Fn() + Send + Sync> {
     let gate = Arc::clone(gate);
     Arc::new(move || gate.pass())

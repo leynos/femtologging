@@ -13,13 +13,25 @@
 //! outside the timed region.
 //!
 //! Both arms write to real operating-system sinks, because a counting writer
-//! answers a different question. The file arm uses the production
-//! `BufWriter<File>` stack over a temporary file, with a counting layer beneath
-//! the buffer so trait calls and underlying writes are reported separately: a
-//! `BufWriter` coalesces bytes regardless of how many `write` calls it sees, so
-//! fewer trait calls alone would prove nothing. The stream arm uses a Unix
-//! socket pair with a draining reader thread, so the writer's `write_vectored`
-//! reaches the operating system rather than a stub.
+//! answers a different question. The file arm uses a `BufWriter<File>` over a
+//! temporary file, with a counting layer beneath the buffer so trait calls and
+//! underlying writes are reported separately: a `BufWriter` coalesces bytes
+//! regardless of how many `write` calls it sees, so fewer trait calls alone
+//! would prove nothing.
+//!
+//! The file arm is not fully production-equivalent at capacity 64. `BufWriter`
+//! forwards a vectored write only when the writer beneath it reports
+//! `is_write_vectored`, and the counting layer does not; the buffer therefore
+//! takes its scalar path and issues buffer-sized `write` calls for a whole
+//! segment. Production forwards that segment as one vectored write once it
+//! reaches the buffer capacity. The capacity-one arm is unaffected, because its
+//! submissions stay below that capacity either way. File results at capacity 64
+//! are reported with this divergence recorded, not as production-equivalent
+//! throughput. `is_write_vectored` is nightly-only on the pinned toolchain, so
+//! the benchmark cannot close the gap itself.
+//!
+//! The stream arm uses a Unix socket pair with a draining reader thread, so the
+//! writer's `write_vectored` reaches the operating system rather than a stub.
 
 #![cfg(feature = "test-util")]
 
@@ -166,7 +178,7 @@ pub(crate) fn open_bench_file() -> File {
     )
 }
 
-/// Build a file handler over a real temporary file with the production stack.
+/// Build a file handler over a real temporary file with a counting buffer.
 pub(crate) fn build_file_handler(counters: &Counters, batch_capacity: usize) -> FemtoFileHandler {
     file_handler_over(
         BufWriter::new(counting_file(open_bench_file(), counters)),
@@ -282,10 +294,12 @@ pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
                     iterations * RECORDS_PER_ITERATION as u64,
                     "the file must receive one line per completed record (writes={writes})",
                 );
-                // `writes` is the number of calls that survived the
-                // production buffering stack; it is reported with the byte
-                // count rather than asserted, because a `BufWriter` may
-                // legitimately pass a submission straight through.
+                // `writes` is the number of calls that survived the counting
+                // buffer; it is reported with the byte count rather than
+                // asserted, because a `BufWriter` may legitimately pass a
+                // submission straight through. At capacity 64 the buffer takes
+                // its scalar path, as the module docs explain, so this count is
+                // not the production vectored-write count.
                 elapsed
             });
         });

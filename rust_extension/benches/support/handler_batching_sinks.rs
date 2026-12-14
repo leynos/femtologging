@@ -3,7 +3,7 @@
 //!
 //! They live beside the shared benchmark helpers so every arm can verify not
 //! just that bytes arrived but that the first burst's content was exactly the
-//! formatted records, beneath the production `BufWriter` stack where that
+//! formatted records, beneath the counting `BufWriter` stack where that
 //! applies. Bounding the capture keeps a long Criterion measurement from
 //! retaining every burst.
 

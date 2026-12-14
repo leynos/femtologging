@@ -12,6 +12,31 @@ use proptest::prelude::*;
 use super::support::{Reply, ScriptedWriter, Step, flattened, oracle, records, schedule};
 use super::*;
 
+/// Record lengths that straddle the byte ceiling, alone or in a pair.
+///
+/// A plain `0..2048` length generator cannot reach `MAX_SEGMENT_BYTES` within
+/// the record-count bound, so the byte rule would pass even if enforcement
+/// disappeared. These lengths put a record exactly at the ceiling, one byte
+/// over it, and two records whose sum crosses it, including an oversized first
+/// record that must still be admitted alone.
+fn ceiling_lengths() -> impl Strategy<Value = usize> {
+    prop_oneof![
+        Just(MAX_SEGMENT_BYTES),
+        Just(MAX_SEGMENT_BYTES + 1),
+        Just(MAX_SEGMENT_BYTES / 2),
+        Just(MAX_SEGMENT_BYTES / 2 + 1),
+        Just(1usize),
+    ]
+}
+
+/// One record's bytes: usually short, sometimes sized against the ceiling.
+fn record_bytes() -> impl Strategy<Value = Vec<u8>> {
+    prop_oneof![
+        6 => prop::collection::vec(any::<u8>(), 0..2048),
+        1 => ceiling_lengths().prop_flat_map(|len| prop::collection::vec(any::<u8>(), len)),
+    ]
+}
+
 /// Writer that accepts bytes up to a budget, then fails at zero progress.
 struct BudgetWriter {
     /// Bytes still accepted before the writer starts failing.
@@ -235,7 +260,7 @@ proptest! {
     /// `MAX_SEGMENT_BYTES` still gets submitted as its own segment.
     #[test]
     fn segment_never_exceeds_its_bounds(
-        lines in prop::collection::vec(prop::collection::vec(any::<u8>(), 0..2048), 0..96),
+        lines in prop::collection::vec(record_bytes(), 0..96),
         record_cap in 1usize..96,
     ) {
         let mut segment = Segment::new();

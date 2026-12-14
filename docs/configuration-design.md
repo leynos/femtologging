@@ -613,9 +613,12 @@ is shared by both workers. It is deliberately separate from `capacity`:
 Neither the Rust builders nor the Python surface exposes a batch setting. Tests
 and benchmarks that need a different bound use the test-only seams
 (`TestConfig.batch` for the file handler and `StreamHandlerConfig::with_batch`
-for the stream handler), both gated behind `test-util`. Formatted segments are
-separately bounded to 64 records and 256 KiB so a large configured drain cannot
-become an unbounded allocation.
+for the stream handler), both gated behind `test-util`. Ordinary formatted
+segments are separately bounded to 64 records and 256 KiB so a large configured
+drain cannot become an unbounded allocation. A single formatted record larger
+than 256 KiB is still supported: an empty segment always accepts it and submits
+it alone, so peak formatted storage is one full segment plus the record being
+formatted.
 
 ### 1.4. Class diagram
 

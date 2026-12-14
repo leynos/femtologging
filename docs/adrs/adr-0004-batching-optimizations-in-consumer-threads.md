@@ -692,18 +692,22 @@ non-zero default. There is no separate `BatchConfig::validate()` phase.
 - [x] 1.2.2 Thread the per-command flush sender through the handler
       construction and spawn paths used by `FemtoFileHandler`,
       `FemtoStreamHandler`, and their builder APIs.
-- [ ] 1.3 Batch file and stream worker writes on stable Rust.
-- [ ] 1.3.1 Modify `FemtoFileHandler` worker loops to use drain-loop batching
-      with a contiguous batch buffer plus `write_all`.
-- [ ] 1.3.2 Modify `FemtoStreamHandler` worker loops to use drain-loop
-      batching with a contiguous batch buffer plus `write_all`.
-- [ ] 1.4 Add Criterion benchmarks comparing single-record and batched
+- [x] 1.3 Batch file and stream worker writes on stable Rust.
+- [x] 1.3.1 Modify `FemtoFileHandler` worker loops to use drain-loop batching.
+- [x] 1.3.2 Modify `FemtoStreamHandler` worker loops to use drain-loop
+      batching.
+- [x] 1.4 Add Criterion benchmarks comparing single-record and batched
       throughput for file and stream handlers.
 
-Phase 1's shipped plumbing now includes `recv_batch`, `BatchConfig`,
-`FileCommand::Flush`, `StreamCommand::Flush`, and the corresponding
-`FemtoFileHandler`/`FemtoStreamHandler` handler wiring. The remaining unchecked
-items are the actual contiguous-buffer batch write path and its benchmarks.
+These items shipped with a vectored implementation rather than the contiguous
+buffer originally proposed here: a bounded `Segment` is submitted through the
+stable `Write::write_vectored` contract by `write_vectored_all`, with a cursor
+that advances by the accepted byte count and discards only the failed record.
+Accepted bytes are never replayed. The gated Criterion benchmark compares
+capacity 64 against capacity 1 with identical IDs and saved baselines. Phase
+1's plumbing also includes `recv_batch` and `BatchConfig`, shared by both
+workers. The deferred Phase 1 items, and the HTTP, socket, and logger-dispatch
+batching in Phase 2, remain open.
 
 ### 2. Network handler batching
 

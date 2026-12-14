@@ -101,7 +101,7 @@ impl HandlerConfig {
         self
     }
 
-    /// Set a hook the worker calls before every receive.
+    /// Set a hook the worker calls once before its first receive.
     ///
     /// Available with the `test-util` feature; production construction never
     /// sets it.

@@ -718,12 +718,15 @@ appends to `path`, creating it if needed. `flush_interval` counts _records_,
 not seconds: the worker flushes the file after that many completed writes.
 
 The worker groups records that are already queued when it wakes and submits
-them with one vectored write, so a burst costs far fewer write calls than a
-record-at-a-time loop. The grouping changes neither the recorded bytes nor the
-flush points: every record still appears once, in logging order, with the
-trailing newline it always had, and a periodic flush still occurs after exactly
-`flush_interval` completed records. No delay is added to a lone record: the
-grouping only collects what is already waiting.
+them with one vectored write, so a burst costs fewer write calls than a
+record-at-a-time loop whenever the flush interval and segment bounds allow more
+than one record in a submission. The default `flush_interval=1` cuts a segment
+at every completed record, so the gain there is small; raise the interval to
+let a burst share a submission. The grouping changes neither the recorded bytes
+nor the flush points: every record still appears once, in logging order, with
+the trailing newline it always had, and a periodic flush still occurs after
+exactly `flush_interval` completed records. No delay is added to a lone record:
+the grouping only collects what is already waiting.
 
 `flush()` reports that the worker has attempted everything queued before the
 call and has flushed the underlying file; it does not promise that the storage
