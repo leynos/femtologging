@@ -237,8 +237,17 @@ fn filter_handler_attachment(
     record: &mut FemtoLogRecord,
     attachment: HandlerAttachment,
     snapshot_required: bool,
+    // Per-record map from handler identity to its single accept/reject
+    // decision, shared across every attachment of that handler.
+    decisions: &mut HandlerDecisions,
 ) -> Option<Arc<dyn FemtoHandlerTrait>> {
-    if !attachment.handler.admits_level(record.level()) {
+    // The first attachment of a handler reads the threshold once and stores
+    // the decision; a later attachment of the same handler, including on an
+    // ancestor, reuses it instead of reading the threshold again.
+    let handler = &attachment.handler;
+    let admitted = decisions
+        .admits(handler.as_ref(), || handler.admits_level(record.level()));
+    if !admitted {
         // Rejecting before the chain means no callback or enrichment sees a
         // record this handler will never receive.
         return None;
@@ -272,14 +281,14 @@ ancestor dispatch each call `filter_handler_attachment`, so a naive
 `admits_level` per attachment would read the threshold once per pass, and a
 `set_level()` between the two reads could accept the record on one pass and
 reject it on the other. To close that gap, dispatch records each handler's
-accept/reject decision for the record the first time it sees that handler, and
-reuses it for later attachments of the same handler in the same record's
-dispatch. The producer therefore reads one threshold value per handler per
-record; only the first attachment of a given handler consults `admits_level`,
-and ancestor dispatch reuses that decision rather than reading the threshold
-again. A record already selected or queued is unaffected by a later
-`set_level()`, which is the same per-record snapshot property the queue already
-provides.
+accept/reject decision for the record in a `HandlerDecisions` map keyed by
+handler identity, populated the first time it sees that handler, and reuses it
+for later attachments of the same handler in the same record's dispatch. The
+producer therefore reads one threshold value per handler per record; only the
+first attachment of a given handler consults `admits_level`, and ancestor
+dispatch reuses that decision rather than reading the threshold again. A record
+already selected or queued is unaffected by a later `set_level()`, which is the
+same per-record snapshot property the queue already provides.
 
 ### Construction paths
 
