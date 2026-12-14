@@ -392,13 +392,16 @@ These are release gates for the implementation, not results claimed here.
   `set_level()` on both routes.
 - **Concurrency:** a `set_level()` racing with emission. Each record is admitted
   or rejected under one value read, and no record sees a torn value. The test
-  must also demonstrate the HT-6 happens-before contract: a value written
-  before the setter's `Release` store is visible to a thread whose `Acquire`
-  load reads that store, and no test may assume a merely later-started load
-  observes the store without that edge. Add a `--cfg loom` model where the
-  harness in `rust_extension/src/sync/mod.rs` can host it, so the
-  happens-before edge is checked rather than assumed. Otherwise use a stress
-  test and state that it cannot prove the absence of a stale read.
+  must demonstrate the HT-6 happens-before contract: a value written before the
+  setter's `Release` store is visible to a thread whose `Acquire` load reads
+  that store, and no test may assume a merely later-started load observes the
+  store without that edge. A model is required, not optional. Prefer the
+  `--cfg loom` model the harness in `rust_extension/src/sync/mod.rs` hosts. If
+  the current harness cannot express this edge, extend the harness, or add an
+  equivalent bounded model under whichever concurrency explorer the repository
+  supports, so the happens-before edge is checked rather than assumed. A stress
+  test alone does not meet this obligation; if one is added, it supplements the
+  model and states that it cannot prove the absence of a stale read.
 - **Unchanged behaviour:** existing snapshot and queue-drop tests pass
   unmodified, and a threshold rejection changes no drop counter.
 - **Failure isolation:** seed a working configuration, submit each invalid

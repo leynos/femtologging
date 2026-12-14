@@ -83,11 +83,15 @@ Thresholds can be set at construction, by full configuration replacement, and
 at runtime through a handler `set_level()` method, matching CPython's mutable
 `Handler.setLevel()`. The producer reads a handler's threshold once, when it
 selects handlers for a record; a record already selected or queued keeps that
-routing. After `set_level()` returns, every record whose selection starts later
-observes the new value. This is the visibility guarantee that ADR 0016 requires
-of logger `set_level()`. A shared handler has one threshold, whichever loggers
-it is attached to. Incremental configuration and a cross-handler atomic update
-remain out of scope; CPython offers neither.
+routing. The visibility guarantee is a happens-before edge, not a wall-clock
+one: a record whose selection starts after `set_level()` returns on the same
+thread uses the new value, and on another thread it uses the new value once an
+`Acquire` load observes the `Release` store that `set_level()` performed. A
+load that still reads an older value does not gain that edge. This is the
+visibility guarantee that ADR 0016 requires of logger `set_level()`, and the
+RFC must specify the ordering and a model that checks it. A shared handler has
+one threshold, whichever loggers it is attached to. Incremental configuration
+and a cross-handler atomic update remain out of scope; CPython offers neither.
 
 ## Scope and requirements
 
@@ -104,8 +108,10 @@ remain out of scope; CPython offers neither.
 - **HT-5:** Omission preserves current routing. Invalid configuration fails
   before replacing the active runtime configuration.
 - **HT-6:** A runtime `set_level()` applies to every record whose handler
-  selection starts after the call returns. Queued records keep their routing,
-  and an invalid level leaves the threshold unchanged.
+  selection starts after the call returns on the same thread, or, on another
+  thread, once an `Acquire` load observes the setter's `Release` store. Queued
+  records keep their routing, and an invalid level leaves the threshold
+  unchanged.
 
 ### Technical requirements
 
