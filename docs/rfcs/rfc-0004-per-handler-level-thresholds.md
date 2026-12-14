@@ -176,13 +176,20 @@ impl HandlerThreshold {
 
 `Threshold`, `encode`, `decode`, `admission_floor` and `NOT_SET_BIT` live in
 `rust_extension/src/level/threshold.rs`, which RFC 0006 specifies for logger
-thresholds. Handlers reuse that module unchanged, so a handler's `NOTSET` and a
-logger's `NOTSET` are one value with one encoding. `NOTSET` sets the tag bit,
-whose admission floor is `TRACE`, so a `NOTSET` handler admits every record
-with the same single comparison as an explicit threshold. `FemtoLevel` keeps its
-`repr(u8)` table and gains no `NotSet` variant. The accepted task order makes
-this module the first task, so its `Threshold` and encoding helpers exist
-before the producer seam in task B consumes them.
+thresholds. That RFC is not yet merged, so task A must not wait for it: task A
+defines this representation, and RFC 0006 adopts it for loggers once accepted.
+The representation is a single `u8`: the low bits hold a `FemtoLevel`
+discriminant, and a tag bit marks `NOTSET`. `Threshold::Level(level)` encodes
+the level's discriminant and clears the tag; `Threshold::NotSet` sets the tag.
+`decode` reverses the encoding, and `admission_floor` returns the lowest
+severity the slot admits: the encoded level, or `TRACE` for `NOTSET`. Handlers
+reuse that module unchanged, so a handler's `NOTSET` and a logger's `NOTSET`
+are one value with one encoding. `NOTSET` sets the tag bit, whose admission
+floor is `TRACE`, so a `NOTSET` handler admits every record with the same
+single comparison as an explicit threshold. `FemtoLevel` keeps its `repr(u8)`
+table and gains no `NotSet` variant. The accepted task order makes this module
+the first task, so its `Threshold` and encoding helpers exist before the
+producer seam in task B consumes them.
 
 Ordering is `Release` on `set` and `Acquire` on `get`. The guarantee HT-6
 states is a happens-before edge, not a wall-clock ordering: when an `Acquire`
@@ -258,6 +265,21 @@ Native handlers implement `min_level()` by returning `self.threshold.get()`.
 recognizes, so a native handler attached through `add_handler()` keeps its own
 threshold. Other Python-backed handlers keep the default `Threshold::NotSet`.
 The dispatcher is unchanged, which preserves the publication rules in ADR 0007.
+
+One record must use one threshold decision per handler, even when the same
+handler is attached to both a child logger and an ancestor. Child dispatch and
+ancestor dispatch each call `filter_handler_attachment`, so a naive
+`admits_level` per attachment would read the threshold once per pass, and a
+`set_level()` between the two reads could accept the record on one pass and
+reject it on the other. To close that gap, dispatch records each handler's
+accept/reject decision for the record the first time it sees that handler, and
+reuses it for later attachments of the same handler in the same record's
+dispatch. The producer therefore reads one threshold value per handler per
+record; only the first attachment of a given handler consults `admits_level`,
+and ancestor dispatch reuses that decision rather than reading the threshold
+again. A record already selected or queued is unaffected by a later
+`set_level()`, which is the same per-record snapshot property the queue already
+provides.
 
 ### Construction paths
 
@@ -389,7 +411,11 @@ These are release gates for the implementation, not results claimed here.
   fail the ordering test. A build that gates the logger instead must fail the
   two-destination test.
 - **Shared handler:** one handler attached to two loggers observes a single
-  `set_level()` on both routes.
+  `set_level()` on both routes. A handler attached to both a child logger and
+  its ancestor uses one threshold decision for a record across both passes: a
+  test forces a `set_level()` between the child and ancestor passes and
+  confirms the record is admitted or rejected consistently, not routed to the
+  handler on one pass and dropped on the other.
 - **Concurrency:** a `set_level()` racing with emission. Each record is admitted
   or rejected under one value read, and no record sees a torn value. The test
   must demonstrate the HT-6 happens-before contract: a value written before the
@@ -448,7 +474,7 @@ and task G is [#785][t7].
 | B    | `HandlerThreshold`, `min_level`, `admits_level`, the producer check, snapshot and `PyHandler` forwarding; no public configuration | A (the `Threshold` type)      |
 | C    | `level` fields and `const` setters on the stream, file-like, socket and HTTP builders; `build_inner` plumbing                     | B                             |
 | D    | Python `set_level`, `level` property, builder `with_level`, `as_dict` and class stubs                                             | A, B, C                       |
-| E    | `dictConfig()` and `fileConfig()` routes with validation before live replacement; `basicConfig()` unchanged                       | A, C                          |
+| E    | `dictConfig()` and `fileConfig()` routes with validation before live replacement; `basicConfig()` unchanged                       | A, C, D                       |
 | F    | Verification matrix: severity and ordering tests, negative controls, concurrency, pytest-bdd                                      | B to E; Rust tests start at B |
 | G    | Benchmark evidence, release notes, and guide examples through the harness                                                         | F                             |
 
@@ -458,8 +484,11 @@ Task B consumes the `Threshold` type and encoding helpers that task A adds, so
 A must land its shared definitions first. Once that type exists, B's
 producer-seam work can proceed without waiting for A's full parser table. Tasks
 B and C then run in sequence, because the builder plumbing in C needs the
-`HandlerThreshold` B introduces. Task G must not be marked complete on the
-strength of this design alone.
+`HandlerThreshold` B introduces. Task E follows D, because the `dictConfig()`
+and `fileConfig()` routes set a handler `level` through the Python builder
+`with_level` method that task D adds, so the routes cannot be wired before that
+setter exists. Task G must not be marked complete on the strength of this
+design alone.
 
 ## Alternatives considered
 

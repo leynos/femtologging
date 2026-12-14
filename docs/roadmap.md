@@ -412,9 +412,10 @@ follow its dependency order; the RFC's letters A to G correspond to 3.6.1 to
   [Python API](./rfcs/rfc-0004-per-handler-level-thresholds.md#python-api-and-stubs).
 - [ ] 3.6.5. Wire `dictConfig()` and `fileConfig()` handler `level` with
   validation before live replacement, leaving `basicConfig()` unchanged.
-  Requires 3.6.1, 3.6.3. Success: invalid configurations and `set_level()`
-  arguments leave active routing intact, and pytest-bdd scenarios cross every
-  front end and assert drained output. See
+  Requires 3.6.1, 3.6.3, 3.6.4, because the routes set `level` through the
+  Python builder `with_level` method that 3.6.4 adds. Success: invalid
+  configurations and `set_level()` arguments leave active routing intact, and
+  pytest-bdd scenarios cross every front end and assert drained output. See
   [compatibility and migration](./rfcs/rfc-0004-per-handler-level-thresholds.md#compatibility-and-migration).
 - [ ] 3.6.6. Complete the verification matrix: ordering and negative controls,
   ancestor routing, concurrency, unchanged snapshot and queue-drop accounting,

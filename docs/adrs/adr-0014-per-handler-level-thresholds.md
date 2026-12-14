@@ -81,17 +81,21 @@ silently rewrite or reorder the user's filter chain.
 
 Thresholds can be set at construction, by full configuration replacement, and
 at runtime through a handler `set_level()` method, matching CPython's mutable
-`Handler.setLevel()`. The producer reads a handler's threshold once, when it
-selects handlers for a record; a record already selected or queued keeps that
-routing. The visibility guarantee is a happens-before edge, not a wall-clock
-one: a record whose selection starts after `set_level()` returns on the same
-thread uses the new value, and on another thread it uses the new value once an
-`Acquire` load observes the `Release` store that `set_level()` performed. A
-load that still reads an older value does not gain that edge. This is the
-visibility guarantee that ADR 0016 requires of logger `set_level()`, and the
-RFC must specify the ordering and a model that checks it. A shared handler has
-one threshold, whichever loggers it is attached to. Incremental configuration
-and a cross-handler atomic update remain out of scope; CPython offers neither.
+`Handler.setLevel()`. The producer reads a handler's threshold once per record,
+when it selects handlers for that record; when the same handler is attached to
+more than one logger in a record's dispatch chain, all its attachments share
+that one decision, so a `set_level()` between a child pass and an ancestor pass
+cannot route the same record inconsistently. A record already selected or
+queued keeps that routing. The visibility guarantee is a happens-before edge,
+not a wall-clock one: a record whose selection starts after `set_level()`
+returns on the same thread uses the new value, and on another thread it uses
+the new value once an `Acquire` load observes the `Release` store that
+`set_level()` performed. A load that still reads an older value does not gain
+that edge. This is the visibility guarantee that ADR 0016 requires of logger
+`set_level()`, and the RFC must specify the ordering and a model that checks
+it. A shared handler has one threshold, whichever loggers it is attached to.
+Incremental configuration and a cross-handler atomic update remain out of
+scope; CPython offers neither.
 
 ## Scope and requirements
 
