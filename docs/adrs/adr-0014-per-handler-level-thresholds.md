@@ -212,13 +212,13 @@ thresholds, rejected destinations, and fan-out, with the baseline and candidate
 using identical build and queue settings.
 
 Verification must cover the finite native severity matrix, rejection before
-callback side effects, sibling independence, ancestor routing, a shared handler,
-`set_level()` racing with emission, unchanged snapshots, and unchanged
-queue-drop accounting. Invalid inputs must leave active routing intact. A
-negative control that moves the gate after callbacks must fail the ordering
-check; one that gates the logger instead must fail the two-destination case.
-These are future implementation obligations, not checks passed by this
-documentation change.
+callback side effects, sibling independence, ancestor routing, a shared
+handler, a concurrency model for `set_level()` racing with emission that checks
+the HT-6 happens-before edge, unchanged snapshots, and unchanged queue-drop
+accounting. Invalid inputs must leave active routing intact. A negative control
+that moves the gate after callbacks must fail the ordering check; one that
+gates the logger instead must fail the two-destination case. These are future
+implementation obligations, not checks passed by this documentation change.
 
 ## Migration plan and acceptance sequence
 
