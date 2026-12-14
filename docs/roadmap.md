@@ -420,8 +420,10 @@ follow its dependency order; the RFC's letters A to G correspond to 3.6.1 to
   ancestor routing, concurrency, unchanged snapshot and queue-drop accounting,
   and failure isolation. Requires 3.6.2 to 3.6.5. Success: a build that moves
   the check after callbacks fails the ordering test, one that gates the logger
-  fails the two-destination test, and a stress or Loom model covers
-  `set_level()` racing with emission. See
+  fails the two-destination test, and a concurrency model — the Loom model in
+  `rust_extension/src/sync/mod.rs` or an equivalent bounded model — checks the
+  HT-6 happens-before edge for `set_level()` racing with emission. A stress
+  test only supplements the model. See
   [verification obligations](./rfcs/rfc-0004-per-handler-level-thresholds.md#verification-obligations).
 - [ ] 3.6.7. Publish benchmark evidence, release notes and guide examples.
   Requires 3.6.6. Success: benchmarks measure an omitted threshold, an enabled
