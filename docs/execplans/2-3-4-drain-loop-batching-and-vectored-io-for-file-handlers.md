@@ -734,7 +734,7 @@ measure actual OS-backed sinks separately.
      regression seeds were deleted. Logs:
      `/tmp/femtologging-234-logs/mutation-c.log` and `mutation-d.log`.
   4. Budget calculation reconciled to the plan's specified baseline; see
-     Outcomes. The totals at this head are 40 code files/5,642 lines,
+     Outcomes. The totals at this head are 41 code files/5,663 lines,
      1 configuration file/14 lines, and 6 documentation files/250 lines.
   5. First CI run on the follow-up commit failed two commit gates, both in
      the new benchmark code. Clippy's `indexing_slicing` rejected three direct
@@ -814,7 +814,7 @@ measure actual OS-backed sinks separately.
   11. Assessment follow-up (2026-12-10T18:10Z). CodeRabbit confirmed the
       benchmark-output and fault/barrier source findings are addressed. Two
       decisions remain open and require the maintainer:
-      - the code-budget overrun (40 code files/5,642 lines against 30/2,400)
+      - the code-budget overrun (then 40 code files/5,642 lines against 30/2,400)
         needs explicit maintainer acceptance; the assessment does not treat
         the standing instruction to complete and merge as that acceptance;
       - the Loom models were executed once at the final head, where the heavy
@@ -828,7 +828,7 @@ measure actual OS-backed sinks separately.
   12. Maintainer decisions (2026-12-14). Both open items were resolved by the
       user, not by a code change:
       - Budget exception authorized: the ceiling is raised to 50 code files
-        and 10,000 lines. The measured 40 files/5,642 lines therefore sit
+        and 10,000 lines. The measured 41 files/5,663 lines therefore sit
         within the authorized ceiling, and the earlier 30/2,400 figure is
         superseded by that decision. The spend and the reduction work are
         recorded under Outcomes.
@@ -900,7 +900,9 @@ worker batching (2.3.4)", 615 insertions, the ExecPlan alone). Measuring from
 `22e775fa` gives the same diff as the merge base `5290d0d6` to this head,
 because the approval commit adds only the excluded plan:
 
-- code: 40 files and 5,642 lines. Both the file and line budgets are exceeded.
+- code: 41 files and 5,663 lines. The plan's original 30-file/2,400-line
+  limits are exceeded; the maintainer's 50-file/10,000-line exception covers
+  the measured total.
 - configuration: 1 file and 14 lines, within budget.
 - documentation: 6 files and 250 lines, within budget.
 
@@ -911,7 +913,7 @@ every other file is code: Rust and Python sources, tests, feature
 specifications, benchmarks, snapshots, and the proptest regression seed. Every
 file is classified exactly once. The totals grew with the follow-up commits:
 37/4,924 code lines at `d7ba53e9`, 39/5,183 at `e6a48939` as the assessment
-measured, and 40/5,642 at this head, chiefly from the one-shot hook,
+measured, and 41/5,663 at this head, chiefly from the one-shot hook,
 exact-content capture, the per-burst checks, the acknowledgement trace, and
 their tests. The earlier 37/4,918 and 5/232 figures did not reproduce under the
 classification and are superseded.
@@ -922,7 +924,7 @@ multi-framework verification the plan mandates (proptest, rstest-bdd, insta,
 pytest-bdd, syrupy), and the benchmark harness.
 
 **Authorized budget exception (2026-12-14).** The maintainer raised the ceiling
-to 50 code files and 10,000 lines. The measured 40 files/5,642 lines are within
+to 50 code files and 10,000 lines. The measured 41 files/5,663 lines are within
 it with headroom, and the original 30/2,400 figures no longer bind. The
 authorization covers this PR as delivered; it is not a standing change to the
 plan's default tolerances.
@@ -934,7 +936,7 @@ Where the budget went, by area (additions/deletions from `22e775fa`):
 | File batching (`src/handlers`)      | 16    | 1,908 | 280     | 2,188 |
 | Benchmarks                          | 7     | 1,646 | 0       | 1,646 |
 | Stream batch (`src/stream_handler`) | 7     | 918   | 36      | 954   |
-| Rust integration tests              | 4     | 451   | 0       | 451   |
+| Rust integration tests              | 5     | 465   | 7       | 472   |
 | Python tests and package            | 4     | 390   | 0       | 390   |
 | Documentation                       | 6     | 220   | 30      | 250   |
 | Configuration and other source      | 3     | 27    | 0       | 27    |
