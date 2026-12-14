@@ -357,15 +357,16 @@ These are release gates for the implementation, not results claimed here.
   `PyAny` inputs to check that every accepted value round-trips through
   `encode`/`decode` and every rejected value raises the documented exception
   class, so the table is not the only evidence.
-- **Threshold ordering:** a `proptest` property checks that for any pair of
-  native severities and any threshold state, `admits_level` is monotonic: a
-  handler that admits one level admits every higher level, and `NOTSET` admits
-  every native severity. This covers the HT-1 comparison over the whole finite
-  domain rather than the sampled 42-case matrix alone.
+- **Threshold ordering:** a `proptest` property checks that `admits_level` is
+  monotonic over the whole native severity domain: a handler that admits one
+  level admits every higher level, and `NOTSET` admits every native severity.
+  This generalizes the comparison beyond the enumerated matrix, which is
+  exhaustive only for its finite severity/threshold combinations.
 - **Severity matrix:** six record severities cross seven threshold states,
-  `NOTSET` and the six levels. Each of the 42 cases admits a record exactly
-  when its severity is at or above the threshold, which covers the HT-1
-  boundaries.
+  `NOTSET` and the six levels. All 42 combinations are enumerated, so the
+  matrix is exhaustive over that finite domain: each case admits a record
+  exactly when its severity is at or above the threshold, which covers every
+  HT-1 boundary.
 - **Rejection before side effects:** a filter that records its calls is not
   invoked for a rejected record, a rejected handler's callback is not invoked,
   and no enrichment reaches a sibling that accepts the record.
