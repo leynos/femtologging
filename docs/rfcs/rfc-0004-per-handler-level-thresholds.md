@@ -425,7 +425,7 @@ and task G is [#785][t7].
 
 | Task | Content under this RFC                                                                                                            | Depends on                    |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| A    | Shared threshold parser in `level.rs`, with its parser table                                                                      | —                             |
+| A    | Shared threshold parser in `level/threshold.rs`, with its parser table                                                            | —                             |
 | B    | `HandlerThreshold`, `min_level`, `admits_level`, the producer check, snapshot and `PyHandler` forwarding; no public configuration | —                             |
 | C    | `level` fields and `const` setters on the stream, file-like, socket and HTTP builders; `build_inner` plumbing                     | B                             |
 | D    | Python `set_level`, `level` property, builder `with_level`, `as_dict` and class stubs                                             | A, B, C                       |

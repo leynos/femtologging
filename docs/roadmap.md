@@ -376,7 +376,7 @@ follow its dependency order; the RFC's letters A to G correspond to 3.6.1 to
 3.6.7. None of these tasks is complete merely because the design is accepted.
 
 - [ ] 3.6.1. Add the shared threshold parser and `Threshold` value in
-  `level.rs`, including the `NOTSET` encoding and the Python argument
+  `level/threshold.rs`, including the `NOTSET` encoding and the Python argument
   resolution, with its parser table. Success: a fixed table covers every
   accepted spelling, every accepted stdlib integer, `bool` and other types, and
   negative controls such as `1`-`4`, `6`-`9`, `15`, `55`, `WARNIN` and a padded
