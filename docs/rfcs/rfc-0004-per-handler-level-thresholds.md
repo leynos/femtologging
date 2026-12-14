@@ -90,7 +90,8 @@ handler `level` outright.
 ### Discrepancies with ADR 0014
 
 The statements below in [ADR 0014][adr0014] do not match the baseline code. The
-design resolves each one, and each is now an accepted decision.
+design resolves each one, through the accepted decisions where one applies and
+through the design otherwise.
 
 - The ADR says Python callers pass "enum values or recognized names". No
   `FemtoLevel` class is registered with the module, and the extractor accepts
