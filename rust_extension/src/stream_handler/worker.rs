@@ -72,8 +72,10 @@ fn write_segment<W: Write>(writer: &mut W, segment: &mut Segment) -> usize {
     }
     let lines = segment.take();
     let outcome = submit_segment(writer, &lines);
+    let dropped = outcome.dropped_records();
+    let offered = outcome.offered_records;
     if let Some(err) = outcome.first_error {
-        warn!("FemtoStreamHandler write error: {err}");
+        warn!("FemtoStreamHandler write error: {err}; {dropped} of {offered} records dropped");
     }
     outcome.completed_records
 }

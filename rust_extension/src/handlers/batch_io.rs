@@ -269,8 +269,17 @@ impl Segment {
 pub(crate) struct SegmentOutcome {
     /// Records whose bytes, including the newline, were all accepted.
     pub(crate) completed_records: usize,
+    /// Records offered in the segment, whether or not they completed.
+    pub(crate) offered_records: usize,
     /// First terminal error, if any record was discarded.
     pub(crate) first_error: Option<io::Error>,
+}
+
+impl SegmentOutcome {
+    /// Records that did not complete and were discarded.
+    pub(crate) const fn dropped_records(&self) -> usize {
+        self.offered_records.saturating_sub(self.completed_records)
+    }
 }
 
 /// Submit every record, discarding each record that fails and resuming at its
@@ -285,7 +294,10 @@ pub(crate) fn submit_segment<W: Write + ?Sized>(
     writer: &mut W,
     lines: &[Vec<u8>],
 ) -> SegmentOutcome {
-    let mut progress = SubmissionProgress::default();
+    let mut progress = SubmissionProgress {
+        offered_records: lines.len(),
+        ..SubmissionProgress::default()
+    };
     while let Some(remaining) = lines.get(progress.next_record..) {
         let Some(outcome) = attempt(writer, remaining) else {
             break;
@@ -300,6 +312,8 @@ pub(crate) fn submit_segment<W: Write + ?Sized>(
 struct SubmissionProgress {
     /// Records whose bytes, including the newline, were all accepted.
     completed_records: usize,
+    /// Records offered in the segment.
+    offered_records: usize,
     /// Index of the first record not yet attempted.
     next_record: usize,
     /// First terminal error, retained for the caller's warning.
@@ -337,6 +351,7 @@ impl SubmissionProgress {
     fn finish(self) -> SegmentOutcome {
         SegmentOutcome {
             completed_records: self.completed_records,
+            offered_records: self.offered_records,
             first_error: self.first_error,
         }
     }

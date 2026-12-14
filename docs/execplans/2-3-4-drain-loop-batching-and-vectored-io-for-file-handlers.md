@@ -734,8 +734,8 @@ measure actual OS-backed sinks separately.
      regression seeds were deleted. Logs:
      `/tmp/femtologging-234-logs/mutation-c.log` and `mutation-d.log`.
   4. Budget calculation reconciled to the plan's specified baseline; see
-     Outcomes. The totals at this head are 41 code files/5,663 lines,
-     1 configuration file/14 lines, and 6 documentation files/250 lines.
+     Outcomes. The totals at this head are 43 code files/5,823 lines,
+     1 configuration file/14 lines, and 6 documentation files/252 lines.
   5. First CI run on the follow-up commit failed two commit gates, both in
      the new benchmark code. Clippy's `indexing_slicing` rejected three direct
      slices of accepted write prefixes; they now use `get(..n)` with
@@ -828,13 +828,39 @@ measure actual OS-backed sinks separately.
   12. Maintainer decisions (2026-12-14). Both open items were resolved by the
       user, not by a code change:
       - Budget exception authorized: the ceiling is raised to 50 code files
-        and 10,000 lines. The measured 41 files/5,663 lines therefore sit
+        and 10,000 lines. The measured 43 files/5,823 lines therefore sit
         within the authorized ceiling, and the earlier 30/2,400 figure is
         superseded by that decision. The spend and the reduction work are
         recorded under Outcomes.
       - Loom milestone evidence authorized as deviating: the single 11/11 run
         at the final head, against a heavy target unchanged from the approved
         base, is accepted in place of per-milestone execution.
+
+  13. Pre-merge row remediation (2026-12-14). After readiness, CodeRabbit's
+      saved pre-merge table still carried one error and three warnings on the
+      current scope. Dispositions:
+      - Testing (Overall), error: the table asked for tests on `Segment::push`
+        bounds. Added a proptest, `segment_never_exceeds_its_bounds`, that
+        generates record sequences and a record cap, and asserts the segment
+        never exceeds the cap, never crosses `MAX_SEGMENT_BYTES` with more than
+        one record, and refuses a line only when genuinely full.
+      - Testing (Property / Proof), warning: the same property covers the
+        segment-bound invariant; the other listed invariants were already
+        covered by `submit_segment_*` and the barrier model, as the row itself
+        recorded.
+      - Testing (Compile-Time / UI), warning: added
+        `tests/ui/pass/batch_config_const.rs`, registered in
+        `compile_tests.rs` under `test-util`, which pins `BatchConfig::new` and
+        `capacity` in const context. The fixture compiled in the trybuild run.
+      - Observability, warning: both write-error warnings now report the
+        dropped share, `{dropped} of {offered} records dropped`, computed from
+        a new `SegmentOutcome::offered_records` and `dropped_records()`. Tests
+        assert `1 of 1` for an interval-one segment and `1 of 3` for a
+        multi-record segment on the file worker, and `1 of 2` on the stream
+        worker. The users guide and developers guide describe the new message.
+      Local evidence: `cargo test ... batch` 51 passed; `dropped` filter 16
+      passed; `compile_time_ui` passed; `cargo clippy --all-targets --
+      -D warnings` clean; `cs delta origin/main` clean.
 
 ## Surprises & discoveries
 
@@ -900,11 +926,11 @@ worker batching (2.3.4)", 615 insertions, the ExecPlan alone). Measuring from
 `22e775fa` gives the same diff as the merge base `5290d0d6` to this head,
 because the approval commit adds only the excluded plan:
 
-- code: 41 files and 5,663 lines. The plan's original 30-file/2,400-line
+- code: 43 files and 5,823 lines. The plan's original 30-file/2,400-line
   limits are exceeded; the maintainer's 50-file/10,000-line exception covers
   the measured total.
 - configuration: 1 file and 14 lines, within budget.
-- documentation: 6 files and 250 lines, within budget.
+- documentation: 6 files and 252 lines, within budget.
 
 The reproducible calculation is
 `git diff --numstat 22e775fa HEAD -- . ':(exclude)docs/execplans/**'`.
@@ -913,7 +939,7 @@ every other file is code: Rust and Python sources, tests, feature
 specifications, benchmarks, snapshots, and the proptest regression seed. Every
 file is classified exactly once. The totals grew with the follow-up commits:
 37/4,924 code lines at `d7ba53e9`, 39/5,183 at `e6a48939` as the assessment
-measured, and 41/5,663 at this head, chiefly from the one-shot hook,
+measured, and 43/5,823 at this head, chiefly from the one-shot hook,
 exact-content capture, the per-burst checks, the acknowledgement trace, and
 their tests. The earlier 37/4,918 and 5/232 figures did not reproduce under the
 classification and are superseded.
@@ -924,7 +950,7 @@ multi-framework verification the plan mandates (proptest, rstest-bdd, insta,
 pytest-bdd, syrupy), and the benchmark harness.
 
 **Authorized budget exception (2026-12-14).** The maintainer raised the ceiling
-to 50 code files and 10,000 lines. The measured 41 files/5,663 lines are within
+to 50 code files and 10,000 lines. The measured 43 files/5,823 lines are within
 it with headroom, and the original 30/2,400 figures no longer bind. The
 authorization covers this PR as delivered; it is not a standing change to the
 plan's default tolerances.
@@ -933,12 +959,12 @@ Where the budget went, by area (additions/deletions from `22e775fa`):
 
 | Area                                | Files | Added | Deleted | Churn |
 | ----------------------------------- | ----- | ----- | ------- | ----- |
-| File batching (`src/handlers`)      | 16    | 1,908 | 280     | 2,188 |
+| File batching (`src/handlers`)      | 16    | 2,027 | 280     | 2,307 |
 | Benchmarks                          | 7     | 1,646 | 0       | 1,646 |
-| Stream batch (`src/stream_handler`) | 7     | 918   | 36      | 954   |
-| Rust integration tests              | 5     | 465   | 7       | 472   |
+| Stream batch (`src/stream_handler`) | 7     | 933   | 36      | 969   |
+| Rust integration tests              | 7     | 491   | 7       | 498   |
 | Python tests and package            | 4     | 390   | 0       | 390   |
-| Documentation                       | 6     | 220   | 30      | 250   |
+| Documentation                       | 6     | 222   | 30      | 252   |
 | Configuration and other source      | 3     | 27    | 0       | 27    |
 
 Production code is about half the spend. The file arm carries the shared

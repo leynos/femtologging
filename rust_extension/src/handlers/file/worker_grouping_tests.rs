@@ -214,8 +214,13 @@ fn per_record_rotation_observes_each_record() {
 }
 
 /// A record that fails is dropped and its successor is still attempted.
+///
+/// The warning must also report the loss: one dropped record out of the two
+/// offered in the segment that failed.
 #[test]
+#[serial_test::serial]
 fn failed_record_is_dropped_and_the_successor_is_written() {
+    super::super::test_support::install_test_logger();
     // With an interval of one record per segment, the second submission is the
     // second record alone. The writer fails it once, so the worker must discard
     // that record, warn, and still write the third.
@@ -237,6 +242,57 @@ fn failed_record_is_dropped_and_the_successor_is_written() {
     assert!(
         text.contains("core [INFO] three\n"),
         "the worker must resume at the failed record's successor: {text:?}",
+    );
+
+    let logs = super::super::test_support::take_logged_messages();
+    let warning = logs
+        .iter()
+        .find(|log| log.message.contains("FemtoFileHandler write error"))
+        .expect("a failed record must be reported");
+    // The interval-one writer submits the failing record as its own segment,
+    // so the reported share is one of one rather than one of the batch.
+    assert!(
+        warning.message.contains("1 of 1 records dropped"),
+        "the warning must report the dropped share: {}",
+        warning.message,
+    );
+}
+
+/// A failure inside a multi-record segment reports the dropped share.
+///
+/// With no periodic flush interval, the three records are submitted as one
+/// segment. The writer fails the first record, so the warning must say that
+/// one of the three offered records was dropped, not just that an error
+/// occurred.
+#[test]
+#[serial_test::serial]
+fn a_multi_record_segment_warning_reports_the_dropped_share() {
+    super::super::test_support::install_test_logger();
+    let mut state = state_with(RecordingWriter::failing_on_call(1), 0);
+    state.process_batch(
+        &DefaultFormatter,
+        vec![record("one"), record("two"), record("three")],
+    );
+
+    let text = output(&state.writer);
+    assert!(
+        !text.contains("core [INFO] one"),
+        "the failing record must be discarded: {text:?}",
+    );
+    assert!(
+        text.contains("core [INFO] two\n") && text.contains("core [INFO] three\n"),
+        "the successors must still be written: {text:?}",
+    );
+
+    let logs = super::super::test_support::take_logged_messages();
+    let warning = logs
+        .iter()
+        .find(|log| log.message.contains("FemtoFileHandler write error"))
+        .expect("a failed record must be reported");
+    assert!(
+        warning.message.contains("1 of 3 records dropped"),
+        "the warning must report the dropped share: {}",
+        warning.message,
     );
 }
 

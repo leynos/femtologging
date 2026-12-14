@@ -205,9 +205,12 @@ impl Write for ScriptedWriter {
 /// The interval case: record A completes, record B's write accepts two of its
 /// bytes and then fails terminally, and no later record follows. The accepted
 /// prefix stays as best-effort output, the unfinished record is discarded, and
-/// the segment is flushed once for the completed record.
+/// the segment is flushed once for the completed record. The warning reports
+/// the one dropped record out of the two offered.
 #[test]
+#[serial_test::serial]
 fn partial_error_flushes_the_completed_prefix() {
+    crate::handlers::file::test_support::install_test_logger();
     // 18 bytes is record A; two more are the start of record B's payload.
     let mut writer = ScriptedWriter::new(vec![Reply::Accept(20), Reply::Fail]);
     handle_command_batch(
@@ -232,6 +235,16 @@ fn partial_error_flushes_the_completed_prefix() {
             .count(),
         1,
         "a completed prefix earns one automatic flush",
+    );
+    let logs = crate::handlers::file::test_support::take_logged_messages();
+    let warning = logs
+        .iter()
+        .find(|log| log.message.contains("FemtoStreamHandler write error"))
+        .expect("a failed record must be reported");
+    assert!(
+        warning.message.contains("1 of 2 records dropped"),
+        "the warning must report the dropped share: {}",
+        warning.message,
     );
 }
 

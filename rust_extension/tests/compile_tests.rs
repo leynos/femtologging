@@ -38,6 +38,10 @@ fn compile_time_ui() {
     test_cases.pass("tests/ui/pass/pyo3_from_py_with.rs");
     test_cases.pass("tests/ui/pass/pyo3_builder_shapes.rs");
     test_cases.pass("tests/ui/pass/config_builder_const_setters.rs");
+    // The internal drain bound is `test-util`-gated, so its const surface is
+    // pinned only where the type is visible.
+    #[cfg(feature = "test-util")]
+    test_cases.pass("tests/ui/pass/batch_config_const.rs");
     test_cases.pass("tests/ui/pass/promoted_const_fns.rs");
     test_cases.pass("tests/ui/pass/schema_version_error_wildcard.rs");
     test_cases.compile_fail("tests/ui/fail/*.rs");

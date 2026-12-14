@@ -225,3 +225,49 @@ proptest! {
         prop_assert!(outcome.first_error.is_some());
     }
 }
+
+proptest! {
+    /// A segment never exceeds its record cap, and never crosses its byte
+    /// ceiling once it holds a record.
+    ///
+    /// The ceiling is only meaningful when the segment is non-empty: an empty
+    /// segment always accepts the line, which is how one record larger than
+    /// `MAX_SEGMENT_BYTES` still gets submitted as its own segment.
+    #[test]
+    fn segment_never_exceeds_its_bounds(
+        lines in prop::collection::vec(prop::collection::vec(any::<u8>(), 0..2048), 0..96),
+        record_cap in 1usize..96,
+    ) {
+        let mut segment = Segment::new();
+        let mut accepted = 0usize;
+        let mut bytes = 0usize;
+        for line in lines {
+            let len = line.len();
+            match segment.push(line, record_cap) {
+                Ok(()) => {
+                    accepted += 1;
+                    bytes += len;
+                    prop_assert!(segment.len() <= record_cap, "record cap exceeded");
+                    prop_assert!(
+                        accepted == 1 || bytes <= MAX_SEGMENT_BYTES,
+                        "byte ceiling crossed with more than one record",
+                    );
+                }
+                Err(returned) => {
+                    // A refusal is valid only when the segment is full by
+                    // record count, or the line would cross the byte ceiling
+                    // with at least one record already held.
+                    let over_bytes = accepted > 0 && bytes + returned.len() > MAX_SEGMENT_BYTES;
+                    prop_assert!(
+                        segment.len() >= record_cap || over_bytes,
+                        "a line was refused by a segment with room",
+                    );
+                }
+            }
+        }
+        prop_assert!(segment.len() <= record_cap);
+        let taken = segment.take();
+        prop_assert_eq!(taken.len(), accepted);
+        prop_assert!(segment.is_empty());
+    }
+}

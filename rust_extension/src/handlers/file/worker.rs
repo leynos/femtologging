@@ -272,8 +272,10 @@ where
         }
         let lines = segment.take();
         let outcome = batch_io::submit_segment(&mut self.writer, &lines);
+        let dropped = outcome.dropped_records();
+        let offered = outcome.offered_records;
         if let Some(err) = outcome.first_error {
-            warn!("FemtoFileHandler write error: {err}");
+            warn!("FemtoFileHandler write error: {err}; {dropped} of {offered} records dropped");
         }
         // The tracker warns about a failed periodic flush itself, and the
         // write path has no further recovery to attempt for it.

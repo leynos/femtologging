@@ -681,12 +681,12 @@ acknowledged flush follows the submission attempt of every record logged before
 it, and a run of records with no flush between them is followed by one
 automatic flush. The acknowledgement covers those attempts and the flush
 result, not delivery of every record: a record the sink rejects is dropped with
-a warning and the flush can still succeed. That means a record may wait until
-the drain that collected it submits the whole group, rather than being flushed
-on its own. A lone record is unaffected: the worker only groups what is already
-waiting when it wakes, so light traffic still writes each record as it arrives.
-`close()` returns `None` in both cases, so the result does not show which
-happened.
+a warning that reports how many of the submitted records were dropped, and the
+flush can still succeed. That means a record may wait until the drain that
+collected it submits the whole group, rather than being flushed on its own. A
+lone record is unaffected: the worker only groups what is already waiting when
+it wakes, so light traffic still writes each record as it arrives. `close()`
+returns `None` in both cases, so the result does not show which happened.
 
 Both calls release the GIL while they wait, so a Python formatter can finish
 its work on the worker thread.
@@ -729,10 +729,11 @@ grouping only collects what is already waiting.
 call and has flushed the underlying file; it does not promise that the storage
 device has made those bytes durable, nor that every earlier record was
 delivered. A record the operating system rejects is dropped with a warning on
-standard error, and the worker continues with the next record rather than
-retrying a failing one forever. The flush that follows such a drop can still
-return `True`: the acknowledgement covers the submission attempts and the flush
-result, not successful delivery of each record.
+standard error that reports how many of the submitted records were dropped, and
+the worker continues with the next record rather than retrying a failing one
+forever. The flush that follows such a drop can still return `True`: the
+acknowledgement covers the submission attempts and the flush result, not
+successful delivery of each record.
 
 `policy` decides what happens when the handler's queue is full:
 

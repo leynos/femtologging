@@ -1164,10 +1164,11 @@ zero progress with bytes remaining to `WriteZero`. Other errors, including
 
 `submit_segment` applies the per-record best-effort rule. On a terminal error
 it drops exactly the unfinished record — whatever prefix of it the writer
-accepted — warns once through the handler's existing path, and resumes at that
-record's successor. Bytes before the failure are never rolled back or replayed,
-so a persistently failing writer terminates after at most one attempt per
-record.
+accepted — warns once through the handler's existing path, reporting how many
+of the segment's records were dropped against how many were offered, and
+resumes at that record's successor. Bytes before the failure are never rolled
+back or replayed, so a persistently failing writer terminates after at most one
+attempt per record.
 
 Both conventions are easy to break silently, so two kinds of test guard them:
 `rust_extension/src/handlers/batch_io_tests.rs` compares the helper against a
