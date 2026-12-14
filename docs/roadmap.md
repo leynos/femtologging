@@ -387,11 +387,13 @@ follow its dependency order; the RFC's letters A to G correspond to 3.6.1 to
   [verification obligations](./rfcs/rfc-0004-per-handler-level-thresholds.md#verification-obligations).
 - [ ] 3.6.2. Add `HandlerThreshold`, `FemtoHandlerTrait::min_level` and
   `admits_level`, the producer check before `apply_filter_chain`, and snapshot
-  and `PyHandler` forwarding, with no public configuration yet. Success: the
-  severity matrix of six record severities against seven threshold states
-  admits exactly at and above the threshold, a `proptest` property confirms the
-  comparison is monotonic, a rejected record never reaches the handler's filter
-  chain or callback, and sibling and ancestor handlers are still considered. See
+  and `PyHandler` forwarding, with no public configuration yet. Requires 3.6.1
+  for the `Threshold` type; once that shared definition exists, the producer
+  seam can proceed without the full parser table. Success: the severity matrix
+  of six record severities against seven threshold states admits exactly at and
+  above the threshold, a `proptest` property confirms the comparison is
+  monotonic, a rejected record never reaches the handler's filter chain or
+  callback, and sibling and ancestor handlers are still considered. See
   [threshold state](./rfcs/rfc-0004-per-handler-level-thresholds.md#threshold-state-and-its-owner)
   and
   [producer seam](./rfcs/rfc-0004-per-handler-level-thresholds.md#producer-seam).

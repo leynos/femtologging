@@ -121,9 +121,11 @@ records the integer decision in that record.
     direct and ancestor dispatch (HT-3).
   - Explicit filters compose by conjunction, and no filter mirrors the threshold
     (HT-4).
-  - A runtime `set_level()` affects every record whose handler selection
-    starts after it returns, and an invalid value leaves the threshold
-    unchanged (HT-6).
+  - A runtime `set_level()` establishes a happens-before edge, so a record
+    whose handler selection begins after the call returns on the same thread,
+    or after an `Acquire` load that observes the setter's `Release` store on
+    another thread, uses the new threshold; an invalid value leaves the
+    threshold unchanged (HT-6).
 - Non-goals:
   - Incremental configuration, or an atomic update across several handlers.
   - Changing the stdlib adapter's level check or its TRACE convention.
@@ -178,16 +180,25 @@ thresholds. Handlers reuse that module unchanged, so a handler's `NOTSET` and a
 logger's `NOTSET` are one value with one encoding. `NOTSET` sets the tag bit,
 whose admission floor is `TRACE`, so a `NOTSET` handler admits every record
 with the same single comparison as an explicit threshold. `FemtoLevel` keeps its
-`repr(u8)` table and gains no `NotSet` variant.
+`repr(u8)` table and gains no `NotSet` variant. The accepted task order makes
+this module the first task, so its `Threshold` and encoding helpers exist
+before the producer seam in task B consumes them.
 
-Ordering is `Release` on `set` and `Acquire` on `get`. A single atomic has one
-modification order, so `Relaxed` would keep the store and later loads coherent.
-It would not order the setter's earlier writes before a producer that observes
-the new value, and the contract needs that edge for a caller that sets a
-threshold and then logs from another thread. The cost is negligible: on x86-64
-both operations are plain moves, and on AArch64 they are `stlr` and `ldar`. RFC
-0006 should use the same pair for the logger level, whose `Relaxed` loads are at
-`logger/producer/mod.rs:91`, `:177` and `:200`.
+Ordering is `Release` on `set` and `Acquire` on `get`. The guarantee HT-6
+states is a happens-before edge, not a wall-clock ordering: when an `Acquire`
+load on one thread observes the value a `Release` store on another thread
+wrote, every write the setter performed before that store is visible to the
+loading thread after the load. A load that still reads an older value does not
+gain that edge. A single atomic has one modification order, so `Relaxed` would
+keep the store and later loads coherent. It would not provide the
+happens-before edge for the setter's earlier writes, and the contract needs
+that edge for a caller that configures a threshold and then logs from another
+thread. The cost is negligible: on x86-64 both operations are plain moves, and
+on AArch64 they are `stlr` and `ldar`. Verification must test the
+happens-before contract through a concurrency model, not merely assert that a
+later store is eventually observed, as the verification obligations below
+require. RFC 0006 should use the same pair for the logger level, whose
+`Relaxed` loads are at `logger/producer/mod.rs:91`, `:177` and `:200`.
 
 ### Producer seam
 
@@ -334,14 +345,14 @@ Decision 1 records this boundary.
 
 ## Requirements traceability
 
-| Requirement                        | Satisfied by                                                                                          |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| HT-1 inclusive per-handler minimum | `admits_level` with `>=`; sibling attachments evaluated independently                                 |
-| HT-2 one meaning across front ends | `min_level`, `CommonBuilder::level`, `with_level`, `dictConfig()` and `fileConfig()` routes           |
-| HT-3 threshold before filters      | Check before `apply_filter_chain`; ancestor routing reaches the same function                         |
-| HT-4 one owner, no mirrored filter | `HandlerThreshold` only; explicit filters unchanged and composed by conjunction                       |
-| HT-5 omission and invalid input    | `NOTSET` default; validation during translation, before live state changes                            |
-| HT-6 runtime visibility            | One `Release` store and `Acquire` load at selection; `QueuedRecord` keeps routing; parse before store |
+| Requirement                        | Satisfied by                                                                                                                                               |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| HT-1 inclusive per-handler minimum | `admits_level` with `>=`; sibling attachments evaluated independently                                                                                      |
+| HT-2 one meaning across front ends | `min_level`, `CommonBuilder::level`, `with_level`, `dictConfig()` and `fileConfig()` routes                                                                |
+| HT-3 threshold before filters      | Check before `apply_filter_chain`; ancestor routing reaches the same function                                                                              |
+| HT-4 one owner, no mirrored filter | `HandlerThreshold` only; explicit filters unchanged and composed by conjunction                                                                            |
+| HT-5 omission and invalid input    | `NOTSET` default; validation during translation, before live state changes                                                                                 |
+| HT-6 runtime visibility            | `Release`/`Acquire` happens-before between set and a later observing load, proven by a concurrency model; `QueuedRecord` keeps routing; parse before store |
 
 _Table 1: HT-1 to HT-6 from ADR 0014 and the design elements that meet them._
 
@@ -380,9 +391,14 @@ These are release gates for the implementation, not results claimed here.
 - **Shared handler:** one handler attached to two loggers observes a single
   `set_level()` on both routes.
 - **Concurrency:** a `set_level()` racing with emission. Each record is admitted
-  or rejected under one value read, and no record sees a torn value. Add a
-  `--cfg loom` model where the harness in `rust_extension/src/sync/mod.rs` can
-  host it. Otherwise use a stress test and state its limit.
+  or rejected under one value read, and no record sees a torn value. The test
+  must also demonstrate the HT-6 happens-before contract: a value written
+  before the setter's `Release` store is visible to a thread whose `Acquire`
+  load reads that store, and no test may assume a merely later-started load
+  observes the store without that edge. Add a `--cfg loom` model where the
+  harness in `rust_extension/src/sync/mod.rs` can host it, so the
+  happens-before edge is checked rather than assumed. Otherwise use a stress
+  test and state that it cannot prove the absence of a stale read.
 - **Unchanged behaviour:** existing snapshot and queue-drop tests pass
   unmodified, and a threshold rejection changes no drop counter.
 - **Failure isolation:** seed a working configuration, submit each invalid
@@ -426,7 +442,7 @@ and task G is [#785][t7].
 | Task | Content under this RFC                                                                                                            | Depends on                    |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
 | A    | Shared threshold parser in `level/threshold.rs`, with its parser table                                                            | —                             |
-| B    | `HandlerThreshold`, `min_level`, `admits_level`, the producer check, snapshot and `PyHandler` forwarding; no public configuration | —                             |
+| B    | `HandlerThreshold`, `min_level`, `admits_level`, the producer check, snapshot and `PyHandler` forwarding; no public configuration | A (the `Threshold` type)      |
 | C    | `level` fields and `const` setters on the stream, file-like, socket and HTTP builders; `build_inner` plumbing                     | B                             |
 | D    | Python `set_level`, `level` property, builder `with_level`, `as_dict` and class stubs                                             | A, B, C                       |
 | E    | `dictConfig()` and `fileConfig()` routes with validation before live replacement; `basicConfig()` unchanged                       | A, C                          |
@@ -435,8 +451,12 @@ and task G is [#785][t7].
 
 _Table 2: Accepted task order for the per-handler threshold._
 
-Tasks A and B are independent and may run in parallel. Task G must not be
-marked complete on the strength of this design alone.
+Task B consumes the `Threshold` type and encoding helpers that task A adds, so
+A must land its shared definitions first. Once that type exists, B's
+producer-seam work can proceed without waiting for A's full parser table. Tasks
+B and C then run in sequence, because the builder plumbing in C needs the
+`HandlerThreshold` B introduces. Task G must not be marked complete on the
+strength of this design alone.
 
 ## Alternatives considered
 
