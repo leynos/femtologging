@@ -497,8 +497,10 @@ These decisions were outstanding when the RFC was proposed. Acceptance on
    originally drafted; an acceptance note in ADR 0014 records this superseding
    decision, and RFC 0006 must settle the same question identically.
 3. **Memory ordering (shared with RFC 0006).** Adopted. `Release` on `set` and
-   `Acquire` on `get`, as argued in the design. RFC 0006 receives the same
-   instruction, which moves its logger-level loads off `Relaxed`.
+   `Acquire` on `get`, giving the happens-before edge HT-6 states: an `Acquire`
+   load that observes the setter's `Release` store sees everything written
+   before it. RFC 0006 receives the same instruction, which moves its
+   logger-level loads off `Relaxed`.
 4. **Storage owner and trait surface.** Adopted. The native handler stores the
    threshold through `HandlerThreshold` and exposes it through
    `FemtoHandlerTrait::min_level`, defaulting to `Threshold::NotSet`. It is not
