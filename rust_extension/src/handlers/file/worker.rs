@@ -392,3 +392,7 @@ where
 #[cfg(all(test, not(loom)))]
 #[path = "worker_grouping_tests.rs"]
 mod worker_grouping_tests;
+
+#[cfg(all(test, not(loom)))]
+#[path = "worker_flush_barrier_tests.rs"]
+mod worker_flush_barrier_tests;
