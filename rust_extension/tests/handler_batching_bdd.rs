@@ -6,11 +6,10 @@
 //! writer records every accepted byte and every flush, so ordering and
 //! flush-barrier claims are observed rather than inferred.
 
-use std::io::{self, Seek, SeekFrom, Write};
 use std::sync::mpsc;
-use std::sync::{Arc, Barrier, Mutex};
+use std::sync::{Arc, Barrier};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use _femtologging_rs::{
     DefaultFormatter, FemtoFileHandler, FemtoHandlerTrait, FemtoLevel, FemtoLogRecord,
@@ -21,185 +20,13 @@ use rstest::fixture;
 // at the runtime crate's root.
 use rstest_bdd_macros::{given, scenario, then, when};
 
-/// Bytes each writer call accepts when the scenario caps progress.
-const SHORT_WRITE_BYTES: usize = 3;
+#[path = "test_utils/handler_batching_writer.rs"]
+mod writer;
+
+use writer::{Recorder, WriteGate};
 
 /// How long a scenario waits for the worker to reach its startup gate.
 const STARTUP_WAIT: Duration = Duration::from_secs(5);
-
-/// One observed writer operation.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Event {
-    /// Bytes accepted by a write call.
-    Written(Vec<u8>),
-    /// A flush call.
-    Flushed,
-}
-
-/// A one-shot gate that holds the first submission open.
-///
-/// The writer reaches `entered` and blocks until `released`, so a scenario can
-/// prove the flush acknowledgement is still pending while a write is in
-/// flight. Both flags share one mutex because they share one condition
-/// variable, which Rust requires.
-#[derive(Default)]
-struct WriteGate {
-    /// Whether the writer has arrived, and whether it may proceed.
-    state: Mutex<GateState>,
-    /// Signalled on arrival or release.
-    changed: std::sync::Condvar,
-}
-
-/// Gate flags guarded by the gate's one mutex.
-#[derive(Default)]
-struct GateState {
-    /// Whether the first gated write has arrived.
-    is_entered: bool,
-    /// Whether the scenario has released the writer.
-    is_released: bool,
-}
-
-impl WriteGate {
-    /// Block until released; later calls return immediately.
-    fn pass(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if state.is_released {
-            return;
-        }
-        state.is_entered = true;
-        self.changed.notify_all();
-        while !state.is_released {
-            state = self
-                .changed
-                .wait(state)
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-        }
-    }
-
-    /// Wait until the writer has reached the gate.
-    fn wait_entered(&self, timeout: Duration) -> bool {
-        let deadline = Instant::now() + timeout;
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        while !state.is_entered {
-            let now = Instant::now();
-            if now >= deadline {
-                return false;
-            }
-            let (next, _) = self
-                .changed
-                .wait_timeout(state, deadline - now)
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            state = next;
-        }
-        true
-    }
-
-    /// Release the writer.
-    fn release(&self) {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_released = true;
-        self.changed.notify_all();
-    }
-}
-
-/// Instrumented writer shared between the worker and the scenario.
-#[derive(Clone, Default)]
-struct Recorder {
-    /// Accepted bytes and flush events in order.
-    events: Arc<Mutex<Vec<Event>>>,
-    /// Maximum bytes accepted per call; `usize::MAX` accepts everything.
-    limit: Option<usize>,
-    /// A one-shot gate the first `write` waits on, when the scenario uses one.
-    gate: Option<Arc<WriteGate>>,
-}
-
-impl Recorder {
-    /// A recorder that accepts at most [`SHORT_WRITE_BYTES`] per call.
-    fn short() -> Self {
-        Self {
-            limit: Some(SHORT_WRITE_BYTES),
-            ..Self::default()
-        }
-    }
-
-    /// A recorder that holds its first write open until released.
-    fn gated() -> (Self, Arc<WriteGate>) {
-        let gate = Arc::new(WriteGate::default());
-        let recorder = Self {
-            gate: Some(Arc::clone(&gate)),
-            ..Self::default()
-        };
-        (recorder, gate)
-    }
-
-    /// Append one event, recovering from poisoning as the bytes remain valid.
-    fn record(&self, event: Event) {
-        self.events
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(event);
-    }
-
-    /// Return the accepted bytes concatenated.
-    fn text(&self) -> String {
-        let events = self
-            .events
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut bytes = Vec::new();
-        for event in events.iter() {
-            if let Event::Written(chunk) = event {
-                bytes.extend_from_slice(chunk);
-            }
-        }
-        String::from_utf8(bytes).expect("formatted output must be UTF-8")
-    }
-
-    /// Number of flush events observed.
-    fn flushes(&self) -> usize {
-        self.events
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .iter()
-            .filter(|event| **event == Event::Flushed)
-            .count()
-    }
-}
-
-impl Write for Recorder {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if let Some(gate) = self.gate.as_ref() {
-            gate.pass();
-        }
-        let limit = self.limit.unwrap_or(usize::MAX);
-        let accepted = limit.min(buf.len());
-        if accepted == 0 && !buf.is_empty() {
-            return Err(io::Error::from(io::ErrorKind::WriteZero));
-        }
-        let accepted_bytes = buf.get(..accepted).unwrap_or(buf);
-        self.record(Event::Written(accepted_bytes.to_vec()));
-        Ok(accepted)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.record(Event::Flushed);
-        Ok(())
-    }
-}
-
-impl Seek for Recorder {
-    fn seek(&mut self, _pos: SeekFrom) -> io::Result<u64> {
-        Err(io::Error::from(io::ErrorKind::Unsupported))
-    }
-}
 
 /// A handler shareable with another thread for a concurrent call.
 type SharedHandler = Arc<FemtoFileHandler>;

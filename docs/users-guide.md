@@ -678,15 +678,17 @@ submits them with one vectored write. This changes when a record becomes
 visible, not what is written: output keeps logging order and the exact bytes
 each record always produced. A batch is cut at every `flush()` request, so an
 acknowledged flush follows the submission attempt of every record logged before
-it, and a run of records with no flush between them is followed by one
-automatic flush. The acknowledgement covers those attempts and the flush
-result, not delivery of every record: a record the sink rejects is dropped with
-a warning that reports how many of the submitted records were dropped, and the
-flush can still succeed. That means a record may wait until the drain that
-collected it submits the whole group, rather than being flushed on its own. A
-lone record is unaffected: the worker only groups what is already waiting when
-it wakes, so light traffic still writes each record as it arrives. `close()`
-returns `None` in both cases, so the result does not show which happened.
+it, and a run of records with no flush between them is followed by an automatic
+flush once the segment or command batch that collected it completes. A long run
+can therefore span more than one automatic flush. The acknowledgement covers
+those attempts and the flush result, not delivery of every record: a record the
+sink rejects is dropped with a warning that reports how many of the submitted
+records were dropped, and the flush can still succeed. That means a record may
+wait until the drain that collected it submits the whole group, rather than
+being flushed on its own. A lone record is unaffected: the worker only groups
+what is already waiting when it wakes, so light traffic still writes each
+record as it arrives. `close()` returns `None` in both cases, so the result
+does not show which happened.
 
 Both calls release the GIL while they wait, so a Python formatter can finish
 its work on the worker thread.
