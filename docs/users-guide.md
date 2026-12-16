@@ -667,8 +667,10 @@ default is one second. It limits both calls that wait for the worker:
 
 - `flush()` returns `True` once the worker has flushed the stream. Handing over
   the request and waiting for the answer share the one timeout, so a slow
-  worker makes `flush()` return `False`. So do a closed handler and a failed
-  write.
+  worker makes `flush()` return `False`. A closed handler or a failed stream
+  flush also returns `False`. A failed record write alone does not determine
+  the result: the flush acknowledges the later flush attempt, not delivery of
+  every earlier record.
 - `close()` stops accepting records and waits, up to the same timeout, for the
   worker to write what is already queued. If the time runs out, `close()`
   returns anyway and the worker goes on writing to the stream in the background.

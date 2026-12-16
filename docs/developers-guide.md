@@ -1144,7 +1144,7 @@ transport. A change to the helper affects both handlers.
 
 ### Batched handler writes and partial-progress conventions
 
-The file and stream workers share two modules:
+The batching implementation spans shared helpers and worker-specific modules:
 
 - `rust_extension/src/handlers/batching.rs` owns `BatchConfig` and
   `recv_batch`. The first command arrives by blocking receive; further commands
@@ -1155,6 +1155,13 @@ The file and stream workers share two modules:
   and `write_vectored_all`. A segment retains at most 64 formatted lines and
   256 KiB, so peak formatted storage is one bounded segment plus the record
   being formatted. An oversized record is valid and is submitted alone.
+- `rust_extension/src/handlers/file/flush_tracker.rs` owns `FlushTracker`.
+  It counts completed records only; a zero interval disables periodic flushing,
+  and `records_until_flush()` gives the worker the next flush boundary when it
+  splits segments.
+- `rust_extension/src/stream_handler/worker.rs` owns `StreamWorker`, which
+  replaces `run_stream_worker`. It drains through `recv_batch`, splits segments
+  at flush commands, and flushes once when shutting down.
 
 `write_vectored_all` must never replay an accepted byte. It offers at most 64
 nonempty slices per call, advances a cursor of (record index, byte offset) by
@@ -1177,6 +1184,23 @@ schedules, and `rust_extension/src/handlers/file/worker_grouping_tests.rs` pins
 the flush points, rotation permission, and error resumption with rstest tables.
 A cursor seeded from the wrong position duplicates bytes and fails the oracle;
 counting one submission as one record fails the flush-point table.
+
+The `test-util` feature exposes a `before_receive` hook for deterministic burst
+benchmarks and tests. The file handler carries it through `TestConfig` and
+`BuilderOptions`; the stream handler accepts it through
+`HandlerConfig::with_before_receive`. Both workers call it once before their
+first receive. `HandlerConfig::with_batch` sets the stream worker's drain bound
+for tests and benchmarks; it does not change the public queue capacity.
+
+`rust_extension/tests/handler_batching_snapshot.rs` uses the `insta`
+dev-dependency to pin deterministic handler output bytes. To review or update
+that snapshot, run:
+
+```bash
+INSTA_UPDATE=always cargo test --manifest-path rust_extension/Cargo.toml \
+  --no-default-features --features python,test-util \
+  --test handler_batching_snapshot
+```
 
 `RotationStrategy::groups_records()` is the permission that lets the file
 worker group records. Its default is `false`, which keeps the per-record path
@@ -2579,6 +2603,13 @@ borrow, then detaches and waits outside it. A Python callback that re-enters
 the handler during shutdown therefore observes the closed state instead of
 blocking on a borrow held by the waiter. `tests/test_handler_close_reentry.py`
 is the regression test for that path.
+
+File-family close-concurrency scenarios synchronize on
+`wait_diagnostics()["waits_in_flight"]` after their setup calls have returned.
+Only the closer is active then, and its counter rises after shutdown state is
+taken. An event emitted before `close()` or `sys.setswitchinterval()` cannot
+establish that ordering on free-threaded Python. Keep the worker parked and
+check that the closer remains alive when probing the closed handler.
 
 `FemtoLogger.flush_handlers()` follows the same GIL rule, because the dispatch
 worker takes the GIL to reach handlers attached from Python. It then flushes

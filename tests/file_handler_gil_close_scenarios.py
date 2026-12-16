@@ -14,12 +14,11 @@ shared harness to produce a standalone child-interpreter program;
 :mod:`tests.test_file_handler_gil_release` parametrizes it over the file,
 rotating, and timed-rotating builders.
 
-Each body pins the state it probes with :func:`sys.setswitchinterval` rather
-than a sleep. A one-second switch interval keeps the thread that starts the
-call on the interpreter lock from the moment it signals until its binding
-either blocks or detaches, so the probing thread can only resume once the
-handler is provably in the state under test. That makes the verdict
-independent of how quickly the shared build host schedules either thread.
+The operation-during-close bodies wait until the handler reports an in-flight
+completion wait. Their setup calls have already returned, so that wait belongs
+to the closer, which takes shutdown state before entering the wait. This
+observable hand-off also works in free-threaded interpreters, where signalling
+from a Python thread before calling ``close()`` cannot establish that state.
 """
 
 from __future__ import annotations
@@ -118,32 +117,33 @@ guard(body)
 """
 
 
-#: Shared prologue for the three "operation during close" bodies. The hand-off
-#: needs no extra signal: with a one-second switch interval, the closing thread
-#: keeps the interpreter lock from ``close_entered.set()`` through
-#: ``handler.close()`` until the binding detaches, and the binding takes the
-#: shutdown state before it detaches. The probing thread therefore cannot
-#: resume before the shutdown state is gone. Each probe then asserts the closer
-#: is still alive, which rules out the other vacuous case: the closer's
-#: one-second deadline expiring while the probing thread was not scheduled.
+#: Shared prologue for the three "operation during close" bodies. All setup
+#: calls have returned, so the only in-flight wait can belong to the closer.
+#: Every file-family binding takes shutdown state before registering that wait.
+#: Polling this state is bounded and does not rely on the GIL or a scheduling
+#: delay. Each probe also checks that the closer remains alive, ruling out its
+#: one-second deadline expiring before the operation under test is attempted.
 _CLOSE_PROLOGUE = """
 def body():
     handler = build_handler({path!r}, OverflowPolicy.block())
     saturate(handler)
-    close_entered = threading.Event()
     close_failures = []
 
     def close_handler():
-        close_entered.set()
         try:
             handler.close()
         except Exception as err:
             close_failures.append(err)
 
-    sys.setswitchinterval(1.0)
     blocked = start_blocked(close_handler)
-    assert close_entered.wait(CHILD_WAIT), "the close call never started"
     try:
+        deadline = time.monotonic() + CHILD_WAIT
+        while handler.wait_diagnostics()["waits_in_flight"] == 0:
+            assert blocked.is_alive(), "close returned before its wait was observed"
+            assert time.monotonic() < deadline, (
+                "close never entered its completion wait"
+            )
+            time.sleep(0.001)
 """
 
 #: Shared epilogue for the same bodies: release the worker, wait for the

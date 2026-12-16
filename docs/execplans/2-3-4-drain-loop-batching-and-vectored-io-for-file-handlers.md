@@ -734,7 +734,7 @@ measure actual OS-backed sinks separately.
      regression seeds were deleted. Logs:
      `/tmp/femtologging-234-logs/mutation-c.log` and `mutation-d.log`.
   4. Budget calculation reconciled to the plan's specified baseline; see
-     Outcomes. The totals at this head are 43 code files/5,952 lines,
+     Outcomes. The totals at that checkpoint were 43 code files/5,952 lines,
      1 configuration file/14 lines, and 6 documentation files/282 lines.
   5. First CI run on the follow-up commit failed two commit gates, both in
      the new benchmark code. Clippy's `indexing_slicing` rejected three direct
@@ -892,6 +892,39 @@ measure actual OS-backed sinks separately.
       clippy `--all-targets -D warnings` clean; Python 9 passed; `cs delta`
       clean.
 
+  15. Final review follow-up (2026-12-16, local validation complete). Review
+      `6359724061` identified missing worker-level assertions for automatic
+      flushes at the record and byte segment boundaries, a contradictory
+      stream-flush sentence, and missing developer documentation for the
+      tracker, worker, benchmark hooks, and snapshot maintenance. These are
+      test and documentation repairs; the runtime contract is unchanged.
+      Current-head hosted CI passed at `e147d517`, and local CodeScene found
+      no issues against base `5290d0d6`. Historical local test evidence includes
+      a nested Clippy process terminated by SIGTERM in the private-documentation
+      contract test; that run is not a pass. The repaired candidate needs fresh
+      hosted CI and a candidate-bound assessment before merge.
+      The first fresh suite reported success, but its final process status
+      was not retained. The repeat recorded exit 2: one rotating-handler
+      close-concurrency scenario raced on free-threaded Python 3.15. Its
+      pre-call event and switch interval assumed GIL exclusion. Synchronizing
+      that scenario on the existing wait counter after shutdown is taken
+      preserves the lifecycle assertion without changing runtime behaviour.
+      The negative control inserted a 0.1-second gap before native close: the
+      original scenario failed with the same assertion, and the repaired
+      scenario passed both with and without that gap. Evidence is retained in
+      `/tmp/femto721-close-handoff-cklysqvc/results.json`.
+      `make test TEST_THREADS=1` then passed with a retained exit-zero receipt:
+      all four Rust lanes completed; pytest reported 2,738 passed, 17 skipped,
+      and 80 snapshots passed. `make typecheck` passed. Ruff subsequently
+      required one embedded assertion to wrap; after that whitespace-only
+      repair, `make fmt`, `make check-fmt`, the nine close-during scenarios,
+      and `make lint` passed. The full-suite receipt is
+      `/tmp/test-femtologging-2-3-4-drain-loop-batching-and-vectored-io-for-file-handlers-3.status`;
+      the final lint receipt has the same stem with `lint` and suffix `-4`.
+      The broader suite was not repeated for the assertion line wrap.
+      The only pytest warning is the existing fork deprecation warning in
+      `test_logger_fork_dispatch.py`.
+
 ## Surprises & discoveries
 
 The file receive helper and configuration already exist, but stream receive
@@ -956,11 +989,11 @@ worker batching (2.3.4)", 615 insertions, the ExecPlan alone). Measuring from
 `22e775fa` gives the same diff as the merge base `5290d0d6` to this head,
 because the approval commit adds only the excluded plan:
 
-- code: 43 files and 5,952 lines. The plan's original 30-file/2,400-line
+- code: 46 files and 6,340 lines. The plan's original 30-file/2,400-line
   limits are exceeded; the maintainer's 50-file/10,000-line exception covers
   the measured total.
 - configuration: 1 file and 14 lines, within budget.
-- documentation: 6 files and 282 lines, within budget.
+- documentation: 6 files and 327 lines, within budget.
 
 The reproducible calculation is
 `git diff --numstat 22e775fa HEAD -- . ':(exclude)docs/execplans/**'`.
@@ -969,7 +1002,7 @@ every other file is code: Rust and Python sources, tests, feature
 specifications, benchmarks, snapshots, and the proptest regression seed. Every
 file is classified exactly once. The totals grew with the follow-up commits:
 37/4,924 code lines at `d7ba53e9`, 39/5,183 at `e6a48939` as the assessment
-measured, and 43/5,952 at this head, chiefly from the one-shot hook,
+measured, and 46/6,340 at this head, chiefly from the one-shot hook,
 exact-content capture, the per-burst checks, the acknowledgement trace, and
 their tests. The earlier 37/4,918 and 5/232 figures did not reproduce under the
 classification and are superseded.
@@ -980,7 +1013,7 @@ multi-framework verification the plan mandates (proptest, rstest-bdd, insta,
 pytest-bdd, syrupy), and the benchmark harness.
 
 **Authorized budget exception (2026-12-14).** The maintainer raised the ceiling
-to 50 code files and 10,000 lines. The measured 43 files/5,952 lines are within
+to 50 code files and 10,000 lines. The measured 46 files/6,340 lines are within
 it with headroom, and the original 30/2,400 figures no longer bind. The
 authorization covers this PR as delivered; it is not a standing change to the
 plan's default tolerances.
@@ -989,12 +1022,12 @@ Where the budget went, by area (additions/deletions from `22e775fa`):
 
 | Area                                | Files | Added | Deleted | Churn |
 | ----------------------------------- | ----- | ----- | ------- | ----- |
-| File batching (`src/handlers`)      | 16    | 2,052 | 280     | 2,332 |
+| File batching (`src/handlers`)      | 17    | 2,186 | 279     | 2,465 |
 | Benchmarks                          | 7     | 1,669 | 0       | 1,669 |
-| Stream batch (`src/stream_handler`) | 7     | 933   | 36      | 969   |
-| Rust integration tests              | 7     | 561   | 7       | 568   |
-| Python tests and package            | 4     | 401   | 0       | 401   |
-| Documentation                       | 6     | 242   | 40      | 282   |
+| Stream batch (`src/stream_handler`) | 7     | 1,006 | 36      | 1,042 |
+| Rust integration tests              | 8     | 707   | 7       | 714   |
+| Python tests and package            | 5     | 419   | 18      | 437   |
+| Documentation                       | 6     | 285   | 42      | 327   |
 | Configuration and other source      | 3     | 27    | 0       | 27    |
 
 Production code is about half the spend. The file arm carries the shared

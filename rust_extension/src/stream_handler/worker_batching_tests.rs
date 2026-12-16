@@ -9,8 +9,11 @@
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
 
+use rstest::rstest;
+
 use super::*;
 use crate::formatter::DefaultFormatter;
+use crate::handlers::batch_io::MAX_SEGMENT_BYTES;
 use crate::level::FemtoLevel;
 use crate::log_record::FemtoLogRecord;
 use crate::sync::bounded;
@@ -222,4 +225,74 @@ fn batch_with_no_commands_does_nothing() {
     let mut writer = EventWriter::default();
     handle_command_batch(&mut writer, &DefaultFormatter, Vec::new());
     assert!(writer.events().is_empty());
+}
+
+/// Return the cumulative accepted-byte count at every flush.
+fn flush_offsets(events: &[Event]) -> Vec<usize> {
+    let mut accepted = 0;
+    let mut offsets = Vec::new();
+    for event in events {
+        match event {
+            Event::Write(bytes) => accepted += bytes.len(),
+            Event::Flush => offsets.push(accepted),
+        }
+    }
+    offsets
+}
+
+/// Every full record segment becomes visible before the next segment starts.
+#[rstest]
+#[case::one_full_segment(65, &[64, 65])]
+#[case::two_full_segments(130, &[64, 128, 130])]
+fn batch_flushes_at_record_boundaries(
+    #[case] record_count: usize,
+    #[case] flushed_record_counts: &[usize],
+) {
+    let messages: Vec<_> = (0..record_count).map(|i| format!("record-{i}")).collect();
+    let lines: Vec<_> = messages
+        .iter()
+        .map(|message| format!("core [INFO] {message}\n"))
+        .collect();
+    let commands = messages.iter().map(|message| record(message)).collect();
+    let mut writer = EventWriter::default();
+
+    handle_command_batch(&mut writer, &DefaultFormatter, commands);
+
+    let events = writer.events();
+    let expected_offsets: Vec<usize> = flushed_record_counts
+        .iter()
+        .map(|count| lines.iter().take(*count).map(String::len).sum())
+        .collect();
+    assert_eq!(written_bytes(&events), lines.concat());
+    assert_eq!(flush_offsets(&events), expected_offsets);
+    assert_eq!(events.last(), Some(&Event::Flush));
+}
+
+/// A byte-full segment is flushed before the next record reaches the writer.
+#[rstest]
+fn batch_flushes_at_the_byte_boundary() {
+    // Two formatted lines fit the ceiling exactly. The third must start a new
+    // segment despite the drain remaining far below the record-count bound.
+    let message_len = MAX_SEGMENT_BYTES / 2 - "core [INFO] \n".len();
+    let messages = [
+        "a".repeat(message_len),
+        "b".repeat(message_len),
+        "tail".into(),
+    ];
+    let expected: String = messages
+        .iter()
+        .map(|message| format!("core [INFO] {message}\n"))
+        .collect();
+    let commands = messages.iter().map(|message| record(message)).collect();
+    let mut writer = EventWriter::default();
+
+    handle_command_batch(&mut writer, &DefaultFormatter, commands);
+
+    let events = writer.events();
+    assert_eq!(written_bytes(&events), expected);
+    assert_eq!(
+        flush_offsets(&events),
+        vec![MAX_SEGMENT_BYTES, expected.len()]
+    );
+    assert_eq!(events.last(), Some(&Event::Flush));
 }
