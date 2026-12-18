@@ -204,9 +204,12 @@ pub struct CallSite {
 }
 
 /// Text retained from a source string, and whether it was cut short.
+///
+/// The text is shared rather than copied when another record field needs the
+/// same bounded value, such as the metadata projection of `pathname`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BoundedText {
-    text: Box<str>,
+    text: Arc<str>,
     truncated: bool,
 }
 
@@ -228,7 +231,12 @@ closure sets it through the same route as the exception and stack payloads.
 Rust-origin records stay `Disabled`, and their `RecordMetadata` values remain
 the fallback for every projection. `RecordMetadata.filename` and `line_number`
 stay for serializers, and one function writes them from `CallSite` for
-Python-origin records, so the call site has a single writer.
+Python-origin records, so the call site has a single writer. To avoid a second
+retained copy, `RecordMetadata.filename` changes from `String` to `Arc<str>`:
+the writer stores a clone of the `Arc<str>` behind `CallSite.pathname` (Rust
+origin converts its `String` with `Arc::from`). The metadata projection and the
+call-site ledger share one pathname allocation, and serializers read it through
+`Deref<Target = str>`.
 
 ### Caller selection and `stacklevel`
 
@@ -319,11 +327,17 @@ _Table 2: Retained-byte ceilings for call-site strings._
 
 - Truncation keeps the longest prefix that ends on a `char` boundary and fits in
   the ceiling less three bytes, then appends `TRUNCATION_SUFFIX`. The marker is
-  counted, the result is valid UTF-8, and the `truncated` flag is set.
+  counted, the result is valid UTF-8, and the `truncated` flag is set. The flag
+  records that any part of the source string was omitted, whether by the scan
+  window or by the byte ceiling.
 - `filename` is found by scanning backwards through at most the final 4 KiB of
   `co_filename`, using `std::path::is_separator`, which matches
   `os.path.basename` on each platform. If no separator appears in that window,
-  `filename` is built from the window and marked truncated.
+  `filename` is the window's text. That is a complete filename when the window
+  is the whole `co_filename`; only when bytes before the window were omitted
+  (`co_filename` longer than 4 KiB) is the result marked as scan-truncated. A
+  complete short name such as `hello.py` or `<stdin>` has no separator and is
+  not marked truncated by the scan. Byte-ceiling truncation applies separately.
 - `module` follows `os.path.splitext`, which skips leading dots. Table-driven
   tests cover `<stdin>`, `.bashrc`, `...` and `a.tar.gz`.
 - Charging order is fixed: `pathname`, `filename`, `module`, `funcName`, then
@@ -331,7 +345,8 @@ _Table 2: Retained-byte ceilings for call-site strings._
 - Call-site bytes use a separate `CallSiteBudget`, not `CaptureBudget`, so the
   exception and stack allowance does not shrink. Worst-case retained bytes per
   capture are 2048 plus the existing allowance. This is a sum, not a shared
-  pool.
+  pool. The `Arc<str>` shared by `RecordMetadata.filename` is charged once as
+  `pathname` and adds no second copy.
 - Retained-byte bounds do not limit interpreter allocation or audit-hook run
   time.
 
@@ -351,19 +366,24 @@ Each surface reads `CallSite` when the state is `Captured`. Otherwise it uses
 the existing `RecordMetadata` values, so Rust-origin records render as they do
 today.
 
-| Surface                                     | Captured                                                                    | Disabled or unavailable                         |
-| ------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------- |
-| Native layouts (RFC 0002 `resolve_field`)   | The five fields                                                             | `""` for text fields and `0` for `lineno`       |
-| `record_to_dict`                            | `metadata` as today, plus a `call_site` key                                 | Same keys; `call_site.state` gives the case     |
-| Filter view (`record_view.rs`)              | The five fields, with `module` from the call site                           | Empty strings and `0`                           |
-| `_make_log_record` (`StdlibHandlerAdapter`) | `pathname`, `lineno` and `func`; the stdlib derives `filename` and `module` | `pathname="<unknown>"`, `lineno=0`, `func=None` |
+| Surface                                     | Captured                                                             | Disabled or unavailable                         |
+| ------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------- |
+| Native layouts (RFC 0002 `resolve_field`)   | The five fields                                                      | `""` for text fields and `0` for `lineno`       |
+| `record_to_dict`                            | `metadata` as today, plus a `call_site` key                          | Same keys; `call_site.state` gives the case     |
+| Filter view (`record_view.rs`)              | The five fields, with `module` from the call site                    | Empty strings and `0`                           |
+| `_make_log_record` (`StdlibHandlerAdapter`) | All five fields, with `filename` and `module` preserved from capture | `pathname="<unknown>"`, `lineno=0`, `func=None` |
 
 _Table 3: Source-field values by surface and capture state._
 
 The `call_site` key carries `state` (`"disabled"`, `"unavailable"` or
-`"captured"`) and a `truncated` list. `_make_log_record` maps an empty
-`filename` to `"<unknown>"`, which makes the documented adapter fallback real.
-Native layouts keep empty values, the existing convention.
+`"captured"`) and a `truncated` list. `_make_log_record` passes `pathname`,
+`lineno` and `func` to `logging.LogRecord`, then assigns `log_record.filename`
+and `log_record.module` from the captured fields. CPython derives both from
+`pathname`, so assigning them afterwards preserves the separately bounded
+fields when a long directory path truncates `pathname` before the basename or a
+basename exceeds its own ceiling. An empty captured `filename` maps both
+`filename` and `module` to `"<unknown>"`, which makes the documented adapter
+fallback real. Native layouts keep empty values, the existing convention.
 
 ### Reserved context keys
 
@@ -413,17 +433,27 @@ here.
   the logger is disabled or a leading filter rejects. A deliberately off-by-one
   depth is the negative control. Run on every supported CPython lane.
 - **V-2 (CS-3), projections.** A native layout and a wrapped stdlib formatter
-  render matching fields after drain. Propagation is exercised with differing
-  parent settings, and a callback filter inspects the captured location.
+  render matching fields after drain, including a directory path longer than
+  the 1024-byte `pathname` ceiling (so `pathname` truncates before the
+  basename), a basename longer than the 512-byte `filename` ceiling, and the
+  empty-`filename` fallback. All five fields must match the captured `CallSite`;
+  `filename` and `module` must not be re-derived from a truncated `pathname`.
+  Propagation is exercised with differing parent settings, and a callback
+  filter inspects the captured location.
 - **V-3 (CS-4, CS-6, CS-7), bounds and lifetimes.** Generated Unicode and
   synthetic names (`<stdin>`, `<string>`, `<frozen ...>`) obey the ledger, and
-  paths longer than the scan window are covered. A property test asserts that
-  retained bytes never exceed 2048. Weak-reference probes on caller-local
-  objects must see them collected while workers are stalled, queues reject
-  records and shutdown drops pending records. Context propagation is excluded
-  from the probe. A name that does not exist on disk must still be captured,
-  which shows that no source read occurs. A seeded over-budget copy is the
-  negative control.
+  paths longer than the scan window are covered. Table-driven cases cover
+  `hello.py` (a complete name with no separator and no truncation flag), a
+  no-separator name between 512 bytes and 4 KiB (byte-ceiling truncation only),
+  and a no-separator `co_filename` longer than 4 KiB (scan-window truncation).
+  A property test asserts that unique retained bytes never exceed 2048, and a
+  pointer-identity check shows `RecordMetadata.filename` shares the
+  `CallSite.pathname` allocation rather than copying it. Weak-reference probes
+  on caller-local objects must see them collected while workers are stalled,
+  queues reject records and shutdown drops pending records. Context propagation
+  is excluded from the probe. A name that does not exist on disk must still be
+  captured, which shows that no source read occurs. A seeded over-budget copy
+  is the negative control.
 - **V-4 (CS-8), performance.** The protocol below.
 
 ### Benchmark protocol
@@ -463,8 +493,10 @@ This is an intentional, observable change for pre-1.0 users:
   `module_path` unless their target logger opts in. Direct calls gain no
   location by default.
 - The `module_path` value for Python callers changes (Accepted decision 4).
-- `RecordMetadata.filename` for Python callers is bounded to 1024 bytes with a
-  marker, and socket and HTTP payloads carry the bounded value.
+- `RecordMetadata.filename` for Python callers shares the bounded 1024-byte
+  `pathname` allocation with its marker, and socket and HTTP payloads carry the
+  bounded value without a second retained copy. The field changes from `String`
+  to `Arc<str>`; Rust-origin constructors convert with `Arc::from`.
 - An `extra` key named `call_site` now raises `ValueError`.
 - Serializer field sets are unchanged, and the additions (`stacklevel`,
   `set_call_site`, `call_site` and the configuration keys) are additive.
