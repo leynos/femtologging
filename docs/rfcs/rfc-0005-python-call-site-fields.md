@@ -193,7 +193,8 @@ source fields are the projection of the `Captured` case:
 pub struct CallSite {
     /// Caller's `co_filename`, possibly a bounded prefix.
     pathname: BoundedText,
-    /// Final path component of `pathname`.
+    /// Basename of the caller's `co_filename`, derived independently of the
+    /// bounded `pathname`.
     filename: BoundedText,
     /// Original basename without its final extension, as `LogRecord.module`.
     module: BoundedText,
@@ -318,7 +319,7 @@ Failure classes:
 | Field      | Source                                       | Ceiling in bytes, marker included |
 | ---------- | -------------------------------------------- | --------------------------------- |
 | `pathname` | `co_filename`, leading prefix                | 1024                              |
-| `filename` | Final path component                         | 512                               |
+| `filename` | Basename of `co_filename`                    | 512                               |
 | `module`   | Original basename without its last extension | 256                               |
 | `funcName` | `co_name`                                    | 256                               |
 | Total      | Sum of the four ceilings                     | 2048 (CS-6)                       |
@@ -331,26 +332,39 @@ _Table 2: Retained-byte ceilings for call-site strings._
   records that any part of the source string was omitted, whether by the scan
   window or by the byte ceiling.
 - `filename` is the original basename of `co_filename`, matching
-  `os.path.basename` on each platform. On Windows, first remove the drive or
-  UNC share prefix, then scan back to the last separator, so `C:foo.py` yields
-  `foo.py` and `C:` or `C:\` yield an empty name. On POSIX only `/` is a
-  separator. The scan uses `std::path::is_separator` over at most the final 4
-  KiB of the text remaining after any prefix removal; a trailing separator or
-  empty remaining text yields an empty name. If no separator appears in that
-  window, `filename` is the window's text (after any removed prefix). That is a
-  complete filename when the window covers the whole remaining text; only when
-  bytes before the window were omitted (remaining text longer than 4 KiB) is
-  the result marked as scan-truncated. A complete short name such as `hello.py`
-  or `<stdin>` has no separator and is not marked truncated by the scan.
-  Byte-ceiling truncation applies separately.
-- `module` is derived from the untruncated basename candidate (still bounded by
-  the 4 KiB scan window), not from the ceiling-truncated `filename`: it follows
+  `os.path.basename` on each platform within the bounded work below. On POSIX
+  only `/` is a separator. On Windows a drive prefix (`X:`) or a UNC or device
+  prefix (`\\server\share`, including `\\?\UNC\`) is removed before the suffix
+  scan. Prefix resolution examines at most the first 4 KiB: a drive prefix ends
+  after its colon, and a UNC or device prefix ends after the second separator
+  following the leading pair (or following `\\?\UNC\` when present). When the
+  whole `co_filename` is at most 4 KiB, the platform basename rule applies to
+  the whole text without scan truncation. Otherwise the final 4 KiB window of
+  the text remaining after a resolved prefix, or of `co_filename` when no
+  prefix was resolved, is scanned backwards with `std::path::is_separator`. A
+  trailing separator or empty remaining text yields an empty name; a separator
+  in the window yields the text after the last separator without scan
+  truncation. If no separator appears in the window, `filename` is the window's
+  text and the result is marked scan-truncated when bytes before the window
+  were omitted (remaining text longer than 4 KiB). Thus `C:foo.py` yields
+  `foo.py`, `C:` or `C:\` yields an empty name, `\\server\share` and
+  `\\server\share\` yield an empty name, and a complete short name such as
+  `hello.py` or `<stdin>` has no separator and is not marked truncated by the
+  scan. A UNC or device prefix whose terminator is not found in the first 4 KiB
+  is ambiguous: no prefix is removed, and the final window is scanned by the
+  same rule, so a long share name ending in a file separator yields the file
+  name while a separator-free window yields its text marked scan-truncated. The
+  at most 4 KiB prefix probe plus the at most 4 KiB suffix window keep
+  inspection bounded at 8 KiB per capture. Byte-ceiling truncation applies
+  separately.
+- `module` is derived from the untruncated basename candidate from the same
+  prefix and window rule, not from the ceiling-truncated `filename`: it follows
   `os.path.splitext`, which skips leading dots, and the result is then
   truncated to its own 256-byte ceiling. Table-driven tests cover `<stdin>`,
   `.bashrc`, `...`, `a.tar.gz`, a Windows drive-relative name `C:foo.py` whose
   basename `foo.py` gives module `foo`, and `a.` followed by 600 `b`
-  characters, whose module is `a` before truncation. The drive case runs on a
-  Windows lane alongside the separator cases.
+  characters, whose module is `a` before truncation. The drive and UNC cases
+  run on a Windows lane alongside the separator cases.
 - Charging order is fixed: `pathname`, `filename`, `module`, `funcName`, then
   the traceback fields in their existing order.
 - Call-site bytes use a separate `CallSiteBudget`, not `CaptureBudget`, so the
@@ -411,6 +425,7 @@ That rejects a previously accepted `extra` key of the same name.
 | Depth beyond the outermost frame | Walk stops and reports the outermost frame | `Unavailable`                         | Explicit unknown values, not a misleading site |
 | Logging-internal frames          | Skipped by source file                     | No femtologging Python frames to skip | Native entry points                            |
 | `pathname` length                | Whole `co_filename`                        | Prefix up to 1024 bytes, marked       | Bounded retention                              |
+| Windows prefix longer than 4 KiB | Resolved without a bound                   | First-4-KiB probe, then window scan   | Bounded work (CS-6)                            |
 | Surrogates in file names         | Preserved                                  | Replaced with U+FFFD, not marked      | Owned UTF-8 text                               |
 
 _Table 4: Divergences from CPython's caller selection and source fields._
@@ -426,7 +441,7 @@ Lossy decoding is a divergence rather than a truncation, so it is not marked.
 | CS-3 owned schema       | `CallSite`, `BoundedText`, `CallSiteState`, projections, `call_site` key       |
 | CS-4 unchanged delivery | Final message kept, `args=()`, raw arguments excluded from the record          |
 | CS-5 admission order    | Capture inside the deferred closure, gates before frame access, no locks held  |
-| CS-6 bounds             | Ceilings table, 64-frame walk, 4 KiB scan window                               |
+| CS-6 bounds             | Ceilings table, 64-frame walk, 4 KiB prefix probe plus 4 KiB scan window       |
 | CS-7 accounting         | `CallSiteBudget` separate from `CaptureBudget`, fixed charge order, sum rule   |
 | CS-8 envelope           | Verification obligation V-4 and the benchmark protocol                         |
 
@@ -460,16 +475,19 @@ here.
   followed by 600 `b` characters (module `a` before its own ceiling), a
   no-separator name between 512 bytes and 4 KiB (byte-ceiling truncation only),
   and a no-separator `co_filename` longer than 4 KiB (scan-window truncation).
-  A Windows lane covers the drive-relative name `C:foo.py` (basename `foo.py`)
-  and the drive-only names `C:` and `C:\` (empty basename). A property test
-  asserts that unique retained bytes never exceed 2048, and a pointer-identity
-  check shows `RecordMetadata.filename` shares the `CallSite.pathname`
-  allocation rather than copying it. Weak-reference probes on caller-local
-  objects must see them collected while workers are stalled, queues reject
-  records and shutdown drops pending records. Context propagation is excluded
-  from the probe. A name that does not exist on disk must still be captured,
-  which shows that no source read occurs. A seeded over-budget copy is the
-  negative control.
+  A Windows lane covers the drive-relative name `C:foo.py` (basename `foo.py`),
+  the drive-only names `C:` and `C:\` (empty basename), the UNC share names
+  `\\server\share` and `\\server\share\` (empty basename), and a UNC share
+  whose name exceeds 4 KiB before the file separator (the file name, from the
+  final window) plus a separator-free over-4-KiB name (scan-truncated window
+  text when no prefix resolves). A property test asserts that unique retained
+  bytes never exceed 2048, and a pointer-identity check shows
+  `RecordMetadata.filename` shares the `CallSite.pathname` allocation rather
+  than copying it. Weak-reference probes on caller-local objects must see them
+  collected while workers are stalled, queues reject records and shutdown drops
+  pending records. Context propagation is excluded from the probe. A name that
+  does not exist on disk must still be captured, which shows that no source
+  read occurs. A seeded over-budget copy is the negative control.
 - **V-4 (CS-8), performance.** The protocol below.
 
 ### Benchmark protocol
@@ -593,7 +611,9 @@ These decisions were outstanding when the RFC was proposed. Acceptance on
 3. **Truncation, lossy decoding and the scan window.** Adopted. The ceilings
    (summing to 2048 bytes, equal to CS-6), the 4 KiB scan window and the U+FFFD
    replacement are accepted. Surrogate replacement is a documented divergence.
-   A different window is an RFC change and must keep the work bound CS-6 states.
+   A different window is an RFC change and must keep the work bound CS-6
+   states. Windows prefix resolution uses a bounded first-4-KiB probe, so at
+   most 8 KiB of `co_filename` is inspected per capture.
 4. **`module_path` for Python-origin records.** Adopted. The `__name__` read is
    removed, so `module_path` is empty for Python callers and the stdlib
    `module` comes from the call site. CS-6 rules out reading the globals

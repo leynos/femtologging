@@ -472,17 +472,21 @@ the design is accepted.
   [ADR 0015 performance envelope](./adrs/adr-0015-python-call-site-fields.md#performance-envelope).
 - [ ] 3.7.3. Add the owned call-site ledger: `CallSite`, `BoundedText`,
   `CallSiteState`, `CallSiteBudget` and `StackLevel`, the caller walk with
-  accepted failure semantics, the fixed charging order, the 4 KiB filename scan
-  window, UTF-8 truncation with the marker counted, and surrogate replacement
-  by U+FFFD. Requires 3.7.1 (#791) for the frame-boundary evidence. Success:
-  frame access occurs only after the gates and at most 64 frames are inspected;
-  ordinary frame-access exceptions become `Unavailable` with a lost-frame
-  record while a non-`Exception` `BaseException` propagates before admission;
-  property tests show retained bytes never exceed 2048 with the marker counted
-  and the scan window invariant; table tests cover `<stdin>`, `.bashrc`, `...`,
-  `a.tar.gz`, `hello.py`, a Windows `C:foo.py` basename of `foo.py`, and the
-  over-ceiling `a.` plus 600 `b` characters whose module is `a`; a seeded
-  over-budget copy is the negative control. See:
+  accepted failure semantics, the fixed charging order, the bounded Windows
+  prefix probe and 4 KiB filename scan window, UTF-8 truncation with the marker
+  counted, and surrogate replacement by U+FFFD. Requires 3.7.1 (#791) for the
+  frame-boundary evidence. Success: frame access occurs only after the gates
+  and at most 64 frames are inspected; ordinary frame-access exceptions become
+  `Unavailable` with a lost-frame record while a non-`Exception`
+  `BaseException` propagates before admission; property tests show retained
+  bytes never exceed 2048 with the marker counted and the scan window
+  invariant; table tests cover `<stdin>`, `.bashrc`, `...`, `a.tar.gz`,
+  `hello.py`, a Windows `C:foo.py` basename of `foo.py`, the UNC share names
+  `\\server\share` and `\\server\share\` (empty basename), a UNC share longer
+  than 4 KiB before `\file.py` (file name), a separator-free over-4-KiB UNC
+  name (scan-truncated window text), and the over-ceiling `a.` plus 600 `b`
+  characters whose module is `a`; a seeded over-budget copy is the negative
+  control. See:
   - [owned call-site record](./rfcs/rfc-0005-python-call-site-fields.md#owned-call-site-record)
   - [walk and failure semantics](./rfcs/rfc-0005-python-call-site-fields.md#walk-and-failure-semantics)
   - [bounds, truncation and accounting](./rfcs/rfc-0005-python-call-site-fields.md#bounds-truncation-and-accounting)
