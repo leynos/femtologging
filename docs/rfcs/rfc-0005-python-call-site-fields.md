@@ -331,17 +331,18 @@ _Table 2: Retained-byte ceilings for call-site strings._
   records that any part of the source string was omitted, whether by the scan
   window or by the byte ceiling.
 - `filename` is the original basename of `co_filename`, matching
-  `os.path.basename` on each platform: on Windows that removes the drive or UNC
-  share prefix as well as scanning back to the last separator, so `C:foo.py`
-  yields `foo.py` and `C:` or `C:\` yield an empty name. On POSIX only `/` is a
-  separator. The scan uses `std::path::is_separator` and looks backwards
-  through at most the final 4 KiB of `co_filename`. If no separator appears in
-  that window, `filename` is the window's text: that is a complete filename
-  when the window is the whole `co_filename`, and only when bytes before the
-  window were omitted (`co_filename` longer than 4 KiB) is the result marked as
-  scan-truncated. A complete short name such as `hello.py` or `<stdin>` has no
-  separator and is not marked truncated by the scan. Byte-ceiling truncation
-  applies separately.
+  `os.path.basename` on each platform. On Windows, first remove the drive or
+  UNC share prefix, then scan back to the last separator, so `C:foo.py` yields
+  `foo.py` and `C:` or `C:\` yield an empty name. On POSIX only `/` is a
+  separator. The scan uses `std::path::is_separator` over at most the final 4
+  KiB of the text remaining after any prefix removal; a trailing separator or
+  empty remaining text yields an empty name. If no separator appears in that
+  window, `filename` is the window's text (after any removed prefix). That is a
+  complete filename when the window covers the whole remaining text; only when
+  bytes before the window were omitted (remaining text longer than 4 KiB) is
+  the result marked as scan-truncated. A complete short name such as `hello.py`
+  or `<stdin>` has no separator and is not marked truncated by the scan.
+  Byte-ceiling truncation applies separately.
 - `module` is derived from the untruncated basename candidate (still bounded by
   the 4 KiB scan window), not from the ceiling-truncated `filename`: it follows
   `os.path.splitext`, which skips leading dots, and the result is then
