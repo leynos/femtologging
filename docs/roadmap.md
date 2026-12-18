@@ -479,8 +479,10 @@ the design is accepted.
   ordinary frame-access exceptions become `Unavailable` with a lost-frame
   record while a non-`Exception` `BaseException` propagates before admission;
   property tests show retained bytes never exceed 2048 with the marker counted
-  and the scan window invariant; table tests cover `<stdin>`, `.bashrc`, `...`
-  and `a.tar.gz`; a seeded over-budget copy is the negative control. See:
+  and the scan window invariant; table tests cover `<stdin>`, `.bashrc`, `...`,
+  `a.tar.gz`, `hello.py`, a Windows `C:foo.py` basename of `foo.py`, and the
+  over-ceiling `a.` plus 600 `b` characters whose module is `a`; a seeded
+  over-budget copy is the negative control. See:
   - [owned call-site record](./rfcs/rfc-0005-python-call-site-fields.md#owned-call-site-record)
   - [walk and failure semantics](./rfcs/rfc-0005-python-call-site-fields.md#walk-and-failure-semantics)
   - [bounds, truncation and accounting](./rfcs/rfc-0005-python-call-site-fields.md#bounds-truncation-and-accounting)
@@ -491,11 +493,12 @@ the design is accepted.
   and `FemtoLogger.exception`. Requires 3.7.3 (#793) for the ledger and the
   walk. Success: capture defaults off and is never inherited; `stacklevel`
   outside 1 to 64 raises `ValueError` before the gate even when the logger is
-  disabled, and a walk beyond the stack yields `Unavailable` without warning
-  when capture is off; disabled capture and rejected calls perform no frame
-  access; no logger or manager collection lock is held during Python access;
-  stubs type-check and the builder setter keeps the `const` and `#[must_use]`
-  contracts. See:
+  disabled; when capture is off, `stacklevel` is validated and then ignored
+  without a warning and the record stays `Disabled`; when capture is enabled, a
+  walk beyond the stack yields `Unavailable` without a warning; disabled
+  capture and rejected calls perform no frame access; no logger or manager
+  collection lock is held during Python access; stubs type-check and the
+  builder setter keeps the `const` and `#[must_use]` contracts. See:
   - [opt-in policy](./rfcs/rfc-0005-python-call-site-fields.md#opt-in-policy)
   - [caller selection and `stacklevel`](./rfcs/rfc-0005-python-call-site-fields.md#caller-selection-and-stacklevel)
   - [capture seam and filter ordering](./rfcs/rfc-0005-python-call-site-fields.md#capture-seam-and-filter-ordering)

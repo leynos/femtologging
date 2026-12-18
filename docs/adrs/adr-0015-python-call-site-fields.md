@@ -2,10 +2,10 @@
 
 ## Status
 
-Proposed. This is the scope decision for [issue #728][issue]. Acceptance is
-pending; no production behaviour changes here. After acceptance, an RFC must
-specify the implementation. Phase 3 roadmap tasks may be added only after that
-RFC is accepted. Merging this proposal alone does not complete issue #728.
+Accepted — 2026-12-10, with [RFC 0005][rfc0005] accepted on 2026-12-17. This is
+the scope decision for [issue #728][issue]; no production behaviour changes
+here. [RFC 0005][rfc0005] specifies the implementation. Phase 3 roadmap tasks
+follow RFC acceptance. Merging this ADR alone does not complete issue #728.
 
 ## Date
 
@@ -288,7 +288,7 @@ The maintainer accepted this record on 2026-12-10. This record decides
 [issue #728][issue], and [RFC 0005][rfc0005] is the implementation RFC that the
 acceptance authorizes. Phase 3 roadmap work follows acceptance of that RFC.
 
-This addendum supersedes the Status sentence that acceptance is pending and the
+This addendum records acceptance in the Status section and supersedes the
 Outstanding decisions sentence that maintainer acceptance is pending. The rest
 of the record stands, except where the baseline reconciliation above corrects
 the observed code and status details. [ADR 0012][interpolation], called

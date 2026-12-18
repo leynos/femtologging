@@ -195,7 +195,7 @@ pub struct CallSite {
     pathname: BoundedText,
     /// Final path component of `pathname`.
     filename: BoundedText,
-    /// `filename` without its final extension, as `LogRecord.module`.
+    /// Original basename without its final extension, as `LogRecord.module`.
     module: BoundedText,
     /// Caller's `co_name`, when present.
     func_name: Option<BoundedText>,
@@ -315,13 +315,13 @@ Failure classes:
 
 ### Bounds, truncation and accounting
 
-| Field      | Source                                | Ceiling in bytes, marker included |
-| ---------- | ------------------------------------- | --------------------------------- |
-| `pathname` | `co_filename`, leading prefix         | 1024                              |
-| `filename` | Final path component                  | 512                               |
-| `module`   | `filename` without its last extension | 256                               |
-| `funcName` | `co_name`                             | 256                               |
-| Total      | Sum of the four ceilings              | 2048 (CS-6)                       |
+| Field      | Source                                       | Ceiling in bytes, marker included |
+| ---------- | -------------------------------------------- | --------------------------------- |
+| `pathname` | `co_filename`, leading prefix                | 1024                              |
+| `filename` | Final path component                         | 512                               |
+| `module`   | Original basename without its last extension | 256                               |
+| `funcName` | `co_name`                                    | 256                               |
+| Total      | Sum of the four ceilings                     | 2048 (CS-6)                       |
 
 _Table 2: Retained-byte ceilings for call-site strings._
 
@@ -330,16 +330,26 @@ _Table 2: Retained-byte ceilings for call-site strings._
   counted, the result is valid UTF-8, and the `truncated` flag is set. The flag
   records that any part of the source string was omitted, whether by the scan
   window or by the byte ceiling.
-- `filename` is found by scanning backwards through at most the final 4 KiB of
-  `co_filename`, using `std::path::is_separator`, which matches
-  `os.path.basename` on each platform. If no separator appears in that window,
-  `filename` is the window's text. That is a complete filename when the window
-  is the whole `co_filename`; only when bytes before the window were omitted
-  (`co_filename` longer than 4 KiB) is the result marked as scan-truncated. A
-  complete short name such as `hello.py` or `<stdin>` has no separator and is
-  not marked truncated by the scan. Byte-ceiling truncation applies separately.
-- `module` follows `os.path.splitext`, which skips leading dots. Table-driven
-  tests cover `<stdin>`, `.bashrc`, `...` and `a.tar.gz`.
+- `filename` is the original basename of `co_filename`, matching
+  `os.path.basename` on each platform: on Windows that removes the drive or UNC
+  share prefix as well as scanning back to the last separator, so `C:foo.py`
+  yields `foo.py` and `C:` or `C:\` yield an empty name. On POSIX only `/` is a
+  separator. The scan uses `std::path::is_separator` and looks backwards
+  through at most the final 4 KiB of `co_filename`. If no separator appears in
+  that window, `filename` is the window's text: that is a complete filename
+  when the window is the whole `co_filename`, and only when bytes before the
+  window were omitted (`co_filename` longer than 4 KiB) is the result marked as
+  scan-truncated. A complete short name such as `hello.py` or `<stdin>` has no
+  separator and is not marked truncated by the scan. Byte-ceiling truncation
+  applies separately.
+- `module` is derived from the untruncated basename candidate (still bounded by
+  the 4 KiB scan window), not from the ceiling-truncated `filename`: it follows
+  `os.path.splitext`, which skips leading dots, and the result is then
+  truncated to its own 256-byte ceiling. Table-driven tests cover `<stdin>`,
+  `.bashrc`, `...`, `a.tar.gz`, a Windows drive-relative name `C:foo.py` whose
+  basename `foo.py` gives module `foo`, and `a.` followed by 600 `b`
+  characters, whose module is `a` before truncation. The drive case runs on a
+  Windows lane alongside the separator cases.
 - Charging order is fixed: `pathname`, `filename`, `module`, `funcName`, then
   the traceback fields in their existing order.
 - Call-site bytes use a separate `CallSiteBudget`, not `CaptureBudget`, so the
@@ -445,17 +455,20 @@ here.
 - **V-3 (CS-4, CS-6, CS-7), bounds and lifetimes.** Generated Unicode and
   synthetic names (`<stdin>`, `<string>`, `<frozen ...>`) obey the ledger, and
   paths longer than the scan window are covered. Table-driven cases cover
-  `hello.py` (a complete name with no separator and no truncation flag), a
+  `hello.py` (a complete name with no separator and no truncation flag), `a.`
+  followed by 600 `b` characters (module `a` before its own ceiling), a
   no-separator name between 512 bytes and 4 KiB (byte-ceiling truncation only),
   and a no-separator `co_filename` longer than 4 KiB (scan-window truncation).
-  A property test asserts that unique retained bytes never exceed 2048, and a
-  pointer-identity check shows `RecordMetadata.filename` shares the
-  `CallSite.pathname` allocation rather than copying it. Weak-reference probes
-  on caller-local objects must see them collected while workers are stalled,
-  queues reject records and shutdown drops pending records. Context propagation
-  is excluded from the probe. A name that does not exist on disk must still be
-  captured, which shows that no source read occurs. A seeded over-budget copy
-  is the negative control.
+  A Windows lane covers the drive-relative name `C:foo.py` (basename `foo.py`)
+  and the drive-only names `C:` and `C:\` (empty basename). A property test
+  asserts that unique retained bytes never exceed 2048, and a pointer-identity
+  check shows `RecordMetadata.filename` shares the `CallSite.pathname`
+  allocation rather than copying it. Weak-reference probes on caller-local
+  objects must see them collected while workers are stalled, queues reject
+  records and shutdown drops pending records. Context propagation is excluded
+  from the probe. A name that does not exist on disk must still be captured,
+  which shows that no source read occurs. A seeded over-budget copy is the
+  negative control.
 - **V-4 (CS-8), performance.** The protocol below.
 
 ### Benchmark protocol
