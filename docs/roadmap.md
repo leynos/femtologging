@@ -503,12 +503,15 @@ the design is accepted.
   `record_to_dict`, the filter view and the stdlib adapter, including the
   `call_site` key with its state and truncated list. Requires 3.7.4 (#794) for
   the populated record. Success: a native layout and a wrapped stdlib formatter
-  render matching fields after drain; propagation with differing parent
-  settings and a callback filter inspecting the captured location behave as
-  specified; disabled, unavailable and Rust-origin records retain empty or
-  metadata fallbacks, an empty captured filename maps to `<unknown>` in the
-  adapter, and `args` stays `()`; existing serializers keep their field sets.
-  See [projections](./rfcs/rfc-0005-python-call-site-fields.md#projections) and
+  render matching captured fields after drain, including long directory paths
+  and over-ceiling basenames, except that an empty captured filename maps
+  `filename` and `module` to `<unknown>` in the adapter while native layouts
+  keep empty values; propagation with differing parent settings and a callback
+  filter inspecting the captured location behave as specified; disabled,
+  unavailable and Rust-origin records retain empty or metadata fallbacks,
+  `RecordMetadata.filename` shares the `CallSite.pathname` allocation, and
+  `args` stays `()`; existing serializers keep their field sets. See
+  [projections](./rfcs/rfc-0005-python-call-site-fields.md#projections) and
   [divergences from CPython](./rfcs/rfc-0005-python-call-site-fields.md#divergences-from-cpython).
 - [ ] 3.7.6. Wire `dictConfig()` logger `call_site` keys and `fileConfig()`
   `call_site` options with validation before live replacement, reserve

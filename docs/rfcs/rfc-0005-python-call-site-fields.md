@@ -435,11 +435,13 @@ here.
 - **V-2 (CS-3), projections.** A native layout and a wrapped stdlib formatter
   render matching fields after drain, including a directory path longer than
   the 1024-byte `pathname` ceiling (so `pathname` truncates before the
-  basename), a basename longer than the 512-byte `filename` ceiling, and the
-  empty-`filename` fallback. All five fields must match the captured `CallSite`;
-  `filename` and `module` must not be re-derived from a truncated `pathname`.
-  Propagation is exercised with differing parent settings, and a callback
-  filter inspects the captured location.
+  basename) and a basename longer than the 512-byte `filename` ceiling. All
+  five fields must match the captured `CallSite`; `filename` and `module` must
+  not be re-derived from a truncated `pathname`. The empty-`filename` fallback
+  is the one deliberate exception: native layouts keep empty values while
+  `_make_log_record` maps `filename` and `module` to `"<unknown>"`; test both
+  surfaces for that case. Propagation is exercised with differing parent
+  settings, and a callback filter inspects the captured location.
 - **V-3 (CS-4, CS-6, CS-7), bounds and lifetimes.** Generated Unicode and
   synthetic names (`<stdin>`, `<string>`, `<frozen ...>`) obey the ledger, and
   paths longer than the scan window are covered. Table-driven cases cover
