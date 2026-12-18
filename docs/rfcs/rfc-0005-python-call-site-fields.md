@@ -3,13 +3,14 @@
 ## Preamble
 
 - **RFC number:** 0005
-- **Status:** Proposed
+- **Status:** Accepted — 2026-12-17
 - **Created:** 2026-12-10
 - **Tracking issue:** [#728][issue728]
 - **Decision records:** [ADR 0015][adr0015] (accepted 2026-12-10), building on
-  [ADR 0012][adr0012] (accepted 2026-12-10) and constraining
-  [ADR 0020][adr0020] (proposed)
-- **Related RFCs:** [RFC 0002][rfc0002] and [RFC 0003][rfc0003]
+  [ADR 0012][adr0012] (accepted 2026-12-10) and constraining ADR 0020
+  ([issue #733][issue733]).
+- **Related RFCs:** RFC 0002 ([issue #730][issue730]) and RFC 0003
+  ([issue #731][issue731]).
 
 ## Summary
 
@@ -25,7 +26,10 @@ Module-level convenience calls therefore stop reporting a location unless their
 target logger opts in. ADR 0015 accepted this as an intentional, observable
 change. This RFC fixes the contracts that ADR left open: frame depth,
 out-of-range `stacklevel`, Unicode truncation, frame-access failures and
-reserved keys. It makes no production change.
+reserved keys. It makes no production change. It was accepted on 2026-12-17
+with decisions 1 to 4 resolved as recorded below, and
+[roadmap §3.7](../roadmap.md#37-python-call-site-fields) tracks the
+implementation.
 
 ## Problem
 
@@ -43,7 +47,7 @@ each divergence under [Divergences from CPython](#divergences-from-cpython).
 ## Current state
 
 Paths are relative to `rust_extension/src/` unless stated. Each item was
-checked against the snapshot.
+checked against the snapshot at `6cb1ab63`.
 
 - Module functions `debug`, `info`, `warn` and `error` are generated in
   [`convenience_functions.rs`][conv]. `log_at_level` checks the level gate,
@@ -88,27 +92,36 @@ checked against the snapshot.
 
 ### Discrepancies with ADR 0015
 
-Where the snapshot disagrees with ADR 0015, this RFC follows the code. The ADR
-should be amended before this RFC is merged.
+The original ADR 0015 observations were captured before the message
+interpolation work and differ from the snapshot in the points below. ADR 0015
+records the corrections in its baseline reconciliation and 2026-12-17 addendum,
+and this RFC follows the corrected record.
 
-- **Frame depth.** The ADR says the module path reads `sys._getframe(1)`. The
-  code reads depth `0`, as its comment explains.
-- **Entry points.** The ADR places capture before the level check in
-  `log_with_explicit_metadata`, which does not exist in the snapshot. The
-  module path gates first and then captures.
-- **ADR 0012 status.** The ADR says it "remains labelled Proposed". The snapshot
-  records it as accepted on 2026-12-10, with its interpolation half implemented
-  in roadmap task 3.5.1.
-- **ADR 0015 status.** The snapshot copy reads Proposed, dated 2026-12-01. This
-  RFC follows the acceptance of 2026-12-10, and the ADR's status line needs
-  updating.
-- **`module`.** The filter view takes `module` from `module_path`, while the
-  stdlib path derives it from `pathname`. The ADR assumes the second.
-- **Unknown values.** ADR 0020 says `_make_log_record` uses `<unknown>` and `0`
-  when location is absent. Femtologging always sends `""` and `0`, so that
-  fallback never applies.
+- **Frame depth.** `log_at_level` calls `capture_python_caller(py, 0)` after
+  the logger gates. Depth `0` is the Python caller because a `#[pyfunction]`
+  adds no Python frame.
+- **Entry points.** The module path checks the logger gates before capturing
+  and dispatches through `py_log_with_boundary`; `log_with_explicit_metadata`
+  no longer exists.
+- **ADR 0012 status.** [ADR 0012][adr0012] was accepted in full on 2026-12-10.
+  Its message-interpolation half is implemented in roadmap task 3.5.1; its
+  record-layout, configuration-wiring and network-handler parts remain
+  unimplemented under tasks 3.5.3 to 3.5.9.
+- **ADR 0015 status.** [ADR 0015][adr0015] was accepted on 2026-12-10, and its
+  addendum records the acceptance of this RFC and the baseline corrections.
+- **`module`.** The filter view took `module` from `module_path`, while the
+  stdlib path derives it from `pathname`. Accepted decision 4 removes the
+  `__name__` read, so Python-origin `module_path` is empty and the
+  filename-derived call-site `module` serves every projection.
+- **Unknown values.** The foreign-handler compatibility assessment for
+  [issue #733][issue733] assumed `_make_log_record` falls back to `<unknown>`
+  and `0`; femtologging always sends `""` and `0`, so that fallback never
+  applies. The design maps an empty captured `filename` to `"<unknown>"`,
+  making the documented fallback real.
 - **Benchmark gates.** Section 11.1 of the [benchmark design][bench] sets a 3%
-  gate for the disabled hot path. ADR 0015 sets 5%.
+  gate for the disabled hot path, while ADR 0015 sets 5%. Both apply: the
+  stricter 3% disabled-hot-path gate governs capture-disabled literal calls,
+  and the ADR's 5% ceiling is not a relaxation.
 
 ## Goals and non-goals
 
@@ -290,7 +303,7 @@ Failure classes:
   does. The hook's error is never read as "nothing to capture".
 - A `BaseException` that is not an `Exception` (`KeyboardInterrupt`,
   `SystemExit`, `GeneratorExit`) propagates to the caller before admission.
-  Outstanding decision 2 records this.
+  Accepted decision 2 records this.
 
 ### Bounds, truncation and accounting
 
@@ -349,7 +362,7 @@ _Table 3: Source-field values by surface and capture state._
 
 The `call_site` key carries `state` (`"disabled"`, `"unavailable"` or
 `"captured"`) and a `truncated` list. `_make_log_record` maps an empty
-`filename` to `"<unknown>"`, which makes ADR 0020's described fallback real.
+`filename` to `"<unknown>"`, which makes the documented adapter fallback real.
 Native layouts keep empty values, the existing convention.
 
 ### Reserved context keys
@@ -417,7 +430,9 @@ here.
 
 The ADR 0015 envelope is a release gate. Capture disabled: median and p99
 caller latency may regress by at most 5%, for rejected and accepted literal
-calls measured separately. Capture enabled, direct caller: at most 1
+calls measured separately. For capture-disabled rejected literal calls, the
+benchmark design's stricter 3% disabled-hot-path gate also applies and governs;
+the 5% ceiling is not a relaxation. Capture enabled, direct caller: at most 1
 microsecond added at the median and 3 microseconds at p99, against the
 candidate with capture disabled. Drained throughput may fall by at most 10% for
 the declared file or stream workload.
@@ -447,7 +462,7 @@ This is an intentional, observable change for pre-1.0 users:
 - Module-level calls stop reporting `pathname`, `module`, `lineno` and
   `module_path` unless their target logger opts in. Direct calls gain no
   location by default.
-- The `module_path` value for Python callers changes (Outstanding decision 4).
+- The `module_path` value for Python callers changes (Accepted decision 4).
 - `RecordMetadata.filename` for Python callers is bounded to 1024 bytes with a
   marker, and socket and HTTP payloads carry the bounded value.
 - An `extra` key named `call_site` now raises `ValueError`.
@@ -463,29 +478,38 @@ configuration task and is added only once the feature ships.
 
 ## Implementation dependencies
 
-Tasks are described by outcome. They are filed only after this RFC is accepted,
-and their numbering follows the roadmap at that point.
+The tasks below are in dependency order and were filed after this RFC was
+accepted. Roadmap step [§3.7](../roadmap.md#37-python-call-site-fields) carries
+tasks 3.7.1 to 3.7.7: task A is [#791][t1], task B is [#792][t2], task C is
+[#793][t3], task D is [#794][t4], task E is [#795][t5], task F is [#796][t6]
+and task G is [#797][t7].
 
-| Task                               | Content under this RFC                                             | Depends on              |
-| ---------------------------------- | ------------------------------------------------------------------ | ----------------------- |
-| Frame-boundary fixtures            | V-1 fixtures, frame-access probe, depth table confirmation         | None                    |
-| Measurement harness                | Benchmark protocol, paired runs, raw samples, confidence intervals | None                    |
-| Owned call-site ledger             | `CallSite`, `BoundedText`, `CallSiteBudget`, walker, truncation    | Frame-boundary fixtures |
-| Logger opt-in surfaces             | `captures_call_site`, Python and Rust setters, `call_site` keys    | Owned call-site ledger  |
-| Native and stdlib projections      | Layout fields, `record_to_dict`, filter view, adapter mapping      | Logger opt-in surfaces  |
-| Configuration front ends           | `dictConfig()`, `fileConfig()` logger option, stub, reserved key   | Logger opt-in surfaces  |
-| Documentation and release evidence | Users' guide, migration guide, release notes, benchmark acceptance | All of the above        |
+| Task | Content under this RFC                                                              | Depends on |
+| ---- | ----------------------------------------------------------------------------------- | ---------- |
+| A    | Frame-boundary fixtures: V-1 fixtures, frame-access probe, depth table confirmation | —          |
+| B    | Measurement harness: benchmark protocol, paired runs, raw samples, intervals        | —          |
+| C    | Owned call-site ledger: `CallSite`, `BoundedText`, `CallSiteBudget`, walker         | A          |
+| D    | Logger opt-in surfaces: `captures_call_site`, Python and Rust setters, keys         | C          |
+| E    | Native and stdlib projections: layout fields, `record_to_dict`, views, adapter      | D          |
+| F    | Configuration front ends: `dictConfig()`, `fileConfig()`, stub, reserved key        | D          |
+| G    | Documentation and release evidence: guides, release notes, benchmark acceptance     | A to F     |
 
-_Table 6: Proposed dependency order for the call-site work._
+_Table 6: Accepted dependency order for the call-site work._
+
+Tasks A and B are independent and start first. Task C depends on A, D on C, E
+and F on D, and G on the integrated result. Task G must not be marked complete
+on the strength of this design alone.
 
 ### Dependency of ADR 0020
 
-ADR 0020 cannot release its adapter until this contract is implemented. This
-RFC supplies the caller-location contract, including the rule that user
-wrappers are counted and `stacklevel` selects the caller. It also supplies the
-`CallSiteState` cases with their explicit unknown values, the owned fields that
-`record_to_dict` exposes, and the Rust-origin fallback for bridge records. As
-ADR 0020 notes, worker-side inspection cannot supply these values.
+The foreign-handler compatibility adapter (ADR 0020, [issue #733][issue733])
+cannot release until this contract is implemented. This RFC supplies the
+caller-location contract, including the rule that user wrappers are counted and
+`stacklevel` selects the caller. It also supplies the `CallSiteState` cases
+with their explicit unknown values, the owned fields that `record_to_dict`
+exposes, and the Rust-origin fallback for bridge records. As the
+foreign-handler compatibility assessment notes, worker-side inspection cannot
+supply these values.
 
 ## Alternatives considered
 
@@ -504,51 +528,55 @@ ADR 0020 notes, worker-side inspection cannot supply these values.
 - **Charge call-site bytes to `CaptureBudget`.** Rejected, because it would
   silently shrink the exception and stack allowance.
 
-## Outstanding decisions
+## Accepted decisions
 
-Each recommendation is the position this RFC takes.
+These decisions were outstanding when the RFC was proposed. Acceptance on
+2026-12-17 adopted each recommendation as written.
 
-1. **`stacklevel` range and walks beyond the stack.** Should values outside 1 to
-   64 raise `ValueError`, and should a walk beyond the stack yield
-   `Unavailable`?
-   - Recommendation: yes to both. Validate before the gate, even when the logger
-     is disabled. Do not clamp, and do not warn when capture is off.
-2. **Frame-access failures and process-control exceptions.** Should a
+1. **`stacklevel` range and walks beyond the stack.** Adopted. Values outside 1
+   to 64 raise `ValueError`, validated before the gate even when the logger is
+   disabled. A walk beyond the stack yields `Unavailable`; do not clamp, and do
+   not warn when capture is off.
+2. **Frame-access failures and process-control exceptions.** Adopted. A
    `BaseException` that is not an `Exception`, raised during frame access,
-   propagate?
-   - Recommendation: propagate it before admission, so no record is enqueued.
-     Ordinary exceptions become `Unavailable` with a lost-frame record. An
-     interrupt must not be swallowed or turned into a logged record.
-3. **Truncation, lossy decoding and the scan window.** Are the ceilings, the 4
-   KiB scan window and the U+FFFD replacement acceptable?
-   - Recommendation: accept them. The ceilings sum to 2048 bytes, which equals
-     CS-6. Surrogate replacement is a documented divergence. A different window
-     is an RFC change, and it must keep the work bound that CS-6 states.
-4. **`module_path` for Python-origin records.** Should the `__name__` read be
-   removed, so that `module_path` is empty for Python callers and the stdlib
-   `module` comes from the call site?
-   - Recommendation: remove it. CS-6 rules out reading the globals mapping, and
-     a single filename-derived `module` removes the disagreement recorded under
-     Discrepancies. Document the value change. Keeping the lookup would cost one
-     dictionary read, and it could be kept only if measurement shows it is within
-     the envelope.
+   propagates before admission, so no record is enqueued. Ordinary exceptions
+   become `Unavailable` with a lost-frame record. An interrupt must not be
+   swallowed or turned into a logged record.
+3. **Truncation, lossy decoding and the scan window.** Adopted. The ceilings
+   (summing to 2048 bytes, equal to CS-6), the 4 KiB scan window and the U+FFFD
+   replacement are accepted. Surrogate replacement is a documented divergence.
+   A different window is an RFC change and must keep the work bound CS-6 states.
+4. **`module_path` for Python-origin records.** Adopted. The `__name__` read is
+   removed, so `module_path` is empty for Python callers and the stdlib
+   `module` comes from the call site. CS-6 rules out reading the globals
+   mapping, and a single filename-derived `module` removes the disagreement
+   recorded under Discrepancies. Document the value change. Keeping the lookup
+   would cost one dictionary read and could be kept only if measurement shows
+   it is within the envelope.
 
 ## Recommendation
 
-Accept this RFC. Before implementation, amend ADR 0015 to correct the frame
-depth, the entry-point names, the ADR 0012 status and the ADR 0015 status line.
-The first implementation tasks should be the frame-boundary fixtures and the
-measurement harness, because ADR 0015 requires that evidence before capture and
-schema work. The projections then depend on the owned ledger, as Table 6 sets
-out. ADR 0020 should be revised to match the `Unavailable` and `<unknown>`
-contracts defined here.
+This RFC is accepted, with decisions 1 to 4 settled above. Implementation
+starts with tasks A and B, the frame-boundary fixtures and the measurement
+harness, which map to roadmap tasks 3.7.1 and 3.7.2. The projections then
+depend on the owned ledger, as Table 6 sets out. ADR 0015 records the
+acceptance in its 2026-12-17 addendum. The foreign-handler compatibility record
+for [issue #733][issue733] should be revised to match the `Unavailable` and
+`<unknown>` contracts defined here.
 
 [adr0012]: ../adrs/adr-0012-message-interpolation-and-layout-styles.md
 [adr0015]: ../adrs/adr-0015-python-call-site-fields.md
-[adr0020]: ../adrs/adr-0020-foreign-handler-compatibility.md
-[rfc0002]: rfc-0002-explicit-brace-record-layouts.md
-[rfc0003]: rfc-0003-ini-formatter-and-filter-configuration.md
 [issue728]: https://github.com/leynos/femtologging/issues/728
+[issue730]: https://github.com/leynos/femtologging/issues/730
+[issue731]: https://github.com/leynos/femtologging/issues/731
+[issue733]: https://github.com/leynos/femtologging/issues/733
+[t1]: https://github.com/leynos/femtologging/issues/791
+[t2]: https://github.com/leynos/femtologging/issues/792
+[t3]: https://github.com/leynos/femtologging/issues/793
+[t4]: https://github.com/leynos/femtologging/issues/794
+[t5]: https://github.com/leynos/femtologging/issues/795
+[t6]: https://github.com/leynos/femtologging/issues/796
+[t7]: https://github.com/leynos/femtologging/issues/797
 [conv]: ../../rust_extension/src/convenience_functions.rs
 [convm]: ../../rust_extension/src/logger/convenience_methods.rs
 [logmod]: ../../rust_extension/src/logger/mod.rs

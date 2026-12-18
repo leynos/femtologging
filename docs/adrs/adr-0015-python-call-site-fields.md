@@ -2,10 +2,10 @@
 
 ## Status
 
-Accepted — 2026-12-10. This is the scope decision for [issue #728][issue]; no
-production behaviour changes here. [RFC 0005][rfc0005] specifies the
-implementation. Phase 3 roadmap tasks may be added only after that RFC is
-accepted. Merging this proposal alone does not complete issue #728.
+Proposed. This is the scope decision for [issue #728][issue]. Acceptance is
+pending; no production behaviour changes here. After acceptance, an RFC must
+specify the implementation. Phase 3 roadmap tasks may be added only after that
+RFC is accepted. Merging this proposal alone does not complete issue #728.
 
 ## Date
 
@@ -216,25 +216,55 @@ specific failure mechanisms.
 
 ## Migration plan and roadmap requirement
 
-1. Obtain maintainer acceptance of this ADR, including the scope exclusion for
-   raw arguments and the proposed performance ceilings.
-2. Produce an implementation RFC covering the public configuration surface,
-   exact frame selection, owned record schema, shared budget accounting,
-   failure semantics, native layouts, adapter translation, and migration. Reuse
-   the baseline components named above. Review it independently.
-3. Only after RFC acceptance, add a phase 3 roadmap step and file its tasks.
-   Sequence measurement and frame-boundary evidence before capture/schema
-   implementation; make formatter/adapter integration depend on that schema;
-   make configuration, migration documentation, and release evidence depend on
-   the integrated path. Link each task to the accepted RFC and its prerequisite
-   tasks. Coordinate with 3.5 message interpolation only where entry points or
-   field resolution overlap; source capture must not require raw args support.
-4. Seek approval for a separate implementation plan. This ADR introduces no
-   production changes and marks no implementation task complete.
+1. Maintainer acceptance of this ADR, including the scope exclusion for raw
+   arguments and the performance ceilings, was recorded on 2026-12-10.
+2. [RFC 0005][rfc0005] covers the public configuration surface, exact frame
+   selection, owned record schema, shared budget accounting, failure semantics,
+   native layouts, adapter translation, and migration, reusing the baseline
+   components named above.
+3. Roadmap step [§3.7][roadmap] and its tasks 3.7.1 to 3.7.7 were added only
+   after RFC 0005 was accepted. They sequence measurement and frame-boundary
+   evidence before capture/schema implementation; make formatter/adapter
+   integration depend on that schema; and make configuration, migration
+   documentation, and release evidence depend on the integrated path. Each task
+   links to the accepted RFC and its prerequisites. Coordinate with 3.5 message
+   interpolation only where entry points or field resolution overlap; source
+   capture must not require raw args support.
+4. Approval of a separate implementation plan remains required. This ADR
+   introduces no production changes and marks no implementation task complete.
 
-The RFC and roadmap are intentionally not created before their stated approval
-conditions. Issue #728 remains open until its accepted ADR and RFC are merged
-and the dependent roadmap tasks are filed.
+RFC 0005 and its roadmap tasks were created only after their stated approval
+conditions were met. Issue #728 remains open until its accepted ADR and RFC are
+merged and the dependent roadmap tasks are filed.
+
+## Baseline reconciliation at 6cb1ab63
+
+The 2026-12-01 observations above refer to
+`5856dc6b16153959d737c6ae616ad08624919575`, before the bounded Python message
+interpolation change merged. At `6cb1ab6379fce46168e07ad638130c2a0da2aaeb`:
+
+- `convenience_functions.rs::log_at_level` checks the logger gates before
+  capturing and calls `capture_python_caller(py, 0)`. A `#[pyfunction]` adds no
+  Python frame, so depth `0` selects the Python caller. The depth-1 read and
+  `log_with_explicit_metadata` ordering in the earlier baseline are superseded.
+- `log_at_level` dispatches through `py_log_with_boundary`, which still reaches
+  `log_record_with_capture` with a deferred exception/stack capture closure.
+- [ADR 0012][interpolation] was accepted in full on 2026-12-10, superseding
+  the sentence above that calls it Proposed. Its message-interpolation half is
+  implemented in roadmap task 3.5.1; its record-layout, configuration-wiring,
+  and network-handler parts remain unimplemented under tasks 3.5.3 to 3.5.9.
+- `RecordMetadata` and `record_to_dict` remain as observed. The existing filter
+  view reads `module` from `module_path`; RFC 0005 moves that projection to the
+  filename-derived call-site value when captured, while Rust-origin records
+  retain their metadata fallback. Accepted decision 4 removes the `__name__`
+  read, so Python-origin `module_path` is empty.
+- `_make_log_record` receives `""` and `0` when location is absent, so the
+  foreign-handler compatibility fallback to `<unknown>` and `0` (ADR 0020,
+  [issue #733][issue733]) never applied. RFC 0005 maps an empty captured
+  `filename` to `<unknown>` in the adapter, making that fallback real.
+- For capture-disabled literal calls the 3% disabled-hot-path regression gate
+  in [benchmark design §11.1][bench] is stricter than this record's 5% ceiling
+  and governs that class; this record does not relax it.
 
 ## Known risks and limitations
 
@@ -247,13 +277,45 @@ available. External serializers need explicit review before adding fields.
 
 ## Outstanding decisions
 
-Maintainers accepted the scope, bounds, and performance envelope on 2026-12-10.
-Exact implementation contracts belong to the subsequent RFC; they must be
-resolved there before roadmap work is authorized. If measurement invalidates
-the envelope, revise this ADR with evidence before proceeding.
+Maintainer acceptance of the proposed scope, bounds, and performance envelope
+is pending. Exact implementation contracts belong to the subsequent RFC; they
+must be resolved there before roadmap work is authorized. If measurement
+invalidates the envelope, revise this ADR with evidence before proceeding.
+
+## Addendum — 2026-12-10: acceptance
+
+The maintainer accepted this record on 2026-12-10. This record decides
+[issue #728][issue], and [RFC 0005][rfc0005] is the implementation RFC that the
+acceptance authorizes. Phase 3 roadmap work follows acceptance of that RFC.
+
+This addendum supersedes the Status sentence that acceptance is pending and the
+Outstanding decisions sentence that maintainer acceptance is pending. The rest
+of the record stands, except where the baseline reconciliation above corrects
+the observed code and status details. [ADR 0012][interpolation], called
+Proposed in the context above, was accepted in full on 2026-12-10.
+
+## Addendum — 2026-12-17: RFC 0005 acceptance
+
+[RFC 0005][rfc0005] was accepted on 2026-12-17, adopting all four
+recommendations it left open. `stacklevel` is bounded to 1 to 64 with a
+`ValueError` before the gate and walks beyond the stack yield `Unavailable`;
+non-`Exception` `BaseException`s raised during frame access propagate before
+admission while ordinary exceptions yield `Unavailable` with a lost-frame
+record; the 2048-byte ceilings, 4 KiB scan window, and U+FFFD replacement are
+accepted; and the `f_globals['__name__']` read is removed so Python-origin
+`module_path` is empty and `module` is filename-derived from the call site.
+This completes steps 2 and 3 of the migration plan above.
+
+Roadmap step [§3.7][roadmap] tracks tasks 3.7.1 to 3.7.7, filed as issues #791
+to #797. This record and RFC 0005 merge together; [#728][issue] records the
+filed tasks and meets its acceptance criteria. Production work stays in those
+separate issues, and step 4 remains approval of a separate implementation plan.
 
 [issue]: https://github.com/leynos/femtologging/issues/728
+[issue733]: https://github.com/leynos/femtologging/issues/733
 [rfc0005]: ../rfcs/rfc-0005-python-call-site-fields.md
+[roadmap]: ../roadmap.md#37-python-call-site-fields
+[bench]: ../benchmarking-and-optimization-design.md#111-regression-gates
 [interpolation]: adr-0012-message-interpolation-and-layout-styles.md
 [migration]: ../picologging-migration-guide.md#10-rebuild-record-dependent-code
 [stdlib-differences]: ../users-guide.md#differences-from-the-standard-library

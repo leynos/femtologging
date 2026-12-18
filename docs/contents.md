@@ -62,8 +62,9 @@ libraries. Use the links below to explore each topic.
     `set_level()`, the producer check before handler filters, and verification
     for issue #727.
 - [rfcs/rfc-0005-python-call-site-fields.md](./rfcs/rfc-0005-python-call-site-fields.md)
-  - Specifies bounded, opt-in Python call-site capture, `stacklevel` and
-    truncation rules, and the performance envelope for issue #728.
+  - Records the accepted contract for bounded, opt-in Python call-site capture,
+    `stacklevel` and truncation rules, and the performance envelope for issue
+    #728.
 
 ## Architecture decision records
 
@@ -115,8 +116,9 @@ libraries. Use the links below to explore each topic.
     configuration scope, and the acceptance sequence for issue #727, including
     the RFC 0004 acceptance addendum.
 - [adrs/adr-0015-python-call-site-fields.md](./adrs/adr-0015-python-call-site-fields.md)
-  - Proposes bounded per-logger source capture, the raw-argument boundary, and
-    the approval sequence for an implementation RFC and phase 3 roadmap work.
+  - Records the accepted decision for bounded per-logger source capture, the
+    raw-argument boundary, and the acceptance sequence for issue #728,
+    including the RFC 0005 acceptance addendum.
 
 ## Logging Architecture
 
