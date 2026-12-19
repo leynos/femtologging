@@ -339,24 +339,27 @@ _Table 2: Retained-byte ceilings for call-site strings._
   after its colon, and a UNC or device prefix ends after the second separator
   following the leading pair (or following `\\?\UNC\` when present). When the
   whole `co_filename` is at most 4 KiB, the platform basename rule applies to
-  the whole text without scan truncation. Otherwise the final 4 KiB window of
-  the text remaining after a resolved prefix, or of `co_filename` when no
-  prefix was resolved, is scanned backwards with `std::path::is_separator`. A
-  trailing separator or empty remaining text yields an empty name; a separator
-  in the window yields the text after the last separator without scan
-  truncation. If no separator appears in the window, `filename` is the window's
-  text and the result is marked scan-truncated when bytes before the window
-  were omitted (remaining text longer than 4 KiB). Thus `C:foo.py` yields
-  `foo.py`, `C:` or `C:\` yields an empty name, `\\server\share` and
-  `\\server\share\` yield an empty name, and a complete short name such as
-  `hello.py` or `<stdin>` has no separator and is not marked truncated by the
-  scan. A UNC or device prefix whose terminator is not found in the first 4 KiB
-  is ambiguous: no prefix is removed, and the final window is scanned by the
-  same rule, so a long share name ending in a file separator yields the file
-  name while a separator-free window yields its text marked scan-truncated. The
-  at most 4 KiB prefix probe plus the at most 4 KiB suffix window keep
-  inspection bounded at 8 KiB per capture. Byte-ceiling truncation applies
-  separately.
+  the whole text without scan truncation. Otherwise the suffix window is the
+  final at most 4 KiB of the text remaining after a resolved prefix, or of
+  `co_filename` when no prefix was resolved. If that byte boundary starts
+  inside a UTF-8 scalar, the window starts at the next complete scalar, so the
+  window is valid UTF-8 and skipped bytes count as bytes before the window. The
+  window is scanned backwards with `std::path::is_separator`. A trailing
+  separator or empty remaining text yields an empty name; a separator in the
+  window yields the text after the last separator without scan truncation. If
+  no separator appears in the window, `filename` is the window's text and the
+  result is marked scan-truncated when bytes before the window were omitted
+  (remaining text longer than 4 KiB, including any bytes skipped to reach a
+  complete scalar). Thus `C:foo.py` yields `foo.py`, `C:` or `C:\` yields an
+  empty name, `\\server\share` and `\\server\share\` yield an empty name, and a
+  complete short name such as `hello.py` or `<stdin>` has no separator and is
+  not marked truncated by the scan. A UNC or device prefix whose terminator is
+  not found in the first 4 KiB is ambiguous: no prefix is removed, and the
+  final window is scanned by the same rule, so a long share name ending in a
+  file separator yields the file name while a separator-free window yields its
+  text marked scan-truncated. The at most 4 KiB prefix probe plus the at most 4
+  KiB suffix window keep inspection bounded at 8 KiB per capture. Byte-ceiling
+  truncation applies separately.
 - `module` is derived from the untruncated basename candidate from the same
   prefix and window rule, not from the ceiling-truncated `filename`: it follows
   `os.path.splitext`, which skips leading dots, and the result is then
@@ -474,8 +477,10 @@ here.
   `hello.py` (a complete name with no separator and no truncation flag), `a.`
   followed by 600 `b` characters (module `a` before its own ceiling), a
   no-separator name between 512 bytes and 4 KiB (byte-ceiling truncation only),
-  and a no-separator `co_filename` longer than 4 KiB (scan-window truncation).
-  A Windows lane covers the drive-relative name `C:foo.py` (basename `foo.py`),
+  a no-separator `co_filename` longer than 4 KiB (scan-window truncation), and
+  a multibyte UTF-8 name whose suffix window boundary splits a scalar (the
+  window starts at the next complete scalar and is marked scan-truncated). A
+  Windows lane covers the drive-relative name `C:foo.py` (basename `foo.py`),
   the drive-only names `C:` and `C:\` (empty basename), the UNC share names
   `\\server\share` and `\\server\share\` (empty basename), and a UNC share
   whose name exceeds 4 KiB before the file separator (the file name, from the

@@ -484,9 +484,10 @@ the design is accepted.
   `hello.py`, a Windows `C:foo.py` basename of `foo.py`, the UNC share names
   `\\server\share` and `\\server\share\` (empty basename), a UNC share longer
   than 4 KiB before `\file.py` (file name), a separator-free over-4-KiB UNC
-  name (scan-truncated window text), and the over-ceiling `a.` plus 600 `b`
-  characters whose module is `a`; a seeded over-budget copy is the negative
-  control. See:
+  name (scan-truncated window text), a multibyte UTF-8 name whose suffix window
+  starts inside a scalar (window starts at the next complete scalar and is
+  marked scan-truncated), and the over-ceiling `a.` plus 600 `b` characters
+  whose module is `a`; a seeded over-budget copy is the negative control. See:
   - [owned call-site record](./rfcs/rfc-0005-python-call-site-fields.md#owned-call-site-record)
   - [walk and failure semantics](./rfcs/rfc-0005-python-call-site-fields.md#walk-and-failure-semantics)
   - [bounds, truncation and accounting](./rfcs/rfc-0005-python-call-site-fields.md#bounds-truncation-and-accounting)
