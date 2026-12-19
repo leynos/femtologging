@@ -12,7 +12,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use _femtologging_rs::{
-    DefaultFormatter, FemtoLevel, FemtoLogRecord, FemtoStreamHandler, stream_waiter_count,
+    BatchConfig, DefaultFormatter, FemtoLevel, FemtoLogRecord, FemtoStreamHandler,
+    StreamHandlerConfig, stream_waiter_count,
 };
 
 #[path = "test_utils/handle_expect.rs"]
@@ -173,21 +174,27 @@ struct GatedHandler {
 impl GatedHandler {
     /// Build a handler whose worker blocks in its first `gates` flushes.
     ///
-    /// Three gates cover the first record's flush, the second record's flush,
-    /// and the flush command's flush; the last can only be reached if the
-    /// command really was queued.
+    /// The handler drains one command per receive, so each gated flush is one
+    /// command's writer flush. Three gates therefore cover the first record,
+    /// the second record, and the flush command; the last can only be reached
+    /// if the command really was queued. Assuming a flush per command rather
+    /// than per record matters: a larger drain would coalesce the queued record
+    /// with the flush command into one segment and leave a gate unused.
     fn with_gates(gates: u8, flush_timeout: Duration) -> Self {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
-        let handler = FemtoStreamHandler::with_capacity_timeout(
+        let config = StreamHandlerConfig::default()
+            .with_capacity(1)
+            .with_timeout(flush_timeout)
+            .with_batch(BatchConfig::new(1).expect("a one-command drain is non-zero"));
+        let handler = FemtoStreamHandler::with_test_config(
             GatedFlushBuf {
                 entered: entered_tx,
                 releases: release_rx,
                 gates,
             },
             DefaultFormatter,
-            1,
-            flush_timeout,
+            config,
         );
         Self {
             handler: Arc::new(handler),

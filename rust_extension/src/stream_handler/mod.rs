@@ -12,6 +12,9 @@ mod shutdown;
 
 mod trait_impl;
 
+#[cfg(all(any(test, feature = "test-util"), not(loom)))]
+mod prepared_flush;
+
 mod waiter;
 
 mod warning;
@@ -44,7 +47,7 @@ use waiter::WaitGuard;
 #[cfg(feature = "test-util")]
 pub use waiter::waiting_count;
 use warning::warn_dropped;
-use worker::run_stream_worker;
+use worker::StreamWorker;
 
 /// Commands the worker thread takes from the queue, in order.
 #[expect(
@@ -246,7 +249,21 @@ impl FemtoStreamHandler {
         let (tx, rx) = bounded(config.capacity);
         let completion = ShutdownCompletion::new();
         let worker_completion = Arc::clone(&completion);
-        let handle = spawn(move || run_stream_worker(rx, writer, formatter, worker_completion));
+        let batch = config.batch;
+        #[cfg(any(test, feature = "test-util"))]
+        let before_receive = config.before_receive;
+        let handle = spawn(move || {
+            StreamWorker {
+                rx,
+                writer,
+                formatter,
+                completion: worker_completion,
+                batch,
+                #[cfg(any(test, feature = "test-util"))]
+                before_receive,
+            }
+            .run();
+        });
 
         Self {
             tx: Mutex::new(Some(tx)),
