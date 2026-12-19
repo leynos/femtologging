@@ -432,6 +432,118 @@ follow its dependency order; the RFC's letters A to G correspond to 3.6.1 to
   settings, no performance gain is asserted, and the handler-`level` behaviour
   change is recorded in the release notes.
 
+### 3.7. Python call-site fields
+
+Add bounded, per-logger opt-in capture of Python caller source fields so native
+layouts and wrapped stdlib handlers can render accurate locations without
+retaining frames or raw arguments. The scope is accepted in
+[ADR 0015](./adrs/adr-0015-python-call-site-fields.md) and the implementation
+contract is accepted in [RFC 0005](./rfcs/rfc-0005-python-call-site-fields.md).
+The tasks below follow its dependency order; the RFC's letters A to G
+correspond to 3.7.1 to 3.7.7. None of these tasks is complete merely because
+the design is accepted.
+
+- [ ] 3.7.1. Add the real Python boundary fixtures for frame depth and the
+  frame-access probe, covering every row of the RFC depth table, module
+  functions, user wrappers at `stacklevel` 1 to 3, calls through `map`, and the
+  no-Python-frame cases for Rust macros, `log_compat` and `tracing_compat`.
+  Success: every depth-table row reports the exact file, function and line on
+  every supported CPython lane; the probe proves zero frame accesses when the
+  logger is disabled or a leading non-inspecting filter rejects; a deliberately
+  off-by-one depth negative control fails cleanly. See
+  [frame depth per entry point](./rfcs/rfc-0005-python-call-site-fields.md#frame-depth-per-entry-point)
+  and
+  [verification obligations](./rfcs/rfc-0005-python-call-site-fields.md#verification-obligations).
+- [ ] 3.7.2. Build the paired measurement harness for the accepted performance
+  envelope: compare against the pinned pre-feature revision on a controlled
+  dedicated host with a fixed frequency policy; measure rejected and accepted
+  literal calls, the enabled direct caller, traversal at 1, 8 and 64 inspected
+  frames, unavailable frames, exceptions plus stack capture, and saturated
+  queues. Requires no earlier task. Success: at least ten paired, alternating
+  runs after warm-up record raw samples and a 95% confidence interval for each
+  delta; caller latency and drained throughput are reported separately with
+  dropped records excluded from throughput claims; a probe confirms the
+  source-field path is exercised; the 5% disabled ceiling, the stricter 3%
+  disabled-hot-path gate where it applies, the 1 microsecond median and 3
+  microsecond p99 enabled ceilings, and the 10% drained throughput ceiling are
+  evaluated. See
+  [benchmark protocol](./rfcs/rfc-0005-python-call-site-fields.md#benchmark-protocol)
+  and
+  [ADR 0015 performance envelope](./adrs/adr-0015-python-call-site-fields.md#performance-envelope).
+- [ ] 3.7.3. Add the owned call-site ledger: `CallSite`, `BoundedText`,
+  `CallSiteState`, `CallSiteBudget` and `StackLevel`, the caller walk with
+  accepted failure semantics, the fixed charging order, the bounded Windows
+  prefix probe and 4 KiB filename scan window, UTF-8 truncation with the marker
+  counted, and surrogate replacement by U+FFFD. Requires 3.7.1 (#791) for the
+  frame-boundary evidence. Success: frame access occurs only after the gates
+  and at most 64 frames are inspected; ordinary frame-access exceptions become
+  `Unavailable` with a lost-frame record while a non-`Exception`
+  `BaseException` propagates before admission; property tests show retained
+  bytes never exceed 2048 with the marker counted and the scan window
+  invariant; table tests cover `<stdin>`, `.bashrc`, `...`, `a.tar.gz`,
+  `hello.py`, a Windows `C:foo.py` basename of `foo.py`, the UNC share names
+  `\\server\share` and `\\server\share\` (empty basename), a UNC share longer
+  than 4 KiB before `\file.py` (file name), a separator-free over-4-KiB UNC
+  name (scan-truncated window text), a multibyte UTF-8 name whose suffix window
+  starts inside a scalar (window starts at the next complete scalar and is
+  marked scan-truncated), and the over-ceiling `a.` plus 600 `b` characters
+  whose module is `a`; a seeded over-budget copy is the negative control. See:
+  - [owned call-site record](./rfcs/rfc-0005-python-call-site-fields.md#owned-call-site-record)
+  - [walk and failure semantics](./rfcs/rfc-0005-python-call-site-fields.md#walk-and-failure-semantics)
+  - [bounds, truncation and accounting](./rfcs/rfc-0005-python-call-site-fields.md#bounds-truncation-and-accounting)
+- [ ] 3.7.4. Add the logger opt-in surfaces: `captures_call_site`, the Python
+  `set_call_site()` method and `call_site` property, the Rust
+  `LoggerConfigBuilder::with_call_site(bool)` setter, and keyword-only
+  `stacklevel` on every Python logging entry point including module functions
+  and `FemtoLogger.exception`. Requires 3.7.3 (#793) for the ledger and the
+  walk. Success: capture defaults off and is never inherited; `stacklevel`
+  outside 1 to 64 raises `ValueError` before the gate even when the logger is
+  disabled; when capture is off, `stacklevel` is validated and then ignored
+  without a warning and the record stays `Disabled`; when capture is enabled, a
+  walk beyond the stack yields `Unavailable` without a warning; disabled
+  capture and rejected calls perform no frame access; no logger or manager
+  collection lock is held during Python access; stubs type-check and the
+  builder setter keeps the `const` and `#[must_use]` contracts. See:
+  - [opt-in policy](./rfcs/rfc-0005-python-call-site-fields.md#opt-in-policy)
+  - [caller selection and `stacklevel`](./rfcs/rfc-0005-python-call-site-fields.md#caller-selection-and-stacklevel)
+  - [capture seam and filter ordering](./rfcs/rfc-0005-python-call-site-fields.md#capture-seam-and-filter-ordering)
+- [ ] 3.7.5. Project the owned call-site fields into native layouts,
+  `record_to_dict`, the filter view and the stdlib adapter, including the
+  `call_site` key with its state and truncated list. Requires 3.7.4 (#794) for
+  the populated record. Success: a native layout and a wrapped stdlib formatter
+  render matching captured fields after drain, including long directory paths
+  and over-ceiling basenames, except that an empty captured filename maps
+  `filename` and `module` to `<unknown>` in the adapter while native layouts
+  keep empty values; propagation with differing parent settings and a callback
+  filter inspecting the captured location behave as specified; disabled,
+  unavailable and Rust-origin records retain empty or metadata fallbacks,
+  `RecordMetadata.filename` shares the `CallSite.pathname` allocation, and
+  `args` stays `()`; existing serializers keep their field sets. See
+  [projections](./rfcs/rfc-0005-python-call-site-fields.md#projections) and
+  [divergences from CPython](./rfcs/rfc-0005-python-call-site-fields.md#divergences-from-cpython).
+- [ ] 3.7.6. Wire `dictConfig()` logger `call_site` keys and `fileConfig()`
+  `call_site` options with validation before live replacement, reserve
+  `call_site` in `RESERVED_FEMTO_KEYS`, and complete the Python stub surface.
+  Requires 3.7.4 (#794) for the logger surface. Success: both configuration
+  front ends round-trip `call_site` and reject invalid values without changing
+  live state; an `extra` key named `call_site` raises `ValueError` through
+  normal admission; `make typecheck` passes with the updated stub. See
+  [reserved context keys](./rfcs/rfc-0005-python-call-site-fields.md#reserved-context-keys)
+  and
+  [compatibility and migration](./rfcs/rfc-0005-python-call-site-fields.md#compatibility-and-migration).
+- [ ] 3.7.7. Publish documentation and release evidence: users' guide and
+  picologging migration guide examples through the documentation-example
+  harness, release notes for every observable compatibility change, and the
+  benchmark acceptance record. Requires 3.7.1 to 3.7.6 (#791 to #796). Success:
+  the examples pass the documentation-example harness; the release notes cover
+  the disabled-by-default change, the `module_path` change, bounded `filename`,
+  the reserved `call_site` key and the additive APIs without unimplemented
+  claims; benchmark evidence meets the accepted ADR 0015 envelope and RFC 0005
+  protocol. See
+  [compatibility and migration](./rfcs/rfc-0005-python-call-site-fields.md#compatibility-and-migration)
+  and
+  [verification obligations](./rfcs/rfc-0005-python-call-site-fields.md#verification-obligations).
+
 ## 4. Verification, performance, and release readiness
 
 ### 4.1. Testing and benchmarking
