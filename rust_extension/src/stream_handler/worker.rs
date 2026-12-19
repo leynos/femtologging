@@ -13,13 +13,16 @@
 //! follows every record queued ahead of it — while still grouping records that
 //! share a flush.
 //!
-//! A nonempty segment gets one automatic flush after its records. Under
-//! batching that is one flush per segment rather than one per record, which is
-//! a deliberate visibility change: a record may sit unwritten until the drain
-//! that collected it submits the whole segment. The stream handler already
-//! leaves newly written records buffered until the next flush, so the segment
-//! boundary is the granularity at which output becomes visible, not a promise
-//! about any single record.
+//! A trailing segment with no explicit flush gets one automatic flush only
+//! when at least one of its records completed; a segment followed by an
+//! explicit flush relies on that flush, and a wholly failed segment has
+//! nothing to make visible. Under batching that is one flush per completed
+//! segment rather than one per record, which is a deliberate visibility
+//! change: a record may sit unwritten until the drain that collected it
+//! submits the whole segment. The stream handler already leaves newly written
+//! records buffered until the next flush, so the segment boundary is the
+//! granularity at which output becomes visible, not a promise about any single
+//! record.
 //!
 //! The loop runs inside a completion guard so that the writer and formatter
 //! are dropped, and a panicking worker still wakes every closer, before the
@@ -109,8 +112,9 @@ fn handle_flush_command<W: Write>(
 /// Records before a flush are submitted together, then the flush is
 /// acknowledged, so no later record in the batch is written before that
 /// acknowledgement. A trailing segment with no flush after it is submitted and
-/// automatically flushed once; a segment that ends at an explicit flush relies
-/// on that flush rather than adding a second one.
+/// automatically flushed once when at least one record completed; a segment
+/// that ends at an explicit flush relies on that flush rather than adding a
+/// second one, and a wholly failed segment causes no automatic flush.
 fn handle_command_batch<W, F>(writer: &mut W, formatter: &F, commands: Vec<StreamCommand>)
 where
     W: Write,

@@ -202,14 +202,20 @@ Phase 1's remaining entries below are still open: this amendment covers the
 file and stream write path and its benchmarks, not HTTP, socket, or logger
 dispatch batching.
 
-**Measured results (2026-12-10).** The file and stream workers were compared at
-capacity 64 against 1 with 256-byte records, a file flush interval of 64, the
-production `BufWriter<File>` over a temporary file, and a socket pair with a
-draining reader for the stream. A one-shot before-receive hook holds the worker
-before its first receive while a burst is queued; timing runs from release to
-the acknowledged flush, and each cycle verifies the burst's exact formatted
-bytes and completed-record count. Criterion used 50 samples with a 5 s
-measurement. Three valid pairs, alternating arm order:
+**Measured results (2026-12-10; diagnostic only for the file arm).** The file
+and stream workers were compared at capacity 64 against 1 with 256-byte
+records, a file flush interval of 64, a counting file wrapper over a temporary
+file, and a socket pair with a draining reader for the stream. The file arm used
+`BufWriter<CountingFile>`, whose vectored-write path differs from the
+production `BufWriter<std::fs::File>` stack, so these historical file results
+are diagnostic only and do not establish production acceptance. A later
+production-stack set failed its positive-lower-bound acceptance criterion, and
+the registered D1 handoff diagnostic then stopped for design review. A one-shot
+before-receive hook holds the worker before its first receive while a burst is
+queued; timing runs from release to the acknowledged flush, and each cycle
+verifies the burst's exact formatted bytes and completed-record count.
+Criterion used 50 samples with a 5 s measurement. Three valid pairs,
+alternating arm order:
 
 | Pair  | Host loads    | File throughput    | Stream throughput  |
 | ----- | ------------- | ------------------ | ------------------ |
@@ -218,14 +224,15 @@ measurement. Three valid pairs, alternating arm order:
 | fix36 | 19.92 / 20.75 | +8.7% to +28.0%    | +196.4% to +329.9% |
 
 The stream gain is large because each record otherwise costs a kernel write.
-The file gain is smaller and load-sensitive, as the rationale predicted: the
-`BufWriter` already coalesces kernel writes, so batching removes worker
-dispatch, and the capacity-one arm's per-record receive reacts more strongly to
-host state. An earlier set at loads 13–19 measured +4.9% to +14.8% in two pairs
-and −20.4% to −3.3% in one. An experiment that capped segments at 16 records to
-stay inside the buffer had a null acceptance set in two pairs and was reverted.
-The adopted 64-record ceiling meets the acceptance criterion on the
-pre-registered round-three set.
+The historical file gain was smaller and load-sensitive, as the rationale
+predicted: the `BufWriter` already coalesces kernel writes, so batching removes
+worker dispatch, and the capacity-one arm's per-record receive reacts more
+strongly to host state. An earlier set at loads 13–19 measured +4.9% to +14.8%
+in two pairs and −20.4% to −3.3% in one; it used the same counting wrapper and
+is diagnostic for the same reason. An experiment that capped segments at 16
+records to stay inside the buffer had a null set in two pairs and was reverted.
+The historical round-three set does not meet the production-stack acceptance
+criterion, which remains open.
 
 **Rationale:**
 

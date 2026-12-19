@@ -50,7 +50,7 @@ impl Cursor {
 }
 
 /// How a submission ended.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Debug)]
 pub(crate) enum Submission {
     /// Every byte of every record was accepted.
     Complete,
@@ -60,8 +60,8 @@ pub(crate) enum Submission {
         records_written: usize,
         /// The first record left unfinished, and its accepted prefix.
         cursor: Cursor,
-        /// The kind reported by the writer.
-        error: io::ErrorKind,
+        /// The original error reported by the writer.
+        error: io::Error,
     },
 }
 
@@ -146,7 +146,10 @@ pub(crate) fn write_vectored_all<W: Write + ?Sized>(
             return Submission::Failed {
                 records_written: cursor.record,
                 cursor,
-                error: io::ErrorKind::InvalidInput,
+                error: io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "record offset exceeded the formatted line",
+                ),
             };
         };
         if chunk.is_empty() {
@@ -158,7 +161,7 @@ pub(crate) fn write_vectored_all<W: Write + ?Sized>(
                 return Submission::Failed {
                     records_written: cursor.record,
                     cursor,
-                    error: io::ErrorKind::WriteZero,
+                    error: io::Error::new(io::ErrorKind::WriteZero, "writer accepted no bytes"),
                 };
             }
             Ok(accepted) => {
@@ -170,7 +173,10 @@ pub(crate) fn write_vectored_all<W: Write + ?Sized>(
                     return Submission::Failed {
                         records_written: cursor.record,
                         cursor,
-                        error: io::ErrorKind::WriteZero,
+                        error: io::Error::new(
+                            io::ErrorKind::WriteZero,
+                            "writer reported progress without advancing",
+                        ),
                     };
                 }
                 cursor = next;
@@ -180,7 +186,7 @@ pub(crate) fn write_vectored_all<W: Write + ?Sized>(
                 return Submission::Failed {
                     records_written: cursor.record,
                     cursor,
-                    error: err.kind(),
+                    error: err,
                 };
             }
         }
@@ -334,15 +340,14 @@ impl SubmissionProgress {
             }
             Submission::Failed {
                 records_written,
+                cursor,
                 error,
-                ..
             } => {
                 self.completed_records += records_written;
                 // Later failures in one segment are consequences of the same
                 // fault, so only the first is reported.
-                self.first_error
-                    .get_or_insert_with(|| io::Error::from(error));
-                self.next_record += records_written + 1;
+                self.first_error.get_or_insert(error);
+                self.next_record += cursor.record + 1;
             }
         }
     }

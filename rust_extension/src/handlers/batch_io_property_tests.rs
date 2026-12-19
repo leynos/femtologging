@@ -161,11 +161,11 @@ proptest! {
         let expected = oracle(&lines, &schedule);
         prop_assert_eq!(&writer.written, &expected, "accepted bytes diverged from the oracle");
         if expected.len() == flattened(&lines).len() {
-            prop_assert_eq!(outcome, Submission::Complete);
+            prop_assert!(matches!(outcome, Submission::Complete));
         } else {
             prop_assert!(matches!(outcome, Submission::Failed {
-                error: io::ErrorKind::WriteZero, ..
-            }), "zero progress must fail with WriteZero");
+                error, ..
+            } if error.kind() == io::ErrorKind::WriteZero), "zero progress must fail with WriteZero");
         }
     }
 }
@@ -180,7 +180,7 @@ fn leading_empty_records_are_complete_on_failure(
 ) {
     let lines = records(&[b"", b"", b"payload"]);
     let mut writer = ScriptedWriter::new(vec![reply]);
-    assert_eq!(
+    assert!(matches!(
         write_vectored_all(&mut writer, &lines),
         Submission::Failed {
             records_written: 2,
@@ -188,9 +188,9 @@ fn leading_empty_records_are_complete_on_failure(
                 record: 2,
                 offset: 0
             },
-            error,
-        }
-    );
+            error: actual,
+        } if actual.kind() == error
+    ));
     assert!(writer.written.is_empty());
 }
 
@@ -209,7 +209,7 @@ fn schedule_boundaries_preserve_the_expected_bytes(
     let outcome = write_vectored_all(&mut writer, &lines);
     assert_eq!(writer.written, expected);
     assert_eq!(oracle(&lines, &schedule), expected);
-    assert_eq!(outcome == Submission::Complete, expected.len() == 6);
+    assert_eq!(matches!(outcome, Submission::Complete), expected.len() == 6);
 }
 
 proptest! {

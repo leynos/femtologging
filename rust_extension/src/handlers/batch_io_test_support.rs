@@ -6,7 +6,7 @@ use std::io::{self, IoSlice, Write};
 use proptest::prelude::*;
 
 /// A scripted writer response.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Reply {
     /// Accept this many bytes from the offered slices.
     Accept(usize),
@@ -14,6 +14,8 @@ pub(super) enum Reply {
     Interrupt,
     /// Report a terminal error of this kind.
     Fail(io::ErrorKind),
+    /// Report a terminal error with an exact message.
+    FailMessage(String),
 }
 
 /// Writer that plays back a fixed response sequence and records each offer.
@@ -50,6 +52,7 @@ impl Write for ScriptedWriter {
             }
             Reply::Interrupt => Err(io::Error::from(io::ErrorKind::Interrupted)),
             Reply::Fail(kind) => Err(io::Error::from(kind)),
+            Reply::FailMessage(message) => Err(io::Error::other(message)),
         }
     }
 
@@ -70,6 +73,7 @@ impl Write for ScriptedWriter {
             }
             Reply::Interrupt => Err(io::Error::from(io::ErrorKind::Interrupted)),
             Reply::Fail(kind) => Err(io::Error::from(kind)),
+            Reply::FailMessage(message) => Err(io::Error::other(message)),
         }
     }
 

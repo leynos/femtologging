@@ -71,7 +71,7 @@ impl Write for RecordingWriter {
         self.calls += 1;
         self.widest_offer = self.widest_offer.max(bufs.len());
         if self.fail_on_call != 0 && self.calls == self.fail_on_call {
-            return Err(io::Error::from(io::ErrorKind::Other));
+            return Err(io::Error::other("disk full"));
         }
         let mut accepted = 0;
         for buf in bufs {
@@ -256,6 +256,11 @@ fn failed_record_is_dropped_and_the_successor_is_written() {
         "the warning must report the dropped share: {}",
         warning.message,
     );
+    assert!(
+        warning.message.contains("disk full"),
+        "the warning must retain the writer's original error detail: {}",
+        warning.message,
+    );
 }
 
 /// A failure inside a multi-record segment reports the dropped share.
@@ -292,6 +297,11 @@ fn a_multi_record_segment_warning_reports_the_dropped_share() {
     assert!(
         warning.message.contains("1 of 3 records dropped"),
         "the warning must report the dropped share: {}",
+        warning.message,
+    );
+    assert!(
+        warning.message.contains("disk full"),
+        "the warning must retain the writer's original error detail: {}",
         warning.message,
     );
 }

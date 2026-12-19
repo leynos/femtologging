@@ -633,10 +633,13 @@ measure actual OS-backed sinks separately.
   environment and reopened file) and `tests/features/handler_batching.feature`
   with pytest-bdd steps. All eight Python cases pass.
 - [x] (2026-12-09) EP-M4 measured improvement and documentation complete.
-  Documentation describes the implemented behaviour (users guide sections for
-  file and stream writes, configuration-design batch-versus-queue distinction,
-  ADR 0004 amendment with measured results, design section 5.4, and the
-  developers-guide partial-progress and benchmark sections).
+  Superseded on 2026-12-16: the whole-plan reassessment found the file arm had
+  used `BufWriter<CountingFile>`, and the production-stack acceptance set
+  failed. EP-M4's file throughput acceptance remains unmet. Documentation
+  describes the implemented behaviour (users guide sections for file and stream
+  writes, configuration-design batch-versus-queue distinction, ADR 0004
+  amendment with measured results, design section 5.4, and the developers-guide
+  partial-progress and benchmark sections).
 
   Method. The preloaded gated case was measured with Criterion (50 samples, 5 s
   measurement) at 256-byte records, capacity 1 versus 64, file flush interval
@@ -1204,14 +1207,16 @@ measure actual OS-backed sinks separately.
       SHA-256
       `30fae90631e319fbc76a002ed36508a25c606a76d6e84108d787e1954d9f7f1b`).
       The two doctests also executed through scrutineer with exit status zero.
-      After measurement, the final lint pass required behaviour-preserving
-      rewrites in diagnostic and benchmark-support code: `condition_at` uses a
-      masked lookup instead of indexing with `%`, both entrypoints write the
-      usage error through `std::io::stderr()` instead of `eprintln!`, the stream
-      drain match guard calls a new `Drained::matches` predicate, and
-      `BlockingWriter`'s test-support fields carry documentation. The accepted
-      block/position range makes the condition sequence identical, and the
-      dataset was not re-collected.
+      After measurement, the final lint and hosted CodeScene gates required
+      behaviour-preserving rewrites in diagnostic and benchmark-support code:
+      `condition_at` uses a masked lookup instead of indexing with `%`, both
+      entrypoints write the usage error through `std::io::stderr()` instead of
+      `eprintln!`, the stream drain match guard calls a new `Drained::matches`
+      predicate, `BlockingWriter`'s test-support fields carry documentation, and
+      `handler_batching_handoff.rs` groups observation context in
+      `ObservationPlan`, shares `collect_sink`, extracts the observation arms,
+      and validates iterated row keys. The accepted block/position range makes
+      the condition sequence identical, and the dataset was not re-collected.
 
       Both benchmark entrypoints built without running them (`cargo bench
       --no-run ... --bench handler_batching --bench handler_batching_single`;
@@ -1263,6 +1268,26 @@ measure actual OS-backed sinks separately.
       evidence is copied under `/tmp/femtologging-234-logs/d1`. No observation
       was omitted or retried.
 
+  18. Assessment and review follow-up repairs (2026-12-19). The CodeRabbit
+      whole-plan assessment at `2895e158` reported the plan incomplete because
+      EP-M4 file acceptance remains unmet, and identified three record
+      corrections and one module-documentation correction. The corrections are
+      applied: ADR 0004 marks the historical `BufWriter<CountingFile>` file
+      results as diagnostic and no longer claims they met production
+      acceptance; the earlier EP-M4 completion entry is marked superseded; the
+      budget totals and area table use 50 code files/7,580 lines, 1
+      configuration file/14 lines, and 5 documentation files/354 lines; and
+      `stream_handler/worker.rs` states the completed-record condition for
+      automatic flushes, explicit-flush segments, and wholly failed segments.
+      The CodeRabbit pre-merge Unit Architecture finding is repaired by
+      retaining the original `io::Error` through `Submission::Failed` and
+      `SegmentOutcome::first_error`; tests assert the message survives into the
+      segment outcome and the file-worker warning. The hosted CodeScene check
+      flagged `handler_batching_handoff.rs`; that diagnostic was refactored into
+      `ObservationPlan`, shared `collect_sink`, extracted observation arms, and
+      iterated row-key validation, scoring 10.0 locally. The collected D1
+      dataset was not re-collected after these behaviour-preserving repairs.
+
 ## Surprises & discoveries
 
 The file receive helper and configuration already exist, but stream receive
@@ -1297,7 +1322,7 @@ sequentially: `make fmt`, `make check-fmt`, `make lint`, `make typecheck`,
 against base `5290d0d6422804a50a84ed1bea2303dc73af6693` with JSON metadata. The
 test gate reported the four Rust lanes, compile-contract tests, doctests, and
 2,738 pytest cases passed (17 skipped, 80 snapshots); `cs delta` reported
-`no-issues-found` for 43 checked files. This passing gate result does not
+`no-issues-found` for 45 checked files. This passing gate result does not
 change the failed throughput result. Diagnostic D1 ran on 2026-12-19 and its
 file primary endpoints failed, so the registered rule stops for design review;
 no measurement decision or acceptance change was made. The roadmap item remains
@@ -1377,11 +1402,12 @@ worker batching (2.3.4)", 615 insertions, the ExecPlan alone). Measuring from
 `22e775fa` gives the same diff as the merge base `5290d0d6` to this head,
 because the approval commit adds only the excluded plan:
 
-- code: 47 files and 6,452 lines. The plan's original 30-file/2,400-line
-  limits are exceeded; the maintainer's 50-file/10,000-line exception covers
-  the measured total.
+- code: 47 files and 6,452 lines at the correction checkpoint; 50 files and
+  7,580 lines after D1 and the review repairs. The plan's original
+  30-file/2,400-line limits are exceeded; the maintainer's 50-file/10,000-line
+  exception covers the measured total, with no code-file headroom remaining.
 - configuration: 1 file and 14 lines, within budget.
-- documentation: 5 files and 348 lines, within budget.
+- documentation: 5 files and 354 lines after the review repairs, within budget.
 
 The reproducible calculation is
 `git diff --numstat 22e775fa HEAD -- . ':(exclude)docs/execplans/**'`.
@@ -1390,9 +1416,8 @@ every other file is code: Rust and Python sources, tests, feature
 specifications, benchmarks, snapshots, and the proptest regression seed. Every
 file is classified exactly once. The totals grew with the follow-up commits:
 37/4,924 code lines at `d7ba53e9`, 39/5,183 at `e6a48939` as the assessment
-measured, and 47/6,452 in the correction checkpoint, chiefly from the one-shot
-hook, exact-content capture, the per-burst checks, the acknowledgement trace,
-and their tests. The earlier 37/4,918 and 5/232 figures did not reproduce under
+measured, 47/6,452 in the correction checkpoint, and 50/7,580 after D1 and the
+review repairs. The earlier 37/4,918 and 5/232 figures did not reproduce under
 the classification and are superseded.
 
 The overrun is recorded rather than silently relaxed, and no file was
@@ -1401,21 +1426,21 @@ multi-framework verification the plan mandates (proptest, rstest-bdd, insta,
 pytest-bdd, syrupy), and the benchmark harness.
 
 **Authorized budget exception (2026-12-14).** The maintainer raised the ceiling
-to 50 code files and 10,000 lines. The measured 47 files/6,452 lines are within
-it with headroom, and the original 30/2,400 figures no longer bind. The
-authorization covers this PR as delivered; it is not a standing change to the
-plan's default tolerances.
+to 50 code files and 10,000 lines. The measured 50 files/7,580 lines after D1
+and the review repairs are within it but leave no code-file headroom, and the
+original 30/2,400 figures no longer bind. The authorization covers this PR as
+delivered; it is not a standing change to the plan's default tolerances.
 
 Where the budget went, by area (additions/deletions from `22e775fa`):
 
 | Area                                | Files | Added | Deleted | Churn |
 | ----------------------------------- | ----- | ----- | ------- | ----- |
-| File batching (`src/handlers`)      | 17    | 2,186 | 279     | 2,465 |
-| Benchmarks                          | 7     | 1,688 | 0       | 1,688 |
-| Stream batch (`src/stream_handler`) | 7     | 1,006 | 36      | 1,042 |
+| File batching (`src/handlers`)      | 18    | 2,473 | 279     | 2,752 |
+| Benchmarks                          | 8     | 2,133 | 0       | 2,133 |
+| Stream batch (`src/stream_handler`) | 8     | 1,402 | 36      | 1,438 |
 | Rust integration tests              | 9     | 800   | 7       | 807   |
 | Python tests and package            | 5     | 419   | 18      | 437   |
-| Documentation                       | 5     | 306   | 41      | 347   |
+| Documentation                       | 5     | 313   | 41      | 354   |
 | Configuration and other source      | 3     | 27    | 0       | 27    |
 
 Production code is about half the spend. The file arm carries the shared
@@ -1562,3 +1587,13 @@ collected dataset unchanged, and the complete repository gate sequence then
 passed on 2026-12-19. The dataset, analysis script, build artefact hashes, gate
 logs, and analysis output are under
 `/home/leynos/.local/state/femtologging/pr721/d1-20261219`.
+
+Revision note (2026-12-19, assessment and review repairs): The CodeRabbit
+whole-plan assessment at `2895e158` kept EP-M4 acceptance open and asked for
+the ADR performance record, budget totals, and stream-worker module
+documentation to be reconciled; those corrections are applied. The pre-merge
+Unit Architecture finding was repaired by retaining the original `io::Error`
+through the batch submission path, and the CodeScene report on the new
+diagnostic was cleared by a behaviour-preserving refactor to local code health
+10.0. The final repository gates passed sequentially again after these repairs,
+and the D1 dataset was not re-collected.

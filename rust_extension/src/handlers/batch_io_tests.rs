@@ -18,7 +18,7 @@ fn complete_write_accepts_every_byte() {
     let lines = records(&[b"a\n", b"bb\n", b"ccc\n"]);
     let mut writer = ScriptedWriter::new(vec![]);
     let outcome = write_vectored_all(&mut writer, &lines);
-    assert_eq!(outcome, Submission::Complete);
+    assert!(matches!(outcome, Submission::Complete));
     assert_eq!(writer.written, flattened(&lines));
 }
 
@@ -27,10 +27,10 @@ fn complete_write_accepts_every_byte() {
 fn all_empty_input_completes_without_writing() {
     let lines = records(&[b"", b"", b""]);
     let mut writer = ScriptedWriter::new(vec![]);
-    assert_eq!(
+    assert!(matches!(
         write_vectored_all(&mut writer, &lines),
         Submission::Complete
-    );
+    ));
     assert!(writer.written.is_empty());
     assert!(writer.offered.is_empty(), "nothing should be offered");
 }
@@ -45,10 +45,10 @@ fn short_writes_do_not_replay_bytes() {
         Reply::Accept(2),
         Reply::Accept(8),
     ]);
-    assert_eq!(
+    assert!(matches!(
         write_vectored_all(&mut writer, &lines),
         Submission::Complete
-    );
+    ));
     assert_eq!(writer.written, b"hello\nworld\n");
 }
 
@@ -57,10 +57,10 @@ fn short_writes_do_not_replay_bytes() {
 fn interruption_is_retried() {
     let lines = records(&[b"first\n", b"second\n"]);
     let mut writer = ScriptedWriter::new(vec![Reply::Interrupt, Reply::Accept(6)]);
-    assert_eq!(
+    assert!(matches!(
         write_vectored_all(&mut writer, &lines),
         Submission::Complete
-    );
+    ));
     assert_eq!(writer.written, flattened(&lines));
     assert_eq!(
         writer.offered.len(),
@@ -75,14 +75,14 @@ fn zero_progress_reports_write_zero() {
     let lines = records(&[b"data\n"]);
     let mut writer = ScriptedWriter::new(vec![Reply::Accept(0)]);
     let outcome = write_vectored_all(&mut writer, &lines);
-    assert_eq!(
+    assert!(matches!(
         outcome,
         Submission::Failed {
             records_written: 0,
             cursor: Cursor::START,
-            error: io::ErrorKind::WriteZero,
-        }
-    );
+            error,
+        } if error.kind() == io::ErrorKind::WriteZero
+    ));
 }
 
 /// A terminal error after a whole record reports that record boundary.
@@ -103,14 +103,17 @@ fn terminal_error_reports_progress(
         .collect();
     let mut writer = ScriptedWriter::new(script);
     let outcome = write_vectored_all(&mut writer, &lines);
-    assert_eq!(
-        outcome,
-        Submission::Failed {
-            records_written,
-            cursor,
-            error: io::ErrorKind::Other,
-        }
-    );
+    let Submission::Failed {
+        records_written: actual,
+        cursor: actual_cursor,
+        error,
+    } = outcome
+    else {
+        panic!("a terminal error must produce a failed submission");
+    };
+    assert_eq!(actual, records_written);
+    assert_eq!(actual_cursor, cursor);
+    assert_eq!(error.kind(), io::ErrorKind::Other);
 }
 
 /// `WouldBlock` is returned rather than spun on.
@@ -121,11 +124,9 @@ fn would_block_is_reported() {
     let outcome = write_vectored_all(&mut writer, &lines);
     assert!(
         matches!(
-            outcome,
-            Submission::Failed {
-                error: io::ErrorKind::WouldBlock,
-                ..
-            }
+            &outcome,
+            Submission::Failed { error, .. }
+                if error.kind() == io::ErrorKind::WouldBlock
         ),
         "a blocked writer must be reported, not retried: {outcome:?}",
     );
@@ -160,10 +161,10 @@ fn large_batches_are_split_into_bounded_offers() {
         .map(|index| format!("line-{index}\n").into_bytes())
         .collect();
     let mut writer = ScriptedWriter::new(vec![]);
-    assert_eq!(
+    assert!(matches!(
         write_vectored_all(&mut writer, &parts),
         Submission::Complete
-    );
+    ));
     assert_eq!(writer.written, flattened(&parts));
     assert!(
         writer
@@ -185,10 +186,10 @@ fn large_batches_are_split_into_bounded_offers() {
 fn scalar_only_writer_is_correct() {
     let lines = records(&[b"one\n", b"two\n", b"three\n"]);
     let mut writer = ScalarWriter::default();
-    assert_eq!(
+    assert!(matches!(
         write_vectored_all(&mut writer, &lines),
         Submission::Complete
-    );
+    ));
     assert_eq!(writer.written, flattened(&lines));
 }
 
@@ -203,10 +204,10 @@ fn prefix_capped_writer_preserves_output(#[case] max_prefix: usize) {
         .collect();
     let byte_count = flattened(&lines).len();
     let mut writer = ScriptedWriter::new(vec![Reply::Accept(max_prefix); byte_count]);
-    assert_eq!(
+    assert!(matches!(
         write_vectored_all(&mut writer, &lines),
         Submission::Complete
-    );
+    ));
     assert_eq!(writer.written, flattened(&lines));
 }
 
@@ -242,4 +243,17 @@ fn advance_moves_across_record_boundaries() {
             offset: 0
         }
     );
+}
+
+/// A terminal error keeps the writer's original message through the segment outcome.
+#[test]
+fn segment_outcome_preserves_the_original_error_message() {
+    let lines = records(&[b"one\n", b"two\n"]);
+    let mut writer = ScriptedWriter::new(vec![Reply::FailMessage("disk full".to_owned())]);
+    let outcome = submit_segment(&mut writer, &lines);
+    let error = outcome
+        .first_error
+        .expect("a failed segment reports its first error");
+    assert_eq!(error.kind(), io::ErrorKind::Other);
+    assert_eq!(error.to_string(), "disk full");
 }
