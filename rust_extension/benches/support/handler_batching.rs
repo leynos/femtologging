@@ -12,23 +12,22 @@
 //! Worker startup, sink creation, record generation, and cleanup all happen
 //! outside the timed region.
 //!
-//! Both arms write to real operating-system sinks, because a counting writer
-//! answers a different question. The file arm uses a `BufWriter<File>` over a
-//! temporary file, with a counting layer beneath the buffer so trait calls and
-//! underlying writes are reported separately: a `BufWriter` coalesces bytes
-//! regardless of how many `write` calls it sees, so fewer trait calls alone
-//! would prove nothing.
+//! These ungated diagnostic workloads write to real operating-system sinks.
+//! Their file arm uses `BufWriter<CountingFile>` over a temporary file, with
+//! counters beneath the buffer so trait calls and underlying writes are
+//! reported separately. Fewer trait calls alone do not prove lower I/O cost.
 //!
-//! The file arm is not fully production-equivalent at capacity 64. `BufWriter`
-//! forwards a vectored write only when the writer beneath it reports
-//! `is_write_vectored`, and the counting layer does not; the buffer therefore
-//! takes its scalar path and issues buffer-sized `write` calls for a whole
-//! segment. Production forwards that segment as one vectored write once it
-//! reaches the buffer capacity. The capacity-one arm is unaffected, because its
-//! submissions stay below that capacity either way. File results at capacity 64
-//! are reported with this divergence recorded, not as production-equivalent
-//! throughput. `is_write_vectored` is nightly-only on the pinned toolchain, so
-//! the benchmark cannot close the gap itself.
+//! The diagnostic file arm is not production-equivalent at capacity 64:
+//! `BufWriter` forwards vectored writes only when the inner writer reports
+//! `is_write_vectored`, which the counting layer does not. Its scalar fallback
+//! changes the write pattern. These results therefore remain diagnostic and
+//! cannot establish production file throughput acceptance.
+//!
+//! The separate gated acceptance workloads in `handler_batching_gated` use
+//! exactly `BufWriter<std::fs::File>` with production append mode and default
+//! buffer capacity. They verify the file through untimed readback after the
+//! worker and writer have been dropped, avoiding instrumentation in the timed
+//! file path.
 //!
 //! The stream arm uses a Unix socket pair with a draining reader thread, so the
 //! writer's `write_vectored` reaches the operating system rather than a stub.

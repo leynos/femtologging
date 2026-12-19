@@ -1211,31 +1211,38 @@ free of record-dependent side effects.
 ### Reproducible handler batching benchmarks
 
 The two entrypoints share `rust_extension/benches/support/handler_batching.rs`
-and register identical benchmark IDs, differing only in the drain capacity
-passed to that support code:
+and register identical IDs at different drain capacities. These ungated
+workloads are diagnostic: the file arm wraps the real file in `CountingFile`,
+whose vectored-write reporting changes `BufWriter`'s capacity-64 path. Do not
+use its file result for production acceptance. The separately registered gated
+workloads in `handler_batching_gated.rs` measure the consumer from release of a
+one-shot `before_receive` gate through the flush acknowledgement. Their file
+arm uses the exact production `BufWriter<std::fs::File>` stack in append mode
+with default buffering; after handler destruction, untimed readback verifies
+the complete file while its temporary directory remains alive. The gated stream
+arm uses an OS-backed socket pair with a concurrent draining reader; joining
+that reader and verifying its output happen outside the measured duration.
+
+For example, compare the gated 256-byte file workload with Criterion's filter
+and a saved baseline:
 
 ```bash
 cargo bench --manifest-path rust_extension/Cargo.toml \
   --no-default-features --features python,test-util \
-  --bench handler_batching_single -- --save-baseline single-pair-1
+  --bench handler_batching_single -- \
+  'handler_batching_file_gated/file/records_256_bytes' \
+  --save-baseline production-file-pair-1
 cargo bench --manifest-path rust_extension/Cargo.toml \
   --no-default-features --features python,test-util \
-  --bench handler_batching -- --baseline single-pair-1
+  --bench handler_batching -- \
+  'handler_batching_file_gated/file/records_256_bytes' \
+  --baseline production-file-pair-1
 ```
 
-The file arm writes through the production `BufWriter<File>` stack over a real
-temporary file, with a counting layer beneath the buffer so wrapper calls and
-underlying writes are reported separately; a `BufWriter` coalesces either way,
-so fewer trait calls alone would not establish fewer system calls. The stream
-arm uses a Unix socket pair with a draining reader thread so `write_vectored`
-reaches the operating system. Both arms assert the exact number of formatted
-bytes outside the timed region, and each sample creates and removes its own
-temporary directory.
-
-Criterion only compares benchmarks registered under the same ID, which is why
-the two entrypoints differ by capacity rather than by name. Alternate the order
-between comparison pairs and keep each pair's output before the next run
-overwrites it.
+Criterion compares matching IDs across the capacity-one and capacity-64
+entrypoints. The gated stream workload has its own ID and should be measured
+and reported separately. Alternate arm order across registered pairs and
+archive each pair's raw output before another run overwrites it.
 
 ### Timed rotation boundary
 

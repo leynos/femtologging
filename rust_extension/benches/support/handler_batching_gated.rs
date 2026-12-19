@@ -15,7 +15,10 @@
 //! exclude receive or format work the other arm pays. Each measured cycle owns
 //! a fresh handler, keeping every cycle's preload symmetric. Worker startup,
 //! sink creation, and record generation stay outside the timed region, as the
-//! plan requires.
+//! plan requires. The file worker owns exactly `BufWriter<std::fs::File>`,
+//! matching production buffer capacity and vectored dispatch. Its append-mode
+//! file is read through a separate handle after timing and handler destruction;
+//! the temporary directory remains alive until verification finishes.
 //!
 //! Both entrypoints register the same IDs, so a saved baseline from capacity 1
 //! compares directly with capacity 64.
@@ -23,7 +26,7 @@
 #![cfg(feature = "test-util")]
 
 use std::{
-    io::BufWriter,
+    io::{BufWriter, Read},
     sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
@@ -32,12 +35,12 @@ use _femtologging_rs::{
     BatchConfig, DefaultFormatter, FemtoFileHandler, FemtoHandlerTrait, FemtoLevel, FemtoLogRecord,
     FemtoStreamHandler, OverflowPolicy, StreamHandlerConfig, TestConfig,
 };
+use cap_std::fs::{File, OpenOptions};
 use criterion::{BenchmarkId, Criterion, Throughput};
 
 use crate::support::{
-    BENCH_LOGGER, Counters, FILE_FLUSH_INTERVAL, MESSAGE_SIZES, QUEUE_CAPACITY,
-    RECORDS_PER_ITERATION, bench_ok, counting_file, drain_reader, expected_bytes, formatted_burst,
-    open_bench_file, payload,
+    BENCH_LOGGER, FILE_FLUSH_INTERVAL, MESSAGE_SIZES, QUEUE_CAPACITY, RECORDS_PER_ITERATION,
+    bench_ok, drain_reader, expected_bytes, formatted_burst, payload,
 };
 
 /// How long a test waits for the worker to reach the gate.
@@ -131,14 +134,11 @@ fn gate_hook(gate: &Arc<Gate>) -> Arc<dyn Fn() + Send + Sync> {
 /// Build a file handler over a capability-created file, held at `gate`.
 fn gated_file_handler(
     gate: &Arc<Gate>,
-    counters: &Counters,
+    file: File,
     interval: usize,
     batch: usize,
 ) -> FemtoFileHandler {
-    let mut config = TestConfig::new(
-        BufWriter::new(counting_file(open_bench_file(), counters)),
-        DefaultFormatter,
-    );
+    let mut config = TestConfig::new(BufWriter::new(file.into_std()), DefaultFormatter);
     config.capacity = QUEUE_CAPACITY;
     config.flush_interval = interval;
     config.overflow_policy = OverflowPolicy::Block;
@@ -260,27 +260,50 @@ struct GatedWorkload<'a> {
     batch_capacity: usize,
 }
 
-/// Build a file sample and a check for exactly one burst's bytes.
-fn file_sample(gate: &Arc<Gate>, counters: &Counters, batch: usize, len: usize) -> Sample {
-    let handler = gated_file_handler(gate, counters, FILE_FLUSH_INTERVAL, batch);
-    let counters = counters.clone();
+/// Open independent append and read handles while retaining the directory.
+fn open_sample_file() -> (File, File, tempfile::TempDir) {
+    let temp = bench_ok(tempfile::tempdir(), "creating the benchmark directory");
+    let dir = bench_ok(
+        cap_std::fs::Dir::open_ambient_dir(temp.path(), cap_std::ambient_authority()),
+        "opening the benchmark directory",
+    );
+    let writer = bench_ok(
+        dir.open_with("batching.log", OpenOptions::new().create(true).append(true)),
+        "opening the benchmark append writer",
+    );
+    let reader = bench_ok(dir.open("batching.log"), "opening the benchmark reader");
+    (writer, reader, temp)
+}
+
+/// Build a file sample with untimed readback after the writer is dropped.
+fn file_sample(gate: &Arc<Gate>, batch: usize, len: usize) -> Sample {
+    let (writer, mut reader, temp) = open_sample_file();
+    let handler = gated_file_handler(gate, writer, FILE_FLUSH_INTERVAL, batch);
     let expected = expected_bytes(1, len);
     let expected_content = formatted_burst(&build_records(len));
     let verify = Box::new(move || {
-        let (writes, bytes, lines) = counters.snapshot();
-        assert_eq!(
-            bytes as u64, expected,
-            "the file must receive exactly one burst's bytes (writes={writes})",
+        let mut content = Vec::new();
+        bench_ok(
+            reader.read_to_end(&mut content),
+            "reading the completed burst",
         );
         assert_eq!(
-            lines as u64, RECORDS_PER_ITERATION as u64,
-            "the file must receive one line per completed record (writes={writes})",
+            content.len() as u64,
+            expected,
+            "the file must receive exactly one burst's bytes",
         );
         assert_eq!(
-            counters.captured(),
-            expected_content,
+            content.iter().filter(|&&byte| byte == b'\n').count(),
+            RECORDS_PER_ITERATION,
+            "the file must receive one line per completed record",
+        );
+        assert_eq!(
+            content, expected_content,
             "the burst must contain exactly the formatted records",
         );
+        // Close both file handles before removing the directory on any platform.
+        drop(reader);
+        drop(temp);
     });
     (Box::new(handler), verify)
 }
@@ -294,10 +317,7 @@ pub fn file_workloads(c: &mut Criterion, batch_capacity: usize) {
             kind: "file",
             batch_capacity,
         },
-        |gate, batch, len| {
-            let counters = Counters::capturing(expected_bytes(1, len) as usize);
-            file_sample(gate, &counters, batch, len)
-        },
+        file_sample,
     );
 }
 

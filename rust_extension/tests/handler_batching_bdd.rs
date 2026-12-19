@@ -13,20 +13,26 @@ use std::time::Duration;
 
 use _femtologging_rs::{
     DefaultFormatter, FemtoFileHandler, FemtoHandlerTrait, FemtoLevel, FemtoLogRecord,
-    OverflowPolicy, TestConfig,
+    HandlerError, OverflowPolicy, TestConfig,
 };
 use rstest::fixture;
 // 0.6.0 exposes the macros from the macro crate rather than re-exporting them
 // at the runtime crate's root.
 use rstest_bdd_macros::{given, scenario, then, when};
 
+#[path = "test_utils/handler_batching_close.rs"]
+mod close;
 #[path = "test_utils/handler_batching_writer.rs"]
 mod writer;
 
+use close::{CloseObservation, probe_queue, wait_for_closed};
 use writer::{Recorder, WriteGate};
 
 /// How long a scenario waits for the worker to reach its startup gate.
 const STARTUP_WAIT: Duration = Duration::from_secs(5);
+
+/// Fill the gated queue completely, so closure probes cannot be accepted.
+const QUEUED_RECORDS: usize = 256;
 
 /// A handler shareable with another thread for a concurrent call.
 type SharedHandler = Arc<FemtoFileHandler>;
@@ -76,12 +82,12 @@ impl World {
         let gate = Arc::new(Barrier::new(2));
         let worker_gate = Arc::clone(&gate);
         let mut config = TestConfig::new(recorder.clone(), DefaultFormatter);
-        config.capacity = 1024;
+        config.capacity = QUEUED_RECORDS;
         config.flush_interval = 0;
         config.overflow_policy = OverflowPolicy::Drop;
         config.before_receive = Some(Arc::new(move || {
             // Hold the worker before its first receive, then signal that it is
-            // about to observe the queue. Once the scenario has started close
+            // about to observe the queue. Once the scenario has observed close
             // and released the gate, that observation is a closed queue, so
             // the signal marks the worker entering shutdown with the tail
             // still queued behind it.
@@ -266,40 +272,86 @@ fn queued_tail(world: &mut World) {
         .expect("the scenario must install a startup gate")
         .recv_timeout(STARTUP_WAIT)
         .expect("the worker must reach its startup gate");
-    for index in 0..256 {
+    for index in 0..QUEUED_RECORDS {
         world.log(&format!("queued-{index:04}"));
     }
 }
 
 #[when("the last sender closes and the writer makes progress")]
 fn close_and_progress(world: &mut World) {
-    let handler = world
-        .handler
-        .take()
-        .expect("the scenario must build a handler");
-    let closer = Arc::clone(&handler);
-    // `close` takes the handler's only sender before it waits, so the queue is
-    // closed as soon as this thread starts. The worker is still held at the
-    // startup gate, so the whole burst remains queued behind it. Dropping the
-    // scenario's own share of the handler keeps the queue closed.
-    let close_thread = thread::spawn(move || {
-        closer.close();
-    });
-    drop(handler);
-    // Release the worker and confirm it leaves the gate, i.e. it is now about
-    // to observe the closed queue with the tail still pending.
+    let closer = world.shared();
+    let close_thread = thread::spawn(move || closer.close());
+    finish_closed_tail(world, close_thread, |_| {});
+}
+
+/// Observe sender removal before allowing the queued tail to drain.
+fn finish_closed_tail(
+    world: &mut World,
+    close_thread: thread::JoinHandle<()>,
+    mut on_observation: impl FnMut(CloseObservation),
+) {
+    let handler = world.shared();
+    let observed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        wait_for_closed(&handler, STARTUP_WAIT, || {
+            on_observation(CloseObservation::Pending);
+        });
+    }));
+    let was_closed = matches!(probe_queue(&handler), Err(HandlerError::Closed));
+    // Let the test release a still-blocked closer for cleanup, but only after
+    // recording whether closure really preceded the worker's release.
+    on_observation(CloseObservation::BeforeDrain);
     world
         .startup_gate
         .as_ref()
         .expect("the scenario must install a startup gate")
         .wait();
-    world
+    let shutdown = world
         .shutdown_entered
         .as_ref()
         .expect("the scenario must observe shutdown")
-        .recv_timeout(STARTUP_WAIT)
-        .expect("the worker must enter shutdown with the tail queued");
-    close_thread.join().expect("the close thread must finish");
+        .recv_timeout(STARTUP_WAIT);
+    // The first close may exhaust its bounded wait while the gate is held.
+    // A second close observes the shared completion after releasing the worker.
+    world.close();
+    let joined = close_thread.join();
+    if let Err(panic) = observed {
+        std::panic::resume_unwind(panic);
+    }
+    shutdown.expect("the worker must enter shutdown with the tail queued");
+    joined.expect("the close thread must finish");
+    assert!(
+        was_closed,
+        "the sender must close before the worker gate opens"
+    );
+}
+
+/// Delaying the closer must leave the queue full and every byte unwritten.
+#[rstest::rstest]
+fn delayed_closer_cannot_release_queued_tail(mut world: World) {
+    queued_tail(&mut world);
+    let closer = world.shared();
+    let (release_tx, release_rx) = mpsc::channel();
+    let close_thread = thread::spawn(move || {
+        if release_rx.recv().is_ok() {
+            closer.close();
+        }
+    });
+    let recorder = world.recorder().clone();
+    let mut release_tx = Some(release_tx);
+    let mut empty_while_pending = false;
+    finish_closed_tail(&mut world, close_thread, |event| {
+        if matches!(event, CloseObservation::Pending) {
+            empty_while_pending = recorder.text().is_empty();
+        }
+        if let Some(release) = release_tx.take() {
+            release.send(()).expect("the closer must remain waiting");
+        }
+    });
+    assert!(
+        empty_while_pending,
+        "the pending queue must remain unwritten"
+    );
+    queued_records_attempted(&mut world);
 }
 
 #[then("all queued records are attempted before worker completion")]

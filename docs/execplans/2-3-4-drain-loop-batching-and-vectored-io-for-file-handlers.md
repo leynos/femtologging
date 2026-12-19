@@ -1,16 +1,26 @@
 # 2.3.4. Implement file and stream worker batching
 
-Status: COMPLETE — EP-M1 to EP-M4 implemented, measured, and documented. The
-pre-registered round-three acceptance set meets the approved criterion: the
-lower bound exceeds zero for both workers in all three valid pairs (file
-+8.70%..+225.02%, stream +179.60%..+355.16%). A prior round-two set passed the
-stream criterion in all three pairs but failed the file lower bound in one of
-three (−20.4%..−3.3%); both sets and their load conditions are recorded in
-Progress, and the round-three set was pre-registered before it was observed.
-The maintainer authorized a budget exception raising the ceiling to 50 files
-and 10,000 lines and authorized the Loom milestone-evidence deviation on
-2026-12-14; both decisions and the budget's composition are recorded under
-Outcomes. Approval was recorded on 2026-11-30 at
+Status: BLOCKED — EP-M1 to EP-M3 are implemented. The 2026-12-16 whole-plan
+assessment reopened EP-M4 file performance acceptance: the earlier gated file
+measurements used `BufWriter<CountingFile>`, whose vectored-write path differs
+from the required production `BufWriter<std::fs::File>` stack. The registered
+production-stack set has now run and failed its throughput criterion; the
+historical file results remain diagnostic, and stream results remain separate
+evidence. The queued-tail synchronization and automatic-flush documentation
+were repaired. On 2026-12-19 the full `make test` gate passed with exit status
+zero in an independent transient systemd user unit: all four Rust test lanes,
+compile-contract tests, doctests, and pytest passed. The correction checkpoint
+is ready to commit and push, but the performance acceptance criterion remains
+unmet; the plan stays blocked pending the registered D1 diagnostic and a design
+or acceptance decision.
+
+The historical round-three measurements reported file +8.70%..+225.02% and
+stream +179.60%..+355.16%. The earlier round-two file failure and both rounds'
+load conditions remain recorded in Progress; neither file set clears the
+production-stack criterion. The maintainer authorized a budget exception
+raising the ceiling to 50 files and 10,000 lines and authorized the Loom
+milestone-evidence deviation on 2026-12-14; both decisions and the budget's
+composition are recorded under Outcomes. Approval was recorded on 2026-11-30 at
 `fde6952c21e4d07366b1bc15b09cdce72b530642`.
 
 Branch: `2-3-4-drain-loop-batching-and-vectored-io-for-file-handlers`.
@@ -925,6 +935,259 @@ measure actual OS-backed sinks separately.
       The only pytest warning is the existing fork deprecation warning in
       `test_logger_fork_dispatch.py`.
 
+  16. Whole-plan reassessment (2026-12-16). CodeRabbit response
+      `7774556317` supersedes its earlier complete verdict. The replacement
+      gated file sink uses the exact production `BufWriter<std::fs::File>`
+      stack, append mode, default buffering, and untimed full-file readback;
+      counting writers remain diagnostic controls. The queued-tail BDD scenario
+      now observes sender removal before releasing its worker, and the
+      automatic-flush descriptions require at least one completed record. The
+      roadmap entry remains open because the registered production-stack
+      acceptance set failed.
+
+      The replacement acceptance set was registered before results were
+      observed and has now completed:
+      `production-20261216-01`, `-02`, and `-03`, using single-first,
+      batched-first, and single-first order respectively. Each pair measures
+      both gated 256-byte workloads, with capacities 1 and 64, file flush
+      interval 64, 50 Criterion samples, two seconds of warm-up, and five
+      seconds of measurement. Both executables were built once and identified
+      from Cargo's build output, with source and executable hashes recorded.
+      No compilation or other candidate gate ran during measurement. The normal
+      filesystem, CPU, OS, toolchain, and load before and after each arm were
+      recorded. Each pair's raw samples, baseline, and change estimates were
+      archived before another pair could overwrite them.
+
+      Acceptance required a strictly positive lower confidence bound for
+      throughput improvement in both workloads in all three pairs. Non-zero
+      process exits, missing samples, and output mismatches would invalidate the
+      set; a negative or overlapping interval is a failed result, not a reason
+      to discard a pair. Load was recorded without retrospective filtering.
+      All attempts remain evidence. Any further set requires a recorded
+      diagnosis and a new registration; the current set is not repeated until
+      favourable. Results and the subsequent syscall-count diagnostic are
+      recorded under Outcomes.
+
+      The shutdown regression now holds its closer until the closure wait
+      itself observes `QueueFull`. An independent probe records `Closed`
+      immediately before worker release. The fallback release and thread joins
+      run before the assertion, so a removed wait fails without leaving a
+      blocked worker behind. The initial precondition-only delayed-closer test
+      was strengthened after inspection showed it could miss the old race.
+      A no-op mutation of this closure wait compiled, then the focused
+      `delayed_closer_cannot_release_queued_tail` test exited 101 at the
+      independent sender-closed assertion. Restoring the helper byte-for-byte
+      (SHA-256 `a329379b3d5e91716477ea7a9d7045b3479858f8fd1e3f608ec1de2d37751df9`)
+      made the same test pass (1 passed, 3 filtered). Source and status were
+      restored; these were the only two runs. Receipts are in
+      `/tmp/femto721-delayed-close-mutation-syxq611m/`.
+
+      Checkpoint validation on 2026-12-16: formatting and format checks passed.
+      The sequential `make test TEST_THREADS=1` run was terminated with exit
+      143 during the tracing-enabled compile-time contract tests, after all
+      four Rust unit lanes passed. No assertion failure was observed. The
+      output log remains
+      `/tmp/test-femtologging-2-3-4-drain-loop-batching-and-vectored-io-for-file-handlers-checkpoint-final.out`.
+      No candidate descendants remained after termination. This incomplete run
+      is not a passing gate. The full `make test TEST_THREADS=1` target was
+      retried once with a retained receipt; that retry was also terminated with
+      exit 143. Session 93878 ended during the tracing-enabled UI tests, and
+      session 41700 ended at the baseline compile-fail test
+      `unused_socket_http_setters.rs`. Neither run reported an assertion
+      failure. The retry's formatter and format-check receipts passed, the Rust
+      lint prerequisites exited zero, and its baseline unit tests reported
+      1,512 passed and 6 ignored before termination. The later nested trybuild
+      one-test success does not make the top-level test target pass.
+
+      The retry receipt is
+      `/tmp/test-femtologging-2-3-4-drain-loop-batching-and-vectored-io-for-file-handlers-checkpoint-retry1.status`;
+      the diagnosis is preserved in `/tmp/femto721-test-sigterm-diagnosis.txt`.
+      No candidate descendants remain. The build supervisor was healthy at 4/4
+      slots, and the available evidence does not attribute the earlier
+      termination to the queue or OOM.
+
+      Gate stabilization and passing run (2026-12-19). Journal evidence shows
+      `lody-daemon.service` stopping at 02:59:11 CET on 2026-12-19 and systemd
+      killing its service cgroup at 03:01:07 CET, which terminated the session
+      shell and its background test job; a pressure-mode `rust-cleanup.service`
+      sweep then deleted the idle `rust_extension/target` at 03:11:20 CET.
+      Running the gate in an independent transient user service
+      (`systemd-run --user --unit=...`) moved it out of that cgroup and kept a
+      live cargo process owning the target, so a sweep protected it.
+
+      The first detached run started at 2026-12-19T03:46:14+01:00 and stopped
+      in the `--features python` lane at `Makefile:396`: one pre-existing
+      `http_handler::tests::drain::records_left_at_the_deadline_are_discarded_and_counted`
+      test failed at `drain_tests.rs:320`. Its captured log showed shutdown
+      retries failing fast with `Connection refused` instead of a discard-count
+      warning; the branch does not modify `http_handler`. The focused test
+      passed 5/5 in isolation and the full `--features python` lib rerun passed
+      (1,512 passed, 6 ignored). Log:
+      `/home/leynos/.local/state/femtologging/pr721/run-20261219-0245/make-test-run1-failed-flake.out`
+      (SHA-256
+      `eb891c62fd92b2c60a5e3177442a90d371f47db0ce6b7a0b51f7133a55e09b91`).
+
+      The full rerun started at 2026-12-19T05:34:12+01:00 and completed with
+      `make test` exit status zero (log modified 2026-12-19T07:04:16+01:00).
+      All prerequisites passed: `check-build-tools`, `build` (including the
+      maturin extension build), `makeutil`, eight `lint-rust-clippy` feature
+      lanes, and `loom-runner-test`. The recipe's locked fetch, formatter check,
+      all four `cargo test` feature lanes (unit, integration, compile-contract,
+      and doctests), and pytest all passed: 116 `test result: ok` blocks with
+      zero failures, and pytest reported 2,738 passed, 17 skipped, 80 snapshots
+      passed, and the existing one warning. Log:
+      `/home/leynos/.local/state/femtologging/pr721/run-20261219-0430/make-test.out`
+      (SHA-256
+      `456e0a2321839c394113fcf9309574a33968d335977bf3b5dfbf6b6d56b93f68`),
+      receipt:
+      `/home/leynos/.local/state/femtologging/pr721/run-20261219-0430/make-test.status`
+      (`state=passed`, `command_status=0`; the wrapper omitted the `end` field,
+      so the log mtime supplies the end time). Independent formatter, format
+      check, type check, lint, Markdown lint, Mermaid, and CodeScene receipts
+      also exist on this same source; documentation gates are re-run after this
+      plan update.
+
+      The publication gate is complete. The correction checkpoint may be
+      committed and pushed; D1 may then begin. The performance acceptance
+      criterion remains unmet.
+
+  17. Diagnostic D1: flush-handoff investigation. No D1 code or data exists.
+
+      Revision 1 (superseded, unexecuted history). The first proposal compared
+      the current public-flush caller with a prepared flush in 32 blocks per
+      sink and four conditions per block: current/capacity-1,
+      prepared/capacity-1, current/capacity-64, prepared/capacity-64. It rotated
+      the condition order and collected 256 bursts with no warm-up. It
+      bootstrapped paired current-minus-prepared latency effects for both
+      capacities and sinks, requiring positive lower confidence bounds and
+      prepared IQR no greater than half current IQR in all four conditions.
+      This all-four-IQR proposal was never implemented or measured; revision 2
+      below supersedes it and narrows the primary variance hypothesis to file.
+
+      Revision 2 (current D1 registration, 2026-12-16). Two independent
+      reviewers selected this protocol before implementation or data
+      collection. Decide method validity from source review and correctness
+      before inspecting timing: a favourable gain cannot excuse a changed
+      boundary, and a null gain cannot justify changing the method. The
+      diagnostic tests whether combined harness overhead obscures the file
+      batching effect. It includes flush admission timing, deadline/setup work,
+      caller scheduling, and acknowledgement forwarding; it cannot attribute
+      the effect to scheduling alone. EP-M4 is unchanged.
+
+      Implementation boundary. Exactly three code files are newly touched
+      relative to the approved-plan baseline: `rust_extension/src/handlers/file/flush.rs`,
+      `rust_extension/src/stream_handler/prepared_flush.rs`, and
+      `rust_extension/benches/support/handler_batching_handoff.rs` (47 to 50
+      code files). Existing benchmark entrypoints, shared support, and module
+      declarations may also be modified; add no fourth newly touched file.
+      Move the gate into already changed shared support as needed; keep every
+      file under 400 lines. Add test-only `prepare_flush_for_test` seams for
+      file and stream handlers, guarded by
+      `cfg(all(any(test, feature = "test-util"), not(loom)))`. Each returns a
+      `Result` containing an opaque waiter
+      (`FnOnce(Duration) -> io::Result<()> + Send + 'static + use<>`) or a
+      `HandlerError`, and enqueues the same production `Flush` command. Use
+      `try_send`; map a full queue to `QueueFull` and a disconnected or absent
+      sender to `Closed`. The stream seam must take pending drops into the
+      command and restore them if admission fails. Keep the current public-flush
+      caller, acknowledgement forwarding, and normal worker path unchanged.
+      Add no production hook, production API, benchmark target, dependency, or fourth
+      newly touched code file.
+
+      Before collecting data, add `rstest` coverage for admission errors,
+      acknowledgement errors and waiter lifetime; exercise FIFO order with an
+      actual worker. Add a small `proptest` for stream pending-drop transfer and
+      restoration across counts and admission outcomes, retaining existing FIFO
+      properties. Both new file and stream Rustdoc examples must execute through
+      scrutineer with this command:
+
+      ```bash
+      cargo test --manifest-path rust_extension/Cargo.toml --no-default-features \
+        --features python,test-util --doc prepare_flush_for_test -- \
+        --test-threads=1
+      ```
+
+      Build both existing benchmark entrypoints without running them and record
+      Cargo JSON artefact paths and executable hashes. Both may expose the same
+      diagnostic mode, but invoke only the Cargo-JSON-pinned batched executable.
+      First pass the diagnostic flag plus an extra CLI argument and verify that
+      argument validation fails before creating handlers or emitting an
+      observation. Then make exactly one data-collection invocation with
+      `--diagnose-flush-handoff`. Do not compile or run another candidate gate
+      during measurement. Run the final repository gates sequentially after
+      implementation and measurement.
+
+      Collection boundary. There are exactly 256 observations, with no warm-up
+      bursts. Collect the file sink first, then the stream sink; each has 32
+      blocks with four conditions per block in the order current/capacity-1,
+      prepared/capacity-1, current/capacity-64, prepared/capacity-64, rotated
+      left by block index modulo four. Preload 256 records with a 256-byte
+      message payload before opening the worker gate. Use queue capacity 4096,
+      capacities 1 and 64, and file flush interval 64. In prepared mode, queue
+      the same production `Flush` command after the records while the worker is
+      gated, then time gate release to its direct worker acknowledgement.
+      Current mode retains the existing public-flush caller and acknowledgement
+      forwarding. Both modes use the same production worker path and exact
+      output checks. Time from gate release to the corresponding acknowledgement
+      and record output-verification status for every observation.
+
+      Emit one JSON row per observation with `sink`, `block`, `position`,
+      `mode`, `capacity`, `elapsed_ns`, `ack_status`, and `output_status`.
+      Position is the condition's 0–3 index after that block's rotation;
+      `output_status` records exact formatted-byte and order verification.
+      Before computing statistics, validate the row schema, count of 256,
+      expected order, uniqueness, complete sink/block/position/mode/capacity
+      coverage, and successful acknowledgement and output status. Any schema
+      or status failure, missing or duplicate row, admission failure, timeout,
+      failed flush, or output mismatch makes the dataset incomplete. Never omit
+      an observation or retry until results are favourable.
+
+      Both native acknowledgement timeouts are one second. The prepared waiter
+      caps its supplied budget at that native limit and checks the deadline
+      after receiving the acknowledgement; pass it one second. Preparation is
+      outside that budget. Preserve the existing 30-second outer gate-arrival
+      and forwarded-result guards.
+
+      Statistics. Compute the median of the 32 within-block latency differences
+      (current minus prepared) for each sink and capacity; do not subtract the
+      two condition medians. Use inclusive percentile 95% bootstrap intervals
+      with linear quantiles at `(n - 1) * p`. For IQR use the same linear
+      interpolation at the 25th and 75th percentiles. There is no epsilon: if
+      current IQR is zero, prepared IQR must also be zero.
+
+      Use Python `random.Random(0x234D1)`, seeded once, and record the Python
+      version and analysis-script hash. In this order — file/capacity-1,
+      file/capacity-64, stream/capacity-1, stream/capacity-64 — draw exactly
+      10,000 resamples of 32 block indices with `randrange(32)` for each paired
+      handoff effect, retaining current/prepared pairing. Use the same RNG
+      stream afterwards for 10,000 resamples of the prepared-file capacity
+      effect, `median(prepared_capacity1[i] / prepared_capacity64[i] - 1)`.
+      This ratio is diagnostic only; it cannot substitute for EP-M4 throughput
+      acceptance.
+
+      Decision rule. Both file capacities are joint primary endpoints: each
+      current-minus-prepared latency interval must have a positive lower bound,
+      and each prepared IQR must be at most half its current IQR. If either
+      primary endpoint fails or is inconclusive, stop for design review. Stream
+      observations, estimates and IQRs are mandatory controls. Stream capacity
+      one retains 256 kernel writes and reader activity, so its variance floor
+      may persist after handoff removal; do not require its IQR to halve or
+      claim cross-sink variance reduction. A confidently negative stream effect
+      (upper interval bound below zero) triggers method review before acceptance
+      progression, but alone does not invalidate a source-correct boundary or
+      erase file support. Null stream effects or unchanged stream IQRs do not
+      falsify the file hypothesis.
+
+      If both file-primary endpoints pass but the prepared-file capacity effect
+      is null or negative, run the bounded CPU/allocation profile. If both
+      primary endpoints and the prepared-file effect's lower confidence bound
+      are positive, record a measurement decision before considering a
+      separately registered acceptance set. That set must retain EP-M4's
+      criterion: positive lower throughput bounds for both file and stream
+      workloads in all three pairs. A stream method review takes precedence if
+      its handoff effect is confidently negative. Acceptance, workload, public
+      API, lifecycle, or budget changes still require maintainer authorization.
+
 ## Surprises & discoveries
 
 The file receive helper and configuration already exist, but stream receive
@@ -941,33 +1204,73 @@ The community review covered Pandalump (architecture), Wafflecat
 (performance), and Dinolump (maintainability). The review clarified
 error-boundary progress and prefix flushing, constrained rotation permission
 and formatting storage, bound benchmarks to production buffering, selected
-paired baseline commands, and added actual Loom execution. All identified
-design findings were incorporated. The retained trade-off is unchanged default
-file flushing versus larger gains at explicitly configured intervals.
+paired baseline commands, and added actual Loom execution. The later whole-plan
+reassessment found that the original file benchmark wrapper changed vectored
+write behaviour; that result is now retained as diagnostic evidence only. The
+default file flush interval remains unchanged, and production throughput impact
+at other intervals remains unestablished by the failed registered set.
 
-Planning has identified the implementation gap, explicit ADR amendment,
-verification obligations, and measurable completion criteria. No
-implementation, performance gain, or feature completion has been claimed.
-Record review resolutions, validation evidence, and milestone outcomes here as
-they occur.
-
-Implementation of EP-M1 to EP-M4 is complete and pushed. Their evidence is
-recorded in Progress.
+At planning time, the implementation gap, explicit ADR amendment, verification
+obligations, and measurable completion criteria were recorded before code
+changes began. EP-M1 to EP-M4 implementation commits were pushed, but EP-M4
+performance acceptance was reopened and the production-stack set failed. The
+correction checkpoint's earlier `make test` attempts ended with exit 143; on
+2026-12-19 the full `make test` gate passed in an independent transient systemd
+user unit, with the four Rust lanes, compile-contract tests, doctests, and
+2,738 pytest cases passed (17 skipped, 80 snapshots). This passing test gate
+does not change the failed throughput result. Independent `make typecheck` and
+`make lint` runs passed with command and log-capture exit status zero; the lint
+run completed on 2026-12-17. The roadmap item remains open. Recovery patches,
+test logs, exit receipts, and benchmark evidence are retained outside `/tmp` at
+`/home/leynos/.local/state/femtologging/pr721/checkpoint-20261216`.
 
 Design review of the file measurement (2026-12-08): under the declared workload
-the file worker owns a `BufWriter<File>` whose 8 KiB buffer already coalesces
-small writes, so capacity one already issues about one kernel write per 8 KiB
-and capacity 64 issues about one `writev` per 17 KiB segment. System-call
-counts are the same order; batching saves worker dispatch, not I/O. The stream
-worker has no such buffer, so each record at capacity one is a kernel write and
-the gain is large. The corrected gated harness, which holds the worker before
-its first receive and verifies each cycle's exact bytes and record count,
-confirms both: the pre-registered round-three acceptance set shows a file gain
-of +8.7% to +225.0% and a stream gain of +179.6% to +355.2% across its three
-valid pairs. A prior round-two set at lower load measured file +4.9% to +14.8%
-in two pairs and −20.4% to −3.3% in one, and stream +162.1% to +251.6%; it is
-retained as evidence that the file effect is load-sensitive, not as the
-acceptance set.
+the production file worker owns a `BufWriter<File>` whose 8 KiB buffer already
+coalesces small writes, while the stream worker has no such buffer. The
+2026-12-10 gated benchmark held each worker before its first receive and
+verified each cycle's exact bytes and record count. Its historical stream
+results remain separate evidence: the round-three set measured +179.6% to
++355.2% across three pairs. The file arm used `BufWriter<CountingFile>`, whose
+vectored-write path differs from production `BufWriter<std::fs::File>`; its
+reported +8.7% to +225.0% is diagnostic evidence, not production acceptance.
+The earlier lower-load file results (+4.9% to +14.8% in two pairs and −20.4% to
+−3.3% in one) are diagnostic for the same reason.
+
+The registered production-stack set ran on 2026-12-16 with 256-byte records,
+capacities 1 and 64, file flush interval 64, 50 Criterion samples, and the
+pre-registered alternating arm order. Each cell below gives the throughput
+improvement 95% confidence interval and point estimate; every registered pair
+is retained, including pair 03's high-load run, with no load-based exclusion.
+
+| Pair                     | Order         | File 95% CI (point)          | Stream 95% CI (point)           | Result |
+| ------------------------ | ------------- | ---------------------------- | ------------------------------- | ------ |
+| `production-20261216-01` | Single first  | −7.78% to +7.07% (+0.54%)    | +204.03% to +225.85% (+214.79%) | Fail   |
+| `production-20261216-02` | Batched first | −1.17% to +15.20% (+5.02%)   | +221.48% to +236.62% (+229.15%) | Fail   |
+| `production-20261216-03` | Single first  | −90.79% to −88.99% (−89.99%) | −71.44% to −66.52% (−69.20%)    | Fail   |
+
+All three production file intervals have non-positive lower bounds; stream
+pairs 01 and 02 pass, while pair 03 fails. Thus the registered set does not
+meet the requirement for positive lower bounds in both workloads for all three
+pairs. Summary and raw evidence are in
+`/tmp/femto234-production-bench-FnJ1Ea/summary.md` and
+`/tmp/femto234-production-bench-FnJ1Ea/public-evidence.json`. The public
+evidence SHA-256 is
+`ab6fbbd257084d60dfe20b821ad4b71ab47ffaf862aa3f41fa08e772a0745b24`; source and
+executable hash manifests are in that directory's `build/` subdirectory.
+`metadata-correction.json` records that the metadata renamed `files_per_sample`
+to `files_per_iteration` and captured the actual pre-checkpoint HEAD with
+`working_tree_candidate=true`; no observations, estimates, or results changed.
+The original `public-evidence-before-metadata-fix.json` remains beside
+`metadata-correction.json` for comparison.
+
+A subsequent bounded `strace` diagnostic of the production file workload saw 12
+`write` calls for capacity one and 4 `writev` calls for capacity 64, with
+69,120 accepted bytes in each arm. The diagnostic confirms the syscall shape,
+not a throughput improvement; results and executable hashes are in
+`/tmp/femto721-production-file-strace-ybe5v_9x/results.json`, with the call
+summary in `sink-syscall-summary.json`. The registered performance criterion
+remains unmet, so the plan stays in progress and the roadmap item stays
+unchecked.
 
 The pre-correction acceptance set (one file pass, two failures) and the
 16-record segment experiment below are retained as history. The former was
@@ -989,11 +1292,11 @@ worker batching (2.3.4)", 615 insertions, the ExecPlan alone). Measuring from
 `22e775fa` gives the same diff as the merge base `5290d0d6` to this head,
 because the approval commit adds only the excluded plan:
 
-- code: 46 files and 6,340 lines. The plan's original 30-file/2,400-line
+- code: 47 files and 6,452 lines. The plan's original 30-file/2,400-line
   limits are exceeded; the maintainer's 50-file/10,000-line exception covers
   the measured total.
 - configuration: 1 file and 14 lines, within budget.
-- documentation: 6 files and 327 lines, within budget.
+- documentation: 5 files and 348 lines, within budget.
 
 The reproducible calculation is
 `git diff --numstat 22e775fa HEAD -- . ':(exclude)docs/execplans/**'`.
@@ -1002,10 +1305,10 @@ every other file is code: Rust and Python sources, tests, feature
 specifications, benchmarks, snapshots, and the proptest regression seed. Every
 file is classified exactly once. The totals grew with the follow-up commits:
 37/4,924 code lines at `d7ba53e9`, 39/5,183 at `e6a48939` as the assessment
-measured, and 46/6,340 at this head, chiefly from the one-shot hook,
-exact-content capture, the per-burst checks, the acknowledgement trace, and
-their tests. The earlier 37/4,918 and 5/232 figures did not reproduce under the
-classification and are superseded.
+measured, and 47/6,452 in the correction checkpoint, chiefly from the one-shot
+hook, exact-content capture, the per-burst checks, the acknowledgement trace,
+and their tests. The earlier 37/4,918 and 5/232 figures did not reproduce under
+the classification and are superseded.
 
 The overrun is recorded rather than silently relaxed, and no file was
 reclassified to fit. It comes from the two workers' shared helpers, the
@@ -1013,7 +1316,7 @@ multi-framework verification the plan mandates (proptest, rstest-bdd, insta,
 pytest-bdd, syrupy), and the benchmark harness.
 
 **Authorized budget exception (2026-12-14).** The maintainer raised the ceiling
-to 50 code files and 10,000 lines. The measured 46 files/6,340 lines are within
+to 50 code files and 10,000 lines. The measured 47 files/6,452 lines are within
 it with headroom, and the original 30/2,400 figures no longer bind. The
 authorization covers this PR as delivered; it is not a standing change to the
 plan's default tolerances.
@@ -1023,11 +1326,11 @@ Where the budget went, by area (additions/deletions from `22e775fa`):
 | Area                                | Files | Added | Deleted | Churn |
 | ----------------------------------- | ----- | ----- | ------- | ----- |
 | File batching (`src/handlers`)      | 17    | 2,186 | 279     | 2,465 |
-| Benchmarks                          | 7     | 1,669 | 0       | 1,669 |
+| Benchmarks                          | 7     | 1,688 | 0       | 1,688 |
 | Stream batch (`src/stream_handler`) | 7     | 1,006 | 36      | 1,042 |
-| Rust integration tests              | 8     | 707   | 7       | 714   |
+| Rust integration tests              | 9     | 800   | 7       | 807   |
 | Python tests and package            | 5     | 419   | 18      | 437   |
-| Documentation                       | 6     | 285   | 42      | 327   |
+| Documentation                       | 5     | 306   | 41      | 347   |
 | Configuration and other source      | 3     | 27    | 0       | 27    |
 
 Production code is about half the spend. The file arm carries the shared
@@ -1148,3 +1451,18 @@ doctests. All 21 vectored-prototype cases passed, including the property test.
 Python reported 2,588 passed, 17 skipped, and 72 snapshots passed, with one
 multi-threaded `fork()` deprecation warning in the existing fork-dispatch test.
 Performance acceptance and roadmap completion remain open.
+
+Revision note (2026-12-16, diagnostic D1 revision 2): Two independent reviewers
+selected the file-primary handoff protocol before implementation or data
+collection. Revision 1's all-four-IQR proposal remains explicitly unexecuted
+history. Revision 2 separates source-and-correctness method validity from
+timing outcomes, narrows the IQR hypothesis to both file capacities, and
+retains stream measurements as controls. It does not change EP-M4's acceptance
+criterion. D1 remains unimplemented and unrun.
+
+Revision note (2026-12-19, gate stabilization): The correction checkpoint's full
+`make test` gate passed with exit status zero in an independent transient
+systemd user unit, after a pressure-mode cleanup sweep and a lody-daemon
+service-cgroup termination had interrupted earlier runs. The checkpoint may be
+committed and pushed; D1 may begin afterwards. EP-M4's performance acceptance
+remains unmet.

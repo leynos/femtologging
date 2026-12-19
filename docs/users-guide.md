@@ -675,25 +675,26 @@ default is one second. It limits both calls that wait for the worker:
   worker to write what is already queued. If the time runs out, `close()`
   returns anyway and the worker goes on writing to the stream in the background.
 
-The stream worker also groups records that are already queued when it wakes and
-submits them with one vectored write. This changes when a record becomes
-visible, not what is written: output keeps logging order and the exact bytes
-each record always produced. A batch is cut at every `flush()` request, so an
-acknowledged flush follows the submission attempt of every record logged before
-it, and a run of records with no flush between them is followed by an automatic
-flush once the segment or command batch that collected it completes. A long run
-can therefore span more than one automatic flush. The acknowledgement covers
-those attempts and the flush result, not delivery of every record: a record the
-sink rejects is dropped with a warning that reports how many of the submitted
-records were dropped, and the flush can still succeed. If the sink accepts part
-of a record before failing, that accepted prefix stays in the output; the
-worker drops the rest of that record and continues with the next one, so the
-whole rejected record is not necessarily absent. That means a record may wait
-until the drain that collected it submits the whole group, rather than being
-flushed on its own. A lone record is unaffected: the worker only groups what is
-already waiting when it wakes, so light traffic still writes each record as it
-arrives. `close()` returns `None` in both cases, so the result does not show
-which happened.
+The stream worker groups records that are already queued when it wakes and
+submits them with vectored I/O. A short write may require multiple vectored
+write calls to finish a segment. This changes when a record becomes visible,
+not what is written: output keeps logging order and the exact bytes each record
+always produced. A batch is cut at every `flush()` request, so an acknowledged
+flush follows the submission attempt of every record logged before it. Each
+segment is automatically flushed after submission only if at least one record
+completed. A wholly failed segment therefore causes no automatic flush, while
+an explicit `flush()` command is still attempted. A long run can span more than
+one automatic flush. The acknowledgement covers those attempts and the flush
+result, not delivery of every record: a record the sink rejects is dropped with
+a warning that reports how many of the submitted records were dropped, and the
+flush can still succeed. If the sink accepts part of a record before failing,
+that accepted prefix stays in the output; the worker drops the rest of that
+record and continues with the next one, so the whole rejected record is not
+necessarily absent. That means a record may wait until the drain that collected
+it submits the whole group, rather than being flushed on its own. A lone record
+is unaffected: the worker only groups what is already waiting when it wakes, so
+light traffic still writes each record as it arrives. `close()` returns `None`
+in both cases, so the result does not show which happened.
 
 Both calls release the GIL while they wait, so a Python formatter can finish
 its work on the worker thread.
@@ -725,16 +726,15 @@ appends to `path`, creating it if needed. `flush_interval` counts _records_,
 not seconds: the worker flushes the file after that many completed writes.
 
 The worker groups records that are already queued when it wakes and submits
-them with one vectored write, so a burst costs fewer write calls than a
-record-at-a-time loop whenever the flush interval and segment bounds allow more
-than one record in a submission. The default `flush_interval=1` cuts a segment
-at every completed record, so the gain there is small; raise the interval to
-let a burst share a submission. The grouping changes neither the recorded bytes
-nor the flush points: every successfully written record appears once, in
-logging order, with the trailing newline it always had, and a periodic flush
-still occurs after exactly `flush_interval` completed records. A write that
-accepts part of a record and then fails leaves that fragment in the file; the
-worker drops the rest of the record and appends the next one after the
+them with vectored I/O. A short write may require additional vectored write
+calls to finish a segment. `flush_interval=1` cuts a segment at every completed
+record; a larger interval lets multiple records already queued in a drain share
+submissions, subject to the segment bounds. The grouping changes neither the
+recorded bytes nor the flush points: every successfully written record appears
+once in logging order, with the trailing newline it always had. A periodic
+flush still occurs after exactly `flush_interval` completed records. A write
+that accepts part of a record and then fails leaves that fragment in the file;
+the worker drops the rest of the record and appends the next one after the
 fragment, so that one record may appear only in part. No delay is added to a
 lone record: the grouping only collects what is already waiting.
 

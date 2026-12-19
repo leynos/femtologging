@@ -1052,20 +1052,35 @@ A file rotation strategy that inspects each record keeps the per-record path:
 `RotationStrategy::groups_records()` defaults to `false`, and only `NoRotation`
 opts into grouped submission. Periodic file flushing still counts completed
 records, so the flush points are identical to the per-record path. The stream
-handler makes each nonempty segment visible with one automatic flush, which
-means a record may wait until the drain that collected it submits the segment.
-HTTP, socket, and logger-dispatch batching remain separate roadmap items.
+handler automatically flushes a submitted segment only when at least one record
+completed. A wholly failed segment causes no automatic flush, though an
+explicit flush command is still attempted. This means a record may wait until
+the drain that collected it submits the segment. HTTP, socket, and
+logger-dispatch batching remain separate roadmap items.
 
-Measured on 2026-12-10 with the preloaded gated benchmark (256-byte records,
-capacity 64 against 1, file interval 64, 50 Criterion samples, a one-shot
-before-receive gate, and exact-content checks), the lower bound of the
-throughput improvement exceeded zero for both workers in each of three valid
-pairs: file +8.7% to +225.0% and stream +179.6% to +355.2%. The file gain is
-load-sensitive; an earlier set at lower load measured +4.9% to +14.8% in two
-pairs and −20.4% to −3.3% in one, because the capacity-one arm's per-record
-receive reacts more strongly to host state. The stream gain is larger because
-each record otherwise costs a kernel write; the file gain is limited by the
-`BufWriter` already coalescing kernel writes.
+Historical measurements from 2026-12-10 used the preloaded gated benchmark
+(256-byte records, capacity 64 against 1, file interval 64, 50 Criterion
+samples, a one-shot before-receive gate, and exact-content checks). Its stream
+results remain separate evidence: the round-three lower confidence bound was
+positive in all three pairs, with gains of +179.6% to +355.2%. The file arm used
+`BufWriter<CountingFile>`, whose vectored-write path differs from the required
+production `BufWriter<std::fs::File>` stack. Its reported +8.7% to +225.0% is
+diagnostic evidence only; the earlier lower-load file results (+4.9% to +14.8%
+in two pairs and −20.4% to −3.3% in one) are diagnostic for the same reason.
+
+The registered production-stack set on 2026-12-16 failed acceptance. The file
+95% confidence intervals (point estimates) for pairs 01–03 were −7.78% to
++7.07% (+0.54%), −1.17% to +15.20% (+5.02%), and −90.79% to −88.99% (−89.99%).
+Stream intervals were +204.03% to +225.85% (+214.79%), +221.48% to +236.62%
+(+229.15%), and −71.44% to −66.52% (−69.20%). All registered pairs are retained
+without load-based exclusion. File lower bounds were non-positive in all three;
+the first two stream pairs passed and the third failed. The set did not meet
+the criterion requiring positive lower bounds in both workloads for all pairs.
+The summary and raw evidence are recorded in the ExecPlan.
+
+A later bounded `strace` diagnostic observed 12 `write` calls for capacity one
+and 4 `writev` calls for capacity 64, with 69,120 accepted bytes in each arm.
+This confirms the syscall pattern but does not establish throughput improvement.
 
 Dynamic filtering, while a desirable feature for operational flexibility, also
 has performance implications. If filters are complex or numerous, evaluating
