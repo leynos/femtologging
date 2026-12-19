@@ -4,15 +4,16 @@ Status: BLOCKED — EP-M1 to EP-M3 are implemented. The 2026-12-16 whole-plan
 assessment reopened EP-M4 file performance acceptance: the earlier gated file
 measurements used `BufWriter<CountingFile>`, whose vectored-write path differs
 from the required production `BufWriter<std::fs::File>` stack. The registered
-production-stack set has now run and failed its throughput criterion; the
-historical file results remain diagnostic, and stream results remain separate
-evidence. The queued-tail synchronization and automatic-flush documentation
-were repaired. On 2026-12-19 the full `make test` gate passed with exit status
-zero in an independent transient systemd user unit: all four Rust test lanes,
-compile-contract tests, doctests, and pytest passed. The correction checkpoint
-is ready to commit and push, but the performance acceptance criterion remains
-unmet; the plan stays blocked pending the registered D1 diagnostic and a design
-or acceptance decision.
+production-stack set failed its throughput criterion; the historical file
+results remain diagnostic, and stream results remain separate evidence. The
+queued-tail synchronization and automatic-flush documentation were repaired in
+correction checkpoint `a545e198`, whose full `make test` gate passed with exit
+status zero in an independent transient systemd user unit. On 2026-12-19 the
+registered D1 flush-handoff diagnostic was implemented and run: its file
+capacity-64 primary endpoint and both file IQR criteria failed, so its decision
+rule stops for design review. The D1 working tree then passed the full final
+repository gate sequence. The performance acceptance criterion remains unmet;
+the plan stays blocked pending that design review and an acceptance decision.
 
 The historical round-three measurements reported file +8.70%..+225.02% and
 stream +179.60%..+355.16%. The earlier round-two file failure and both rounds'
@@ -1051,7 +1052,9 @@ measure actual OS-backed sinks separately.
       committed and pushed; D1 may then begin. The performance acceptance
       criterion remains unmet.
 
-  17. Diagnostic D1: flush-handoff investigation. No D1 code or data exists.
+  17. Diagnostic D1: flush-handoff investigation. Implemented and run on
+      2026-12-19;
+      the registered decision rule stops for design review.
 
       Revision 1 (superseded, unexecuted history). The first proposal compared
       the current public-flush caller with a prepared flush in 32 blocks per
@@ -1188,6 +1191,78 @@ measure actual OS-backed sinks separately.
       its handoff effect is confidently negative. Acceptance, workload, public
       API, lifecycle, or budget changes still require maintainer authorization.
 
+      Implementation and measurement (2026-12-19). The diagnostic added the
+      three authorized code files: `rust_extension/src/handlers/file/flush.rs`,
+      `rust_extension/src/stream_handler/prepared_flush.rs`, and
+      `rust_extension/benches/support/handler_batching_handoff.rs`, taking the
+      code count from 47 to 50 files. Existing benchmark entrypoints, shared
+      gated support, and module declarations were modified; no production hook,
+      dependency, or benchmark target was added. Focused validation passed:
+      6 file seam tests, 7 stream seam tests including the 32-case proptest,
+      and both Rustdoc examples filtered by `prepare_flush_for_test` (log
+      `/home/leynos/.local/state/femtologging/pr721/d1-20261219/tests.out`,
+      SHA-256
+      `30fae90631e319fbc76a002ed36508a25c606a76d6e84108d787e1954d9f7f1b`).
+      The two doctests also executed through scrutineer with exit status zero.
+      After measurement, the final lint pass required behaviour-preserving
+      rewrites in diagnostic and benchmark-support code: `condition_at` uses a
+      masked lookup instead of indexing with `%`, both entrypoints write the
+      usage error through `std::io::stderr()` instead of `eprintln!`, the stream
+      drain match guard calls a new `Drained::matches` predicate, and
+      `BlockingWriter`'s test-support fields carry documentation. The accepted
+      block/position range makes the condition sequence identical, and the
+      dataset was not re-collected.
+
+      Both benchmark entrypoints built without running them (`cargo bench
+      --no-run ... --bench handler_batching --bench handler_batching_single`;
+      build status and Cargo JSON in the evidence directory below). The batched
+      executable had SHA-256
+      `098f8fd42bbcb1099a28dbfa3ac888155eea0ecd0d1243fd0893e44b146404f1`;
+      the single executable had SHA-256
+      `68a04021fc3769e316a757f8c7b300d74f31301ef372710f4008f54845f5eb1a`.
+      Passing `--diagnose-flush-handoff unexpected` exited 2, wrote zero bytes
+      to stdout, and printed only `usage: --diagnose-flush-handoff`. One
+      data-collection invocation with `--diagnose-flush-handoff` then emitted
+      256 valid observations (`handoff-rows.jsonl` SHA-256
+      `59e5d9503e043a7f4c1f55827d75fdbe495c9a64f8c0b8aea4dbac8672e88d4e`)
+      with exit status zero and no standard error; the run was under host load
+      `15.15 32.11 38.01` with 24 logical CPUs on Rocky Linux 10.2, rustc
+      1.100.1, and revision `a545e198` plus the D1 working tree.
+
+      The pre-registered analysis (Python 3.12.15, `random.Random(0x234D1)`,
+      10,000 resamples, script SHA-256
+      `829ecb745324f3a627b115208a29aa43905677df717744f84ec968fe57b241c7`)
+      validated the complete dataset before computing statistics. Results,
+      latency in nanoseconds:
+
+      - file/capacity-1: current median 418,147; prepared median 405,996;
+        current IQR 93,429.5; prepared IQR 110,104.25; within-block
+        current-minus-prepared median +20,350; 95% CI [+630, +43,761].
+      - file/capacity-64: current median 404,936.5; prepared median 402,411;
+        current IQR 120,192; prepared IQR 76,271.25; difference median +22,006;
+        95% CI [−26,635.5, +59,416.5].
+      - stream/capacity-1: current median 880,864; prepared median 827,463;
+        current IQR 244,445.75; prepared IQR 205,845.5; difference median
+        +43,931; 95% CI [−21,470, +75,691].
+      - stream/capacity-64: current median 299,830; prepared median 303,339.5;
+        current IQR 86,403.75; prepared IQR 98,502.25; difference median +12,555;
+        95% CI [−18,845.5, +42,160.5].
+      - prepared-file capacity effect, `prepared_capacity1 /
+        prepared_capacity64 - 1`: median +0.0963 (9.63% higher latency for
+        capacity one), 95% CI [+0.00118, +0.12853].
+
+      The file primary endpoints require both a positive lower bound and a
+      prepared IQR at most half the current IQR for each file capacity. Neither
+      prepared IQR meets that bound: capacity one's difference lower bound is
+      positive but its IQR fails, while capacity 64 fails both conditions.
+      Stream was not confidently negative. The registered decision rule
+      therefore stops for design review. The analysis output is `analysis.json`
+      (SHA-256
+      `6b5c97720f4e6d8588d59e704a4cbc222c60b9f47f6e4c3a4d710455a107bf40`)
+      in `/home/leynos/.local/state/femtologging/pr721/d1-20261219`; the same
+      evidence is copied under `/tmp/femtologging-234-logs/d1`. No observation
+      was omitted or retried.
+
 ## Surprises & discoveries
 
 The file receive helper and configuration already exist, but stream receive
@@ -1214,15 +1289,25 @@ At planning time, the implementation gap, explicit ADR amendment, verification
 obligations, and measurable completion criteria were recorded before code
 changes began. EP-M1 to EP-M4 implementation commits were pushed, but EP-M4
 performance acceptance was reopened and the production-stack set failed. The
-correction checkpoint's earlier `make test` attempts ended with exit 143; on
+correction checkpoint's earlier `make test` attempts ended with exit 143. On
 2026-12-19 the full `make test` gate passed in an independent transient systemd
-user unit, with the four Rust lanes, compile-contract tests, doctests, and
-2,738 pytest cases passed (17 skipped, 80 snapshots). This passing test gate
-does not change the failed throughput result. Independent `make typecheck` and
-`make lint` runs passed with command and log-capture exit status zero; the lint
-run completed on 2026-12-17. The roadmap item remains open. Recovery patches,
-test logs, exit receipts, and benchmark evidence are retained outside `/tmp` at
-`/home/leynos/.local/state/femtologging/pr721/checkpoint-20261216`.
+user unit; after diagnostic D1 the final repository gate sequence also passed
+sequentially: `make fmt`, `make check-fmt`, `make lint`, `make typecheck`,
+`make test`, `make markdownlint`, `make nixie`, `make spelling`, and `cs delta`
+against base `5290d0d6422804a50a84ed1bea2303dc73af6693` with JSON metadata. The
+test gate reported the four Rust lanes, compile-contract tests, doctests, and
+2,738 pytest cases passed (17 skipped, 80 snapshots); `cs delta` reported
+`no-issues-found` for 43 checked files. This passing gate result does not
+change the failed throughput result. Diagnostic D1 ran on 2026-12-19 and its
+file primary endpoints failed, so the registered rule stops for design review;
+no measurement decision or acceptance change was made. The roadmap item remains
+open. Earlier recovery patches, test logs, exit receipts, and benchmark
+evidence recorded under
+`/home/leynos/.local/state/femtologging/pr721/checkpoint-20261216` and `/tmp`
+were no longer present on this host at the final 2026-12-19 check; the D1
+evidence is retained at
+`/home/leynos/.local/state/femtologging/pr721/d1-20261219` and copied under
+`/tmp/femtologging-234-logs/d1`.
 
 Design review of the file measurement (2026-12-08): under the declared workload
 the production file worker owns a `BufWriter<File>` whose 8 KiB buffer already
@@ -1463,6 +1548,17 @@ criterion. D1 remains unimplemented and unrun.
 Revision note (2026-12-19, gate stabilization): The correction checkpoint's full
 `make test` gate passed with exit status zero in an independent transient
 systemd user unit, after a pressure-mode cleanup sweep and a lody-daemon
-service-cgroup termination had interrupted earlier runs. The checkpoint may be
-committed and pushed; D1 may begin afterwards. EP-M4's performance acceptance
+service-cgroup termination had interrupted earlier runs. The checkpoint was
+committed and pushed as `a545e198`; D1 then ran. EP-M4's performance acceptance
 remains unmet.
+
+Revision note (2026-12-19, diagnostic D1 implementation and result): D1 was
+implemented within the registered three-file boundary and run once after
+building both existing benchmark entrypoints. The file primary endpoints
+failed, so the registered decision rule stops for design review; EP-M4's
+performance acceptance remains unmet and the roadmap item stays open. Final
+lint-only rewrites in benchmark support and test documentation left the
+collected dataset unchanged, and the complete repository gate sequence then
+passed on 2026-12-19. The dataset, analysis script, build artefact hashes, gate
+logs, and analysis output are under
+`/home/leynos/.local/state/femtologging/pr721/d1-20261219`.

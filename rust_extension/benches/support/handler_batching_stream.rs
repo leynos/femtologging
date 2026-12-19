@@ -32,6 +32,15 @@ pub(crate) struct Drained {
     pub(crate) capture: Vec<u8>,
 }
 
+impl Drained {
+    /// Return whether the drain observed exactly `expected` bytes in order.
+    pub(crate) fn matches(&self, expected: &[u8]) -> bool {
+        self.bytes == expected.len()
+            && self.lines == RECORDS_PER_ITERATION
+            && self.capture == expected
+    }
+}
+
 /// Account for one read chunk's lines and captured prefix.
 fn note_chunk(drained: &mut Drained, chunk: &[u8], capture_limit: usize) {
     drained.lines += chunk.iter().filter(|&&byte| byte == b'\n').count();

@@ -44,7 +44,7 @@ use crate::support::{
 };
 
 /// How long a test waits for the worker to reach the gate.
-const GATE_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const GATE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A one-shot gate the worker waits on before its first receive.
 ///
@@ -53,7 +53,7 @@ const GATE_TIMEOUT: Duration = Duration::from_secs(30);
 /// panic, so a single lock keeps the worker's wait and the verifier's arrival
 /// wait on the same primitive.
 #[derive(Default)]
-struct Gate {
+pub(crate) struct Gate {
     /// Whether the gate has opened, and whether the worker has arrived.
     state: Mutex<GateState>,
     /// Signalled when the worker arrives or the gate opens.
@@ -71,12 +71,12 @@ struct GateState {
 
 impl Gate {
     /// Create a closed gate.
-    fn closed() -> Self {
+    pub(crate) fn closed() -> Self {
         Self::default()
     }
 
     /// Open the gate and release every waiter.
-    fn open(&self) {
+    pub(crate) fn open(&self) {
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -104,7 +104,7 @@ impl Gate {
     }
 
     /// Wait until the worker has arrived at the closed gate.
-    fn wait_entered(&self) -> bool {
+    pub(crate) fn wait_entered(&self) -> bool {
         let deadline = Instant::now() + GATE_TIMEOUT;
         let mut state = self
             .state
@@ -132,7 +132,7 @@ fn gate_hook(gate: &Arc<Gate>) -> Arc<dyn Fn() + Send + Sync> {
 }
 
 /// Build a file handler over a capability-created file, held at `gate`.
-fn gated_file_handler(
+pub(crate) fn gated_file_handler(
     gate: &Arc<Gate>,
     file: File,
     interval: usize,
@@ -151,7 +151,11 @@ fn gated_file_handler(
 }
 
 /// Build a stream handler over an OS-backed writer, held at `gate`.
-fn gated_stream_handler<W>(writer: W, gate: &Arc<Gate>, batch: usize) -> FemtoStreamHandler
+pub(crate) fn gated_stream_handler<W>(
+    writer: W,
+    gate: &Arc<Gate>,
+    batch: usize,
+) -> FemtoStreamHandler
 where
     W: std::io::Write + Send + 'static,
 {
@@ -261,7 +265,7 @@ struct GatedWorkload<'a> {
 }
 
 /// Open independent append and read handles while retaining the directory.
-fn open_sample_file() -> (File, File, tempfile::TempDir) {
+pub(crate) fn open_sample_file() -> (File, File, tempfile::TempDir) {
     let temp = bench_ok(tempfile::tempdir(), "creating the benchmark directory");
     let dir = bench_ok(
         cap_std::fs::Dir::open_ambient_dir(temp.path(), cap_std::ambient_authority()),

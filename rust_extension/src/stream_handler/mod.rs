@@ -12,6 +12,9 @@ mod shutdown;
 
 mod trait_impl;
 
+#[cfg(all(any(test, feature = "test-util"), not(loom)))]
+mod prepared_flush;
+
 mod waiter;
 
 mod warning;

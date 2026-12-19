@@ -23,10 +23,14 @@ mod support;
 mod support_gated;
 // Declared adjacent workloads: flush intervals, Unicode, isolated records, and
 // explicit-flush-heavy traffic.
+#[path = "support/handler_batching_handoff.rs"]
+mod support_handoff;
 #[path = "support/handler_batching_workloads.rs"]
 mod support_workloads;
 
-use criterion::{Criterion, criterion_group, criterion_main};
+use std::io::Write;
+
+use criterion::{Criterion, criterion_group};
 
 /// Drain capacity under measurement for this entrypoint.
 const BATCH_CAPACITY: usize = 1;
@@ -42,4 +46,16 @@ fn benchmark_handler_batching_single(c: &mut Criterion) {
 }
 
 criterion_group!(benches, benchmark_handler_batching_single);
-criterion_main!(benches);
+
+fn main() {
+    match support_handoff::maybe_run_diagnostic() {
+        Ok(true) => return,
+        Ok(false) => {}
+        Err(error) => {
+            let _ = writeln!(std::io::stderr(), "{error}");
+            std::process::exit(2);
+        }
+    }
+    benches();
+    Criterion::default().configure_from_args().final_summary();
+}
