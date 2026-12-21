@@ -178,12 +178,13 @@ integer lists the accepted set. `level` and `getEffectiveLevel()` return
 canonical strings, and no raw native number crosses the Python boundary, as ADR
 0014 requires for handlers.
 
-Stub changes: add `"NOTSET"` to `LevelName`; add `ThresholdArg` (names, the
-`FemtoLevel` type, and the integer literals in Table 1) for `set_level`,
-`LoggerMutationBuilder.with_level`, and the configuration builders; keep
-`LevelArg` record-only; declare `getEffectiveLevel` with a suppression comment
-that states its reason; add the missing builder entries; and change the
-`config_protocol.py` docstring from "effective" to "configured".
+Keep `LevelName` and `LevelArg` restricted to record severities. Define
+`ThresholdArg` as the union of `LevelArg` (which includes `FemtoLevel`),
+`Literal["NOTSET"]` and the integer literals in Table 1. Use it for `set_level`,
+`LoggerMutationBuilder.with_level` and the configuration builders. Declare
+`getEffectiveLevel` with a suppression comment that states its reason; add the
+missing builder entries; and change the `config_protocol.py` docstring from
+"effective" to "configured".
 
 ### Configuration contracts
 
@@ -261,10 +262,13 @@ pub(crate) fn apply_threshold(name: &str, slots: &ThresholdSlots, threshold: Thr
 
 The lock order is `MANAGER`, then `MAX_LEVEL_UPDATE_LOCK`, then the index. It
 already holds for configuration commits, and `update_logger_level` moves under
-`MANAGER`. The walk is bounded by the named-logger cap. A configuration commit
-does not walk per logger: after storing its configured values, it recomputes
-every effective value once, breadth-first from root, under the write lock that
-`commit_configuration` already holds (O(N), N ≤ 10,000).
+`MANAGER`. The walk is bounded by the named-logger cap. Under the manager write
+lock, `commit_configuration` plans effective values from the staged
+configuration in one breadth-first pass from root (O(N), N ≤ 10,000). Take
+`MAX_LEVEL_UPDATE_LOCK` and widen the facade maximum to cover both the old and
+planned values before the first store. Publish configured values and then
+effective values with `Release`. Recompute the final maximum from the updated
+index before releasing either lock.
 
 #### Creation
 
@@ -394,7 +398,10 @@ These are release gates for the implementation, not results claimed here.
 - **Configuration (LI-2):** a seeded configuration is replaced by one containing
   `15`. The original thresholds stay in force, shown by draining output through
   the original handlers. Scenarios cover omitted and explicit `NOTSET` in every
-  configuration front end.
+  configuration front end. With root and the facade at `WARN`, commit root at
+  `DEBUG`. Pause after the root effective store and verify from a second thread
+  that the facade already admits `DEBUG`. After commit, check the final maximum
+  against the index.
 - **Bridges:** `log` bridge tests for registered, absent-fitting,
   absent-not-fitting and invalid targets. A property test shows that the facade
   maximum bounds every indexed floor. Install the bridge, reset the manager and
@@ -412,14 +419,16 @@ These are release gates for the implementation, not results claimed here.
     concurrent `get_logger` latency measured during each walk.
   - B-D, configuration commit: one full recompute at 10,000 loggers.
 - **Fallback trigger:** a failure of B-A or B-B against its gate, at any tested
-  depth, invokes ADR 0016's opt-in fallback. That fallback changes only the
-  creation default for non-root loggers, and keeps the encoding and the
-  `NotSet` meaning. Repeat B-A and B-B at every depth against the same baseline
-  and gates in opt-in mode. If either still fails, block rollout, retain
-  existing behaviour and return the failing path and measurements for design
-  revision. A different default alone cannot remove the cost of the shared
-  admission code or the prefix walk. B-C and B-D are configuration-time costs.
-  The benchmark design must set their budgets before implementation starts.
+  depth, invokes ADR 0016's opt-in fallback. It restores the `INFO` creation
+  default for root, named and standalone loggers. Verify that unconfigured root
+  and named loggers admit `INFO` and reject `DEBUG`. Inheritance requires
+  explicit `NOTSET`, with the same encoding and meaning. Repeat B-A and B-B at
+  every depth against the same baseline and gates in opt-in mode. If either
+  still fails, block rollout, retain existing behaviour and return the failing
+  path and measurements for design revision. A different default alone cannot
+  remove the cost of the shared admission code or the prefix walk. B-C and B-D
+  are configuration-time costs. The benchmark design must set their budgets
+  before implementation starts.
 - **Comparison matrix (LI-5):** femtologging against pinned CPython 3.12.0 and
   picologging 0.9.3, covering ancestor threshold changes, resetting a child to
   `NOTSET`, explicit intermediates, all-`NOTSET` chains, standalone loggers,
@@ -513,8 +522,8 @@ as ADR 0016 requires.
    accepted this rule on 2026-12-14. Adopt the same rule here.
 2. **Omitted level on an existing named logger.** Retain the configured value,
    as Table 2 states, which matches CPython and the current
-   `apply_logger_plan`. Recommendation: retain. ADR 0016's phrase "stays
-   `NOTSET`" applies only to newly created loggers.
+   `apply_logger_plan`. This follows ADR 0016's distinction between new and
+   existing named loggers.
 3. **A numeric effective-level accessor.** An `effective_level_number()`
    method could return a stdlib-aligned integer. Recommendation: do not add it.
    A string `getEffectiveLevel()` matches `level`, and `isEnabledFor()` answers
@@ -539,8 +548,8 @@ Accept LI-1 to LI-5 as designed: a configured and effective pair in the tag-bit
 encoding, effective values maintained under the manager write lock, a root
 default of `WARN`, and the parser rules in Table 1. Build logger slots on the
 shared threshold type and parser from task 3.6.1, then add the registry walk.
-ADR 0016's opt-in fallback stays defined, so a failed admission gate changes
-only the creation default.
+If admission misses its budget, measure ADR 0016's opt-in fallback with `INFO`
+defaults for all loggers, including root. Block rollout if it fails.
 
 [^1]: [CPython 3.12.0 `Logger.getEffectiveLevel`](https://github.com/python/cpython/blob/v3.12.0/Lib/logging/__init__.py)
 [^2]: [picologging 0.9.3 `logger.cxx`](https://github.com/microsoft/picologging/blob/0.9.3/src/picologging/logger.cxx)

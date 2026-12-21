@@ -122,7 +122,9 @@ _CLOSE_PROLOGUE = """
 def body():
     handler = build_handler({path!r}, OverflowPolicy.block())
     saturate(handler)
-    assert handler.wait_diagnostics()["waits_in_flight"] == 0
+    assert handler.wait_diagnostics()["waits_in_flight"] == 0, (
+        "a native wait was active before close started"
+    )
     blocked = start_blocked(handler.close)
     deadline = time.monotonic() + CHILD_WAIT
     while handler.wait_diagnostics()["waits_in_flight"] != 1:

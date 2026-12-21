@@ -112,12 +112,13 @@ The scope is as follows:
    CPython's integer API exactly as handler thresholds do in ADR 0014. Whether
    to accept and return stdlib integer constants is one shared question for
    both RFCs.
-4. Configuration follows CPython's `dictConfig()`: a configured logger without
-   a `level` stays `NOTSET` and inherits. `with_default_level()` sets the root
-   entry's level when the configuration gives none; it no longer assigns
-   explicit thresholds to named entries, which would cut them off from
-   inheritance. Ancestors created only to complete registry topology start at
-   `NOTSET` and are transparent to inheritance.
+4. Configuration follows CPython's `dictConfig()`. When a named entry omits
+   `level`, a new logger starts at `NOTSET` and inherits. An existing logger
+   keeps its configured threshold. Explicit `NOTSET` restores inheritance.
+   `with_default_level()` sets the root entry's level when the configuration
+   gives none; it no longer assigns explicit thresholds to named entries, which
+   would cut them off from inheritance. Ancestors created only to complete
+   registry topology start at `NOTSET` and are transparent to inheritance.
 5. Runtime changes between explicit and inherited thresholds take effect for
    dependent descendants, including descendants created later. Explicit
    intermediate thresholds stop inheritance. Keep disabling, attachment
@@ -131,12 +132,12 @@ The scope is as follows:
 7. Maintain effective thresholds rather than walking ancestors on every call.
    `set_level()` updates the changed logger and its inheriting descendants,
    bounded by the registry cardinality limit in ADR 0007, and a new logger
-   takes its parent's effective threshold at creation. Admission stays a single
-   atomic load, as it is today. CPython caches admission decisions and
-   picologging stores an effective level for the same reason. If the admission
-   budgets in LI-5 cannot be met, the fallback is the opt-in model below, with
-   the same `NOTSET` meaning, so that logger and handler thresholds stay
-   consistent.
+   configured at `NOTSET` takes its parent's effective threshold at creation.
+   Admission stays a single atomic load, as it is today. CPython caches
+   admission decisions and picologging stores an effective level for the same
+   reason. If the admission budgets in LI-5 cannot be met, the fallback is the
+   opt-in model below, with the same `NOTSET` meaning, so that logger and
+   handler thresholds stay consistent.
 
 ## Alternatives rejected
 
