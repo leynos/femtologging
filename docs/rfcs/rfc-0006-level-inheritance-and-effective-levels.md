@@ -268,11 +268,14 @@ every effective value once, breadth-first from root, under the write lock that
 
 #### Creation
 
-A new logger's configured slot is `NotSet` unless the request sets a value. Its
-effective slot copies its parent's effective slot. Ancestors are created
-outermost first, so each parent exists. Both slots are written under the write
-lock before the index entry is published, so admission never reads an unset
-slot. Root is created as `Level(Warn)`.
+Create root with both slots set to `Level(Warn)`. Create ancestors outermost
+first. For a new non-root logger, use the requested threshold or default to
+`NotSet`. An explicit severity initializes both slots to that severity. Only
+`NotSet` copies the parent's effective value into the effective slot while
+keeping the configured slot at `NotSet`. Initialize both slots under the
+manager write lock before publishing the index entry. If the new threshold is
+more permissive, widen the facade maximum under `MAX_LEVEL_UPDATE_LOCK` before
+publication.
 
 #### Visibility and memory ordering
 
@@ -293,10 +296,13 @@ write lock. `set_level` takes that lock in the same order as `get_logger`'s
 write path, while holding the GIL, so it adds no GIL ordering. A new child
 therefore always reads a parent value that a walk has settled.
 
-`reset_manager` stores each slot's configured value into its effective slot
-before it clears the index. A standalone logger's effective value equals its
-configured value, so a detached logger behaves as standalone: `NotSet` admits
-`TRACE` and above and reports `NOTSET`.
+`reset_manager` takes the `MANAGER` write lock, then `MAX_LEVEL_UPDATE_LOCK`.
+With the bridge installed, it widens the facade maximum to `Trace` before the
+first effective-slot store. It then copies each logger's configured value into
+its effective slot and clears the index before releasing either lock. A
+standalone logger's effective value equals its configured value, so a detached
+logger behaves as standalone: `NotSet` admits `TRACE` and above and reports
+`NOTSET`.
 
 Parent lifetime follows the registry. A child names its parent and never holds
 a reference to it, so no reference cycle exists. The registry never evicts a
@@ -318,13 +324,12 @@ target that fits takes the value of its nearest indexed ancestor, walking
 dotted prefixes through the index, with root as the fallback. This replaces
 `DEFAULT_LOGGER_LEVEL`, and it needs no Python. An absent target that does not
 fit takes root's value. The facade fold drops the `DEFAULT_LOGGER_LEVEL` floor
-when root is indexed. Bridge installation indexes root. With the bridge
-installed, `reset_manager` widens the facade maximum to `Trace` under
-`MAX_LEVEL_UPDATE_LOCK` before clearing the index. While root is absent, the
-fold returns `Trace` even for an empty index, and the bridge admits valid
-targets to normal logger resolution. The first lookup recreates and indexes
-root before publishing a narrower maximum. The producer still applies the new
-root's threshold.
+when root is indexed. Bridge installation indexes root. Reset preserves the
+`Trace` maximum from before the first slot update through index removal. While
+root is absent, the fold returns `Trace` even for an empty index, and the
+bridge admits valid targets to normal logger resolution. The first lookup
+recreates and indexes root before publishing a narrower maximum. The producer
+still applies the new root's threshold.
 
 Parent propagation is unchanged. `dispatch_to_handlers` still bypasses ancestor
 thresholds, so the producer gate is not re-entered at each ancestor.
@@ -363,6 +368,10 @@ These are release gates for the implementation, not results claimed here.
   detachment operations. After each step it compares every effective slot with
   a recursive walk over the configured values. A copy-on-set implementation
   must fail the witnesses below.
+- **Creation:** under a `WARN` parent, create a child explicitly at `DEBUG`
+  and a sibling at `NOTSET`. Before any setter runs, check that the child
+  reports `DEBUG` in both slots and admits `DEBUG`. The sibling must report
+  configured `NOTSET`, inherit `WARN` and reject `DEBUG`.
 - **Witnesses:** with root at `WARN`, set a named logger to `DEBUG`. Both
   that logger and its inheriting child must report and admit `DEBUG`. Reset the
   named logger to `NOTSET` and check that both report `WARN` and reject
@@ -375,6 +384,13 @@ These are release gates for the implementation, not results claimed here.
 - **Concurrency:** a stress test runs concurrent `set_level` and creation. After
   the threads join, the oracle must match, and each thread's own `set_level`
   must be visible to its next admission.
+- **Concurrent reset:** install the bridge with only a `WARN` root and one
+  inheriting child. Start with a `Warn` facade maximum. Pause reset just after
+  the child's effective store, before index removal. On another thread, read
+  the retained child's effective slot with `Acquire` and the facade maximum
+  without taking the manager or index lock. Require `NOTSET` and `Trace`
+  respectively, then resume reset. Delaying widening until index removal must
+  fail this witness.
 - **Configuration (LI-2):** a seeded configuration is replaced by one containing
   `15`. The original thresholds stay in force, shown by draining output through
   the original handlers. Scenarios cover omitted and explicit `NOTSET` in every
