@@ -115,27 +115,17 @@ guard(body)
 """
 
 
-#: Bind the native method before starting the thread. The dedicated frame
-#: has a single executable line, with no Python calls before the binding.
-#: On GIL-enabled CPython the probe can see that line while the native call
-#: is detached, after the binding has taken the shutdown state. Checking the
-#: line excludes a thread still entering the frame at its definition.
+#: Both sends have returned and the worker is parked in the formatter.
+#: Only the closer can raise the handler's wait gauge, and all three bindings
+#: take the shutdown state before entering the native wait scope.
 _CLOSE_PROLOGUE = """
 def body():
     handler = build_handler({path!r}, OverflowPolicy.block())
     saturate(handler)
-    close = handler.close
-
-    def close_handler():
-        close()
-
-    blocked = start_blocked(close_handler)
+    assert handler.wait_diagnostics()["waits_in_flight"] == 0
+    blocked = start_blocked(handler.close)
     deadline = time.monotonic() + CHILD_WAIT
-    while True:
-        frame = sys._current_frames().get(blocked.ident)
-        if (frame is not None and frame.f_code is close_handler.__code__
-                and frame.f_lineno > frame.f_code.co_firstlineno):
-            break
+    while handler.wait_diagnostics()["waits_in_flight"] != 1:
         assert blocked.is_alive(), "close returned before the probe"
         assert time.monotonic() < deadline, "close never entered the binding"
         time.sleep(0.001)

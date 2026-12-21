@@ -232,14 +232,17 @@ The registry gains a children index, maintained on insertion and cleared by
 2. Take the `MANAGER` write lock. If the index entry for the name is not this
    logger's `Arc<ThresholdSlots>`, the logger is standalone: store
    `encode(threshold)` into both slots and stop.
-3. Walk the children breadth-first from the changed logger, descending only into
+3. Plan the changed logger's own effective slot first. An explicit threshold
+   supplies its encoded value. For `NOTSET`, copy the parent's effective value
+   or use `NOT_SET_BIT` for root. Include this slot even for a leaf.
+4. Walk the children breadth-first from the changed logger, descending only into
    children whose configured slot is `NOT_SET_BIT`. Each visited logger's new
-   effective value is its parent's new value.
-4. Under `MAX_LEVEL_UPDATE_LOCK`, widen the facade maximum before any store if
+   effective value is its parent's planned value.
+5. Under `MAX_LEVEL_UPDATE_LOCK`, widen the facade maximum before any store if
    a new floor is more permissive.
-5. Store the changed logger's configured slot, then every collected effective
-   slot, with `Release`.
-6. Recompute the facade maximum from the index, then release both locks.
+6. Store the changed logger's configured slot, then its own effective slot,
+   then the descendants' effective slots in walk order, all with `Release`.
+7. Recompute the facade maximum from the index, then release both locks.
 
 ```rust
 /// Apply a configured threshold and re-derive inheriting descendants.
@@ -315,7 +318,13 @@ target that fits takes the value of its nearest indexed ancestor, walking
 dotted prefixes through the index, with root as the fallback. This replaces
 `DEFAULT_LOGGER_LEVEL`, and it needs no Python. An absent target that does not
 fit takes root's value. The facade fold drops the `DEFAULT_LOGGER_LEVEL` floor
-and relies on root being indexed, which bridge installation ensures.
+when root is indexed. Bridge installation indexes root. With the bridge
+installed, `reset_manager` widens the facade maximum to `Trace` under
+`MAX_LEVEL_UPDATE_LOCK` before clearing the index. While root is absent, the
+fold returns `Trace` even for an empty index, and the bridge admits valid
+targets to normal logger resolution. The first lookup recreates and indexes
+root before publishing a narrower maximum. The producer still applies the new
+root's threshold.
 
 Parent propagation is unchanged. `dispatch_to_handlers` still bypasses ancestor
 thresholds, so the producer gate is not re-entered at each ancestor.
@@ -354,11 +363,14 @@ These are release gates for the implementation, not results claimed here.
   detachment operations. After each step it compares every effective slot with
   a recursive walk over the configured values. A copy-on-set implementation
   must fail the witnesses below.
-- **Witnesses:** an explicit intermediate stops inheritance.
-  `set_level("NOTSET")` resumes it. A child created before a root change
-  follows the root. An all-`NOTSET` chain reports `NOTSET` and admits `TRACE`.
-  A standalone logger sharing a registered name is unaffected in both
-  directions. A disabled child stays disabled. `propagate=False` leaves
+- **Witnesses:** with root at `WARN`, set a named logger to `DEBUG`. Both
+  that logger and its inheriting child must report and admit `DEBUG`. Reset the
+  named logger to `NOTSET` and check that both report `WARN` and reject
+  `DEBUG`. Repeat the change and reset on a leaf. An explicit intermediate
+  stops inheritance. `set_level("NOTSET")` resumes it. A child created before a
+  root change follows the root. An all-`NOTSET` chain reports `NOTSET` and
+  admits `TRACE`. A standalone logger sharing a registered name is unaffected
+  in both directions. A disabled child stays disabled. `propagate=False` leaves
   inherited admission unchanged.
 - **Concurrency:** a stress test runs concurrent `set_level` and creation. After
   the threads join, the oracle must match, and each thread's own `set_level`
@@ -369,7 +381,10 @@ These are release gates for the implementation, not results claimed here.
   configuration front end.
 - **Bridges:** `log` bridge tests for registered, absent-fitting,
   absent-not-fitting and invalid targets. A property test shows that the facade
-  maximum bounds every indexed floor.
+  maximum bounds every indexed floor. Install the bridge, reset the manager and
+  immediately emit a warning to an absent target without first looking up a
+  logger. Verify facade admission and producer admission under the recreated
+  root, then check the recomputed maximum against the new index.
 - **Cost (LI-5):** benchmarks follow the [section 11.1 regression
   gates][budgets] against the current baseline.
   - B-A, admission: inherited and explicit thresholds at depths 1, 4 and 8,
@@ -383,8 +398,12 @@ These are release gates for the implementation, not results claimed here.
 - **Fallback trigger:** a failure of B-A or B-B against its gate, at any tested
   depth, invokes ADR 0016's opt-in fallback. That fallback changes only the
   creation default for non-root loggers, and keeps the encoding and the
-  `NotSet` meaning. B-C and B-D are configuration-time costs. The benchmark
-  design must set their budgets before implementation starts.
+  `NotSet` meaning. Repeat B-A and B-B at every depth against the same baseline
+  and gates in opt-in mode. If either still fails, block rollout, retain
+  existing behaviour and return the failing path and measurements for design
+  revision. A different default alone cannot remove the cost of the shared
+  admission code or the prefix walk. B-C and B-D are configuration-time costs.
+  The benchmark design must set their budgets before implementation starts.
 - **Comparison matrix (LI-5):** femtologging against pinned CPython 3.12.0 and
   picologging 0.9.3, covering ancestor threshold changes, resetting a child to
   `NOTSET`, explicit intermediates, all-`NOTSET` chains, standalone loggers,

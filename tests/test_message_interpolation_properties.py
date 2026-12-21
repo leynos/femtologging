@@ -166,11 +166,11 @@ def logger() -> FemtoLogger:
     [("%", "%s"), ("{", "{}")],
     ids=["percent", "brace"],
 )
-@settings(max_examples=80, deadline=None)
-@given(
-    text=st.text(alphabet=TEXT_ALPHABET, min_size=0, max_size=200),
-    pad=st.integers(min_value=-8, max_value=8),
-)
+# Exercise every byte offset for each style. Separate pytest cases keep the
+# full-size payloads within the per-test timeout on a busy build host.
+@pytest.mark.parametrize("pad", range(-8, 9))
+@settings(max_examples=5, deadline=None)
+@given(text=st.text(alphabet=TEXT_ALPHABET, min_size=0, max_size=200))
 def test_output_respects_limit_and_marker(
     logger: FemtoLogger,
     text: str,
