@@ -103,6 +103,8 @@ jobs:
       TY_VERSION: '0.0.75'
     steps:
       - uses: actions/checkout@v7
+      - name: Start CI telemetry
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@41696007cd0b232cae8f0b44abb0a93f2a0b8bcf
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
@@ -300,6 +302,9 @@ jobs:
           # this lane can only make the miss visible.
           with-ratchet: 'true'
           publish-artefact: 'false'
+      - name: Report CI telemetry
+        if: always()
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@41696007cd0b232cae8f0b44abb0a93f2a0b8bcf
 
   # A job-level `if:` that skipped the matrix above would report its
   # unexpanded name and strand the required `build-test (3.12)` context, so

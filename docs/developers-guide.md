@@ -4053,6 +4053,10 @@ shortfall: the first run on two vCPUs spent 23 minutes in lint, 9 in typecheck
 and over 17 in the Rust tests, and was cancelled at its 55-minute ceiling (run
 36596547457), against a hosted median of 23.5 minutes.
 
+Every `build-test` lane runs the shared `ci-telemetry-start` and
+`ci-telemetry-finish` actions, which print busy cores, peak memory and least
+free disk as one line in the job log for the estate's CI collector.
+
 Only the `3.12` lane, which carries the required coverage run, is placed on
 Ubicloud. The `3.13`, `3.14` and `3.15` lanes are not required and run on
 `ubuntu-latest` for every pull request. The `runs-on` expression tests
