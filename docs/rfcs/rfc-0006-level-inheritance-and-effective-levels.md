@@ -467,7 +467,10 @@ get_logger("billing.invoices").info("invoice sent")
 
 Code that compares `getEffectiveLevel()` with an integer, such as
 `getEffectiveLevel() == logging.DEBUG`, evaluates to `False` silently. The
-guide must name that pattern and show `isEnabledFor()` as the replacement.
+guide must show `logger.getEffectiveLevel() == "DEBUG"` to preserve an exact
+threshold comparison. Use `logger.isEnabledFor("DEBUG")` only to check
+admission. An enabled logger at `TRACE` admits `DEBUG` without matching it. A
+disabled logger at `DEBUG` matches the threshold but rejects the record.
 
 The users' guide (control levels, standard-library differences, `log_enabled!`,
 and `with_default_level()`), section 8 of the picologging guide, and the
@@ -526,10 +529,10 @@ as ADR 0016 requires.
    existing named loggers.
 3. **A numeric effective-level accessor.** An `effective_level_number()`
    method could return a stdlib-aligned integer. Recommendation: do not add it.
-   A string `getEffectiveLevel()` matches `level`, and `isEnabledFor()` answers
-   the migration question. The silent `False` risk is documented in the
-   migration guide rather than avoided. Revisit if migration evidence shows
-   integer comparison in use.
+   Both `getEffectiveLevel()` and `level` return canonical strings. The
+   migration guide must distinguish string equality from admission and warn
+   that integer equality silently returns `False`. Revisit the accessor if
+   migration evidence shows integer comparison in use.
 4. **Update lock.** Option A walks under the `MANAGER` write lock, with the
    children index. Option B adds a dedicated level mutex ordered before
    `MANAGER`, which creation must also take. Recommendation: Option A, because
