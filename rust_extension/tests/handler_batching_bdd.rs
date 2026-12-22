@@ -1,0 +1,393 @@
+//! Behaviour scenarios for ordered batched handler output.
+//!
+//! These scenarios drive the public file-handler surface over an instrumented
+//! writer. They complement the unit and property tests by exercising the whole
+//! worker: queue, drain, formatting, vectored submission, flush, and close. The
+//! writer records every accepted byte and every flush, so ordering and
+//! flush-barrier claims are observed rather than inferred.
+
+use std::sync::mpsc;
+use std::sync::{Arc, Barrier};
+use std::thread;
+use std::time::Duration;
+
+use _femtologging_rs::{
+    DefaultFormatter, FemtoFileHandler, FemtoHandlerTrait, FemtoLevel, FemtoLogRecord,
+    HandlerError, OverflowPolicy, TestConfig,
+};
+use rstest::fixture;
+// 0.6.0 exposes the macros from the macro crate rather than re-exporting them
+// at the runtime crate's root.
+use rstest_bdd_macros::{given, scenario, then, when};
+
+#[path = "test_utils/handler_batching_close.rs"]
+mod close;
+#[path = "test_utils/handler_batching_writer.rs"]
+mod writer;
+
+use close::{CloseObservation, probe_queue, wait_for_closed};
+use writer::{Recorder, WriteGate};
+
+/// How long a scenario waits for the worker to reach its startup gate.
+const STARTUP_WAIT: Duration = Duration::from_secs(5);
+
+/// Fill the gated queue completely, so closure probes cannot be accepted.
+const QUEUED_RECORDS: usize = 256;
+
+/// A handler shareable with another thread for a concurrent call.
+type SharedHandler = Arc<FemtoFileHandler>;
+
+/// Scenario state shared by the steps.
+#[derive(Default)]
+struct World {
+    /// Instrumented writer the handler owns a clone of.
+    recorder: Option<Recorder>,
+    /// Handler under test, closed by the final step.
+    handler: Option<SharedHandler>,
+    /// Expected output lines, in logging order.
+    expected: Vec<String>,
+    /// Startup gate held open by the scenario that needs a pending tail.
+    startup_gate: Option<Arc<Barrier>>,
+    /// Fires when the worker reaches that gate.
+    worker_entered: Option<mpsc::Receiver<()>>,
+    /// Fires once the worker has left the gate and is about to observe the
+    /// closed queue, i.e. shutdown is under way.
+    shutdown_entered: Option<mpsc::Receiver<()>>,
+    /// The one-shot write gate, when the scenario uses one.
+    write_gate: Option<Arc<WriteGate>>,
+}
+
+impl World {
+    /// Build a handler over `recorder` and keep both for later steps.
+    fn with_recorder(mut self, recorder: Recorder) -> Self {
+        let mut config = TestConfig::new(recorder.clone(), DefaultFormatter);
+        config.capacity = 1024;
+        // Periodic flushing is disabled so the scenarios observe only the
+        // flushes they ask for or close performs.
+        config.flush_interval = 0;
+        config.overflow_policy = OverflowPolicy::Drop;
+        self.handler = Some(Arc::new(FemtoFileHandler::with_writer_for_test(config)));
+        self.recorder = Some(recorder);
+        self
+    }
+
+    /// Build a handler whose worker is held before its first receive.
+    ///
+    /// The returned receiver fires when the worker reaches the gate, so a
+    /// scenario can queue records knowing none has been consumed. The gate
+    /// holds two parties: the worker and the releasing scenario.
+    fn with_recorder_and_startup_gate(mut self, recorder: Recorder) -> Self {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (shutdown_tx, shutdown_rx) = mpsc::channel();
+        let gate = Arc::new(Barrier::new(2));
+        let worker_gate = Arc::clone(&gate);
+        let mut config = TestConfig::new(recorder.clone(), DefaultFormatter);
+        config.capacity = QUEUED_RECORDS;
+        config.flush_interval = 0;
+        config.overflow_policy = OverflowPolicy::Drop;
+        config.before_receive = Some(Arc::new(move || {
+            // Hold the worker before its first receive, then signal that it is
+            // about to observe the queue. Once the scenario has observed close
+            // and released the gate, that observation is a closed queue, so
+            // the signal marks the worker entering shutdown with the tail
+            // still queued behind it.
+            let _ = entered_tx.send(());
+            worker_gate.wait();
+            let _ = shutdown_tx.send(());
+        }));
+        self.handler = Some(Arc::new(FemtoFileHandler::with_writer_for_test(config)));
+        self.recorder = Some(recorder);
+        self.startup_gate = Some(gate);
+        self.worker_entered = Some(entered_rx);
+        self.shutdown_entered = Some(shutdown_rx);
+        self
+    }
+
+    /// Return a cloneable share of the handler for a concurrent call.
+    fn shared(&self) -> SharedHandler {
+        Arc::clone(
+            self.handler
+                .as_ref()
+                .expect("the scenario must build a handler"),
+        )
+    }
+
+    /// Log `message` at INFO from `core` and record the expected line.
+    fn log(&mut self, message: &str) {
+        let record = FemtoLogRecord::new("core", FemtoLevel::Info, message);
+        self.handler
+            .as_ref()
+            .expect("the scenario must build a handler first")
+            .handle(record)
+            .expect("the queue must accept the record");
+        self.expected.push(format!("core [INFO] {message}"));
+    }
+
+    /// Return the recorder, failing the step when no handler was built.
+    fn recorder(&self) -> &Recorder {
+        self.recorder
+            .as_ref()
+            .expect("the scenario must build a writer")
+    }
+
+    /// Close the handler and return its recorder.
+    fn close(&mut self) -> Recorder {
+        if let Some(handler) = self.handler.take() {
+            handler.close();
+        }
+        self.recorder
+            .clone()
+            .expect("the scenario must build a writer")
+    }
+}
+
+#[fixture]
+fn world() -> World {
+    World::default()
+}
+
+#[given("a worker with two records followed by a flush and a third record")]
+fn two_records_then_flush(world: &mut World) {
+    // A gated writer holds its first submission open, so a worker that
+    // acknowledged the flush before writing the group would return `flush()`
+    // while the gate is still shut. The assertion below cannot pass on
+    // scheduling luck.
+    let (recorder, gate) = Recorder::gated();
+    let built = std::mem::take(world).with_recorder(recorder);
+    *world = built;
+    world.log("first");
+    world.log("second");
+    world.write_gate = Some(Arc::clone(&gate));
+    let flusher = {
+        let handler = world.shared();
+        thread::spawn(move || handler.flush())
+    };
+    assert!(
+        gate.wait_entered(STARTUP_WAIT),
+        "the worker must reach the gated write",
+    );
+    assert!(
+        !flusher.is_finished(),
+        "flush() must stay pending while the first group is still being written",
+    );
+    gate.release();
+    assert!(
+        flusher.join().expect("the flusher thread must finish"),
+        "the first group's flush must be acknowledged",
+    );
+    let flushed_text = world
+        .recorder
+        .as_ref()
+        .expect("the scenario must build a writer")
+        .text();
+    assert!(
+        flushed_text.starts_with("core [INFO] first\ncore [INFO] second\n"),
+        "the first group must reach the writer before its flush is acknowledged: {flushed_text:?}",
+    );
+    world.log("third");
+}
+
+#[when("the worker drains the ready commands")]
+fn drain_ready_commands(world: &mut World) {
+    let recorder = world.close();
+    let text = recorder.text();
+    let expected: String = world
+        .expected
+        .iter()
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_eq!(text, expected, "draining must preserve logging order");
+}
+
+#[then("the first two records are submitted before the flush acknowledgement")]
+fn first_group_precedes_flush(world: &mut World) {
+    let recorder = world.recorder();
+    let text = recorder.text();
+    let flush_index = text.find("core [INFO] second\n");
+    assert!(
+        flush_index.is_some(),
+        "the flushed group must be written before the acknowledgement returns: {text:?}",
+    );
+    assert!(
+        recorder.flushes() >= 1,
+        "the explicit flush must reach the writer"
+    );
+}
+
+#[then("the third record is submitted after that acknowledgement")]
+fn third_record_after_flush(world: &mut World) {
+    let text = world.recorder().text();
+    let second = text.find("core [INFO] second\n").expect("the first group");
+    let third = text.find("core [INFO] third\n").expect("the third record");
+    assert!(
+        third > second,
+        "the record logged after the flush must follow the flushed group: {text:?}",
+    );
+}
+
+#[given("a writer that accepts only part of each submitted byte sequence")]
+fn short_writer(world: &mut World) {
+    let built = std::mem::take(world).with_recorder(Recorder::short());
+    *world = built;
+}
+
+#[when("a batch containing Unicode and empty messages is written")]
+fn write_unicode_and_empty(world: &mut World) {
+    world.log("unicode — café 你好");
+    world.log("");
+    world.log("tail");
+    let recorder = world.close();
+    let text = recorder.text();
+    let expected: String = world
+        .expected
+        .iter()
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_eq!(
+        text, expected,
+        "a short write must retain the unwritten suffix exactly once",
+    );
+}
+
+#[then("every expected byte appears exactly once in order")]
+fn bytes_appear_once(world: &mut World) {
+    let text = world.recorder().text();
+    let expected: String = world
+        .expected
+        .iter()
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_eq!(text, expected);
+}
+
+#[given("a handler with accepted records waiting in its queue")]
+fn queued_tail(world: &mut World) {
+    let built = std::mem::take(world).with_recorder_and_startup_gate(Recorder::short());
+    *world = built;
+    // Wait until the worker is provably held before its first receive, so
+    // every record below is queued when close begins.
+    world
+        .worker_entered
+        .as_ref()
+        .expect("the scenario must install a startup gate")
+        .recv_timeout(STARTUP_WAIT)
+        .expect("the worker must reach its startup gate");
+    for index in 0..QUEUED_RECORDS {
+        world.log(&format!("queued-{index:04}"));
+    }
+}
+
+#[when("the last sender closes and the writer makes progress")]
+fn close_and_progress(world: &mut World) {
+    let closer = world.shared();
+    let close_thread = thread::spawn(move || closer.close());
+    finish_closed_tail(world, close_thread, |_| {});
+}
+
+/// Observe sender removal before allowing the queued tail to drain.
+fn finish_closed_tail(
+    world: &mut World,
+    close_thread: thread::JoinHandle<()>,
+    mut on_observation: impl FnMut(CloseObservation),
+) {
+    let handler = world.shared();
+    let observed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        wait_for_closed(&handler, STARTUP_WAIT, || {
+            on_observation(CloseObservation::Pending);
+        });
+    }));
+    let was_closed = matches!(probe_queue(&handler), Err(HandlerError::Closed));
+    // Let the test release a still-blocked closer for cleanup, but only after
+    // recording whether closure really preceded the worker's release.
+    on_observation(CloseObservation::BeforeDrain);
+    world
+        .startup_gate
+        .as_ref()
+        .expect("the scenario must install a startup gate")
+        .wait();
+    let shutdown = world
+        .shutdown_entered
+        .as_ref()
+        .expect("the scenario must observe shutdown")
+        .recv_timeout(STARTUP_WAIT);
+    // The first close may exhaust its bounded wait while the gate is held.
+    // A second close observes the shared completion after releasing the worker.
+    world.close();
+    let joined = close_thread.join();
+    if let Err(panic) = observed {
+        std::panic::resume_unwind(panic);
+    }
+    shutdown.expect("the worker must enter shutdown with the tail queued");
+    joined.expect("the close thread must finish");
+    assert!(
+        was_closed,
+        "the sender must close before the worker gate opens"
+    );
+}
+
+/// Delaying the closer must leave the queue full and every byte unwritten.
+#[rstest::rstest]
+fn delayed_closer_cannot_release_queued_tail(mut world: World) {
+    queued_tail(&mut world);
+    let closer = world.shared();
+    let (release_tx, release_rx) = mpsc::channel();
+    let close_thread = thread::spawn(move || {
+        if release_rx.recv().is_ok() {
+            closer.close();
+        }
+    });
+    let recorder = world.recorder().clone();
+    let mut release_tx = Some(release_tx);
+    let mut empty_while_pending = false;
+    finish_closed_tail(&mut world, close_thread, |event| {
+        if matches!(event, CloseObservation::Pending) {
+            empty_while_pending = recorder.text().is_empty();
+        }
+        if let Some(release) = release_tx.take() {
+            release.send(()).expect("the closer must remain waiting");
+        }
+    });
+    assert!(
+        empty_while_pending,
+        "the pending queue must remain unwritten"
+    );
+    queued_records_attempted(&mut world);
+}
+
+#[then("all queued records are attempted before worker completion")]
+fn queued_records_attempted(world: &mut World) {
+    let text = world.recorder().text();
+    let expected: String = world
+        .expected
+        .iter()
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_eq!(
+        text, expected,
+        "close must write every queued record, in order, before returning",
+    );
+}
+
+#[scenario(
+    path = "tests/features/handler_batching.feature",
+    name = "Flush separates two groups of records"
+)]
+fn flush_separates_groups(world: World) {
+    drop(world);
+}
+
+#[scenario(
+    path = "tests/features/handler_batching.feature",
+    name = "A short write retains the unwritten suffix"
+)]
+fn short_write_retains_suffix(world: World) {
+    drop(world);
+}
+
+#[scenario(
+    path = "tests/features/handler_batching.feature",
+    name = "Close drains a queued tail"
+)]
+fn close_drains_tail(world: World) {
+    drop(world);
+}

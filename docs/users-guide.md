@@ -671,13 +671,34 @@ default is one second. It limits both calls that wait for the worker:
 
 - `flush()` returns `True` once the worker has flushed the stream. Handing over
   the request and waiting for the answer share the one timeout, so a slow
-  worker makes `flush()` return `False`. So do a closed handler and a failed
-  write.
+  worker makes `flush()` return `False`. A closed handler or a failed stream
+  flush also returns `False`. A failed record write alone does not determine
+  the result: the flush acknowledges the later flush attempt, not delivery of
+  every earlier record.
 - `close()` stops accepting records and waits, up to the same timeout, for the
   worker to write what is already queued. If the time runs out, `close()`
   returns anyway and the worker goes on writing to the stream in the background.
-  `close()` returns `None` in both cases, so the result does not show which
-  happened.
+
+The stream worker groups records that are already queued when it wakes and
+submits them with vectored I/O. A short write may require multiple vectored
+write calls to finish a segment. This changes when a record becomes visible,
+not what is written: output keeps logging order and the exact bytes each record
+always produced. A batch is cut at every `flush()` request, so an acknowledged
+flush follows the submission attempt of every record logged before it. Each
+segment is automatically flushed after submission only if at least one record
+completed. A wholly failed segment therefore causes no automatic flush, while
+an explicit `flush()` command is still attempted. A long run can span more than
+one automatic flush. The acknowledgement covers those attempts and the flush
+result, not delivery of every record: a record the sink rejects is dropped with
+a warning that reports how many of the submitted records were dropped, and the
+flush can still succeed. If the sink accepts part of a record before failing,
+that accepted prefix stays in the output; the worker drops the rest of that
+record and continues with the next one, so the whole rejected record is not
+necessarily absent. That means a record may wait until the drain that collected
+it submits the whole group, rather than being flushed on its own. A lone record
+is unaffected: the worker only groups what is already waiting when it wakes, so
+light traffic still writes each record as it arrives. `close()` returns `None`
+in both cases, so the result does not show which happened.
 
 Both calls release the GIL while they wait, so a Python formatter can finish
 its work on the worker thread.
@@ -709,7 +730,30 @@ with open("app.log", encoding="utf-8") as log_file:
 
 `FemtoFileHandler(path, capacity=1024, flush_interval=1, policy="drop")`
 appends to `path`, creating it if needed. `flush_interval` counts _records_,
-not seconds: the worker flushes the file after that many writes.
+not seconds: the worker flushes the file after that many completed writes.
+
+The worker groups records that are already queued when it wakes and submits
+them with vectored I/O. A short write may require additional vectored write
+calls to finish a segment. `flush_interval=1` cuts a segment at every completed
+record; a larger interval lets multiple records already queued in a drain share
+submissions, subject to the segment bounds. The grouping changes neither the
+recorded bytes nor the flush points: every successfully written record appears
+once in logging order, with the trailing newline it always had. A periodic
+flush still occurs after exactly `flush_interval` completed records. A write
+that accepts part of a record and then fails leaves that fragment in the file;
+the worker drops the rest of the record and appends the next one after the
+fragment, so that one record may appear only in part. No delay is added to a
+lone record: the grouping only collects what is already waiting.
+
+`flush()` reports that the worker has attempted everything queued before the
+call and has flushed the underlying file; it does not promise that the storage
+device has made those bytes durable, nor that every earlier record was
+delivered. A record the operating system rejects is dropped with a warning on
+standard error that reports how many of the submitted records were dropped, and
+the worker continues with the next record rather than retrying a failing one
+forever. The flush that follows such a drop can still return `True`: the
+acknowledgement covers the submission attempts and the flush result, not
+successful delivery of each record.
 
 `policy` decides what happens when the handler's queue is full:
 

@@ -1,0 +1,9 @@
+---
+source: tests/handler_batching_snapshot.rs
+expression: rendered
+---
+core [INFO] plain
+core [INFO] 
+core [INFO] unicode — café 你好
+core [INFO] embedded\nnewline
+core [INFO] trailing spaces

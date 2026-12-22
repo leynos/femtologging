@@ -1148,6 +1148,108 @@ otherwise separate, and this ordering is a shared contract rather than an
 incidental similarity; the protocol concerns crossbeam channels, not either
 transport. A change to the helper affects both handlers.
 
+### Batched handler writes and partial-progress conventions
+
+The batching implementation spans shared helpers and worker-specific modules:
+
+- `rust_extension/src/handlers/batching.rs` owns `BatchConfig` and
+  `recv_batch`. The first command arrives by blocking receive; further commands
+  are taken only while the channel is nonempty, so batching adds no dwell time.
+  `BatchConfig::DEFAULT` is available in constant position for worker
+  configuration.
+- `rust_extension/src/handlers/batch_io.rs` owns `Segment`, `submit_segment`,
+  and `write_vectored_all`. A segment retains at most 64 formatted lines and
+  256 KiB, so peak formatted storage is one bounded segment plus the record
+  being formatted. An oversized record is valid and is submitted alone.
+- `rust_extension/src/handlers/file/flush_tracker.rs` owns `FlushTracker`.
+  It counts completed records only; a zero interval disables periodic flushing,
+  and `records_until_flush()` gives the worker the next flush boundary when it
+  splits segments.
+- `rust_extension/src/stream_handler/worker.rs` owns `StreamWorker`, which
+  replaces `run_stream_worker`. It drains through `recv_batch`, splits segments
+  at flush commands, and flushes once when shutting down.
+
+`write_vectored_all` must never replay an accepted byte. It offers at most 64
+nonempty slices per call, advances a cursor of (record index, byte offset) by
+the count the writer reports, retries `Interrupted` without advancing, and maps
+zero progress with bytes remaining to `WriteZero`. Other errors, including
+`WouldBlock`, are returned rather than retried.
+
+`submit_segment` applies the per-record best-effort rule. On a terminal error
+it drops exactly the unfinished record — whatever prefix of it the writer
+accepted — warns once through the handler's existing path, reporting how many
+of the segment's records were dropped against how many were offered, and
+resumes at that record's successor. Bytes before the failure are never rolled
+back or replayed, so a persistently failing writer terminates after at most one
+attempt per record.
+
+Both conventions are easy to break silently, so two kinds of test guard them:
+`rust_extension/src/handlers/batch_io_tests.rs` compares the helper against a
+flattened-byte oracle with proptest over short-write and interruption
+schedules, and `rust_extension/src/handlers/file/worker_grouping_tests.rs` pins
+the flush points, rotation permission, and error resumption with rstest tables.
+A cursor seeded from the wrong position duplicates bytes and fails the oracle;
+counting one submission as one record fails the flush-point table.
+
+The `test-util` feature exposes a `before_receive` hook for deterministic burst
+benchmarks and tests. The file handler carries it through `TestConfig` and
+`BuilderOptions`; the stream handler accepts it through
+`HandlerConfig::with_before_receive`. Both workers call it once before their
+first receive. `HandlerConfig::with_batch` sets the stream worker's drain bound
+for tests and benchmarks; it does not change the public queue capacity.
+
+`rust_extension/tests/handler_batching_snapshot.rs` uses the `insta`
+dev-dependency to pin deterministic handler output bytes. To review or update
+that snapshot, run:
+
+```bash
+INSTA_UPDATE=always cargo test --manifest-path rust_extension/Cargo.toml \
+  --no-default-features --features python,test-util \
+  --test handler_batching_snapshot
+```
+
+`RotationStrategy::groups_records()` is the permission that lets the file
+worker group records. Its default is `false`, which keeps the per-record path
+where `before_write` precedes each record's write; only `NoRotation` returns
+`true`. A new strategy must not opt in unless its `before_write` is genuinely
+free of record-dependent side effects.
+
+### Reproducible handler batching benchmarks
+
+The two entrypoints share `rust_extension/benches/support/handler_batching.rs`
+and register identical IDs at different drain capacities. These ungated
+workloads are diagnostic: the file arm wraps the real file in `CountingFile`,
+whose vectored-write reporting changes `BufWriter`'s capacity-64 path. Do not
+use its file result for production acceptance. The separately registered gated
+workloads in `handler_batching_gated.rs` measure the consumer from release of a
+one-shot `before_receive` gate through the flush acknowledgement. Their file
+arm uses the exact production `BufWriter<std::fs::File>` stack in append mode
+with default buffering; after handler destruction, untimed readback verifies
+the complete file while its temporary directory remains alive. The gated stream
+arm uses an OS-backed socket pair with a concurrent draining reader; joining
+that reader and verifying its output happen outside the measured duration.
+
+For example, compare the gated 256-byte file workload with Criterion's filter
+and a saved baseline:
+
+```bash
+cargo bench --manifest-path rust_extension/Cargo.toml \
+  --no-default-features --features python,test-util \
+  --bench handler_batching_single -- \
+  'handler_batching_file_gated/file/records_256_bytes' \
+  --save-baseline production-file-pair-1
+cargo bench --manifest-path rust_extension/Cargo.toml \
+  --no-default-features --features python,test-util \
+  --bench handler_batching -- \
+  'handler_batching_file_gated/file/records_256_bytes' \
+  --baseline production-file-pair-1
+```
+
+Criterion compares matching IDs across the capacity-one and capacity-64
+entrypoints. The gated stream workload has its own ID and should be measured
+and reported separately. Alternate arm order across registered pairs and
+archive each pair's raw output before another run overwrites it.
+
 ### Timed rotation boundary
 
 `TimedFileRotationStrategy`
@@ -2581,6 +2683,13 @@ borrow, then detaches and waits outside it. A Python callback that re-enters
 the handler during shutdown therefore observes the closed state instead of
 blocking on a borrow held by the waiter. `tests/test_handler_close_reentry.py`
 is the regression test for that path.
+
+File-family close-concurrency scenarios synchronize on
+`wait_diagnostics()["waits_in_flight"]` after their setup calls have returned.
+Only the closer is active then, and its counter rises after shutdown state is
+taken. An event emitted before `close()` or `sys.setswitchinterval()` cannot
+establish that ordering on free-threaded Python. Keep the worker parked and
+check that the closer remains alive when probing the closed handler.
 
 `FemtoLogger.flush_handlers()` follows the same GIL rule, because the dispatch
 worker takes the GIL to reach handlers attached from Python. It then flushes

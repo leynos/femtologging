@@ -9,7 +9,7 @@ use std::{
     path::Path,
 };
 
-use super::worker::FlushTracker;
+use super::flush_tracker::FlushTracker;
 
 /// Open a log file in append mode and attach the file path to I/O errors.
 pub(super) fn open_log_file<P: AsRef<Path>>(path: P) -> io::Result<File> {

@@ -242,6 +242,9 @@ fn failed_flush_enqueue_reports_its_drops_on_the_next_warning() {
         flush_timeout: Duration::from_millis(100),
         warner,
         clock: system_clock(),
+        batch: Default::default(),
+        #[cfg(any(test, feature = "test-util"))]
+        before_receive: None,
     };
     let handler = FemtoStreamHandler::with_config(writer.clone(), DefaultFormatter, config);
 
