@@ -28,7 +28,7 @@ jobs:
       config-only: ${{ steps.classify.outputs.config-only }}
     steps:
       - id: classify
-        uses: leynos/shared-actions/.github/actions/config-only-changes@e9da5ed43467844f245c1df9998cec1986570477  # config-only-changes
+        uses: leynos/shared-actions/.github/actions/config-only-changes@06b5c81a305c65aa657138311801fecd5940bd5e  # config-only-changes
         with:
           # The default list also holds the Markdown issue and pull request
           # templates, which `make markdownlint` reads inside build-test.
@@ -109,7 +109,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Start CI telemetry
-        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@41696007cd0b232cae8f0b44abb0a93f2a0b8bcf
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@06b5c81a305c65aa657138311801fecd5940bd5e
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
@@ -123,7 +123,7 @@ jobs:
         # the development standard.
         # install-mold also serves the compile-time UI tests (trybuild), whose
         # nested crate finds .cargo/config.toml.
-        uses: leynos/shared-actions/.github/actions/setup-rust@8e6a325765ba382691d1b1c65fcccf1fc1d1b00c
+        uses: leynos/shared-actions/.github/actions/setup-rust@06b5c81a305c65aa657138311801fecd5940bd5e
         with:
           install-mold: 'true'
           rustflags: '-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold'
@@ -150,7 +150,7 @@ jobs:
       - name: Install makeutil
         id: makeutil
         # A digest-verified prebuilt release rather than a from-source build.
-        uses: leynos/shared-actions/.github/actions/install-makeutil@8e6a325765ba382691d1b1c65fcccf1fc1d1b00c
+        uses: leynos/shared-actions/.github/actions/install-makeutil@06b5c81a305c65aa657138311801fecd5940bd5e
 
       - name: Verify makeutil
         # Prove the installed binary runs, matches the release the action
@@ -166,7 +166,7 @@ jobs:
       - name: Install mdtablefix
         # `make check-fmt` runs `mdtablefix --check --git`; 0.6.0 is the
         # first release with `--check` and `--git`.
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@8e6a325765ba382691d1b1c65fcccf1fc1d1b00c
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@06b5c81a305c65aa657138311801fecd5940bd5e
         with:
           version: "0.6.1"
 
@@ -202,7 +202,7 @@ jobs:
       - name: Lint
         run: make lint
       - name: Dead-code gate
-        uses: leynos/shared-actions/.github/actions/df12-skylos@a0519a1476ab769ca7b8badfa794f3751213f1ea
+        uses: leynos/shared-actions/.github/actions/df12-skylos@06b5c81a305c65aa657138311801fecd5940bd5e
       - name: Spelling
         run: make spelling
       - name: Spelling integration tests
@@ -256,7 +256,7 @@ jobs:
           restore-keys: |
             uv-${{ runner.os }}-${{ runner.environment }}-${{ matrix.python-version }}-
       - name: Test and measure coverage
-        uses: leynos/shared-actions/.github/actions/generate-coverage@203eedc136c14c28041e92c06a929383807b3a3f
+        uses: leynos/shared-actions/.github/actions/generate-coverage@06b5c81a305c65aa657138311801fecd5940bd5e
         env:
           FEMTOLOGGING_EXPECT_TEST_UTIL: "1"
           # "0" restores the `vendored` build for this step alone: it packages a
@@ -313,7 +313,7 @@ jobs:
           publish-artefact: 'false'
       - name: Report CI telemetry
         if: always()
-        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@41696007cd0b232cae8f0b44abb0a93f2a0b8bcf
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@06b5c81a305c65aa657138311801fecd5940bd5e
 
   # A job-level `if:` that skipped the matrix above would report its
   # unexpanded name and strand the required `build-test (3.12)` context, so
