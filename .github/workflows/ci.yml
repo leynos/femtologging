@@ -97,6 +97,11 @@ jobs:
       BUILD_PROFILE: debug
       PYO3_USE_ABI3_FORWARD_COMPATIBILITY: "0"
       UV_PYTHON: ${{ matrix.python-version }}
+      # Link the runner's OpenSSL instead of building the `vendored` copy, which
+      # every target directory and feature set here would otherwise build again.
+      # The wheel builds, coverage-main.yml and heavy-tests.yml keep the
+      # vendored copy that ships.
+      OPENSSL_NO_VENDOR: "1"
       # Tool pins mirrored from the Makefile defaults; the contract test in
       # tests/test_lint_version_contract.py asserts the two stay in sync.
       RUFF_VERSION: '0.16.4'
