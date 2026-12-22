@@ -324,16 +324,21 @@ pub(crate) fn is_enabled_for(&self, level: FemtoLevel) -> bool {
 
 `log_record_with_capture` calls the same helper in place of its raw load. For
 the `log` bridge, a registered target reads its effective slot. An absent
-target that fits takes the value of its nearest indexed ancestor, walking
-dotted prefixes through the index, with root as the fallback. This replaces
-`DEFAULT_LOGGER_LEVEL`, and it needs no Python. An absent target that does not
-fit takes root's value. The facade fold drops the `DEFAULT_LOGGER_LEVEL` floor
-when root is indexed. Bridge installation indexes root. Reset preserves the
-`Trace` maximum from before the first slot update through index removal. While
-root is absent, the fold returns `Trace` even for an empty index, and the
-bridge admits valid targets to normal logger resolution. The first lookup
-recreates and indexes root before publishing a narrower maximum. The producer
-still applies the new root's threshold.
+target that cannot fit takes root's value. With root indexed, prediction for an
+absent target that fits follows the creation default without calling Python.
+
+- With default inheritance, walk dotted prefixes to the nearest indexed
+  ancestor, falling back to root. Drop the `DEFAULT_LOGGER_LEVEL` facade floor.
+- In the opt-in fallback, predict `INFO` regardless of ancestor thresholds.
+  Include `INFO` in the facade fold alongside all indexed effective levels so
+  the prefilter admits records for new loggers even under a `WARN` root.
+
+Bridge installation indexes root. Reset preserves the `Trace` maximum from
+before the first slot update through index removal. While root is absent, the
+fold returns `Trace` even for an empty index, and the bridge admits valid
+targets to normal logger resolution. The first lookup recreates and indexes
+root before publishing a narrower maximum. The producer still applies the
+resolved logger's effective threshold.
 
 Parent propagation is unchanged. `dispatch_to_handlers` still bypasses ancestor
 thresholds, so the producer gate is not re-entered at each ancestor.
@@ -408,6 +413,11 @@ These are release gates for the implementation, not results claimed here.
   immediately emit a warning to an absent target without first looking up a
   logger. Verify facade admission and producer admission under the recreated
   root, then check the recomputed maximum against the new index.
+- **Fallback bridge:** in opt-in mode, set root to `WARN` with no named
+  loggers and spare registry capacity. Verify that the facade and bridge both
+  admit `INFO` for an absent target. Emit the record and check that the newly
+  created logger admits it at its explicit `INFO` threshold. With no capacity,
+  verify that the bridge rejects it under root's `WARN`.
 - **Cost (LI-5):** benchmarks follow the [section 11.1 regression
   gates][budgets] against the current baseline.
   - B-A, admission: inherited and explicit thresholds at depths 1, 4 and 8,
@@ -425,10 +435,10 @@ These are release gates for the implementation, not results claimed here.
   explicit `NOTSET`, with the same encoding and meaning. Repeat B-A and B-B at
   every depth against the same baseline and gates in opt-in mode. If either
   still fails, block rollout, retain existing behaviour and return the failing
-  path and measurements for design revision. A different default alone cannot
-  remove the cost of the shared admission code or the prefix walk. B-C and B-D
-  are configuration-time costs. The benchmark design must set their budgets
-  before implementation starts.
+  path and measurements for design revision. The fallback avoids the prefix
+  walk but retains the shared admission code. B-C and B-D are
+  configuration-time costs. The benchmark design must set their budgets before
+  implementation starts.
 - **Comparison matrix (LI-5):** femtologging against pinned CPython 3.12.0 and
   picologging 0.9.3, covering ancestor threshold changes, resetting a child to
   `NOTSET`, explicit intermediates, all-`NOTSET` chains, standalone loggers,
@@ -540,10 +550,10 @@ as ADR 0016 requires.
    Revisit if B-C shows walks delaying propagation reads beyond the gates.
 5. **Facade floor.** Option A removes the `DEFAULT_LOGGER_LEVEL` floor,
    predicts absent targets from the nearest indexed ancestor, and ensures root
-   is indexed at install. Option B keeps an `INFO` floor. Recommendation:
-   Option A, once the facade property test passes, because every creatable
-   logger inherits an indexed value. Option B keeps the prefilter wider than
-   needed, so records that root rejects still pay for argument evaluation.
+   is indexed at install. Option B keeps an `INFO` floor. Recommendation: use
+   Option A for default inheritance once the facade property test passes. The
+   opt-in fallback requires Option B and an `INFO` prediction for absent
+   targets that fit, because those loggers start with an independent level.
 
 ## Recommendation
 
