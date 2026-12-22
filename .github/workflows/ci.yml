@@ -99,8 +99,8 @@ jobs:
       UV_PYTHON: ${{ matrix.python-version }}
       # Link the runner's OpenSSL instead of building the `vendored` copy, which
       # every target directory and feature set here would otherwise build again.
-      # The wheel builds, coverage-main.yml and heavy-tests.yml keep the
-      # vendored copy that ships.
+      # The wheel builds, coverage-main.yml, heavy-tests.yml and the coverage
+      # step below keep the vendored copy that ships.
       OPENSSL_NO_VENDOR: "1"
       # Tool pins mirrored from the Makefile defaults; the contract test in
       # tests/test_lint_version_contract.py asserts the two stay in sync.
@@ -259,6 +259,10 @@ jobs:
         uses: leynos/shared-actions/.github/actions/generate-coverage@203eedc136c14c28041e92c06a929383807b3a3f
         env:
           FEMTOLOGGING_EXPECT_TEST_UTIL: "1"
+          # "0" restores the `vendored` build for this step alone: it packages a
+          # wheel, and a wheel linked to the runner's OpenSSL bundles those
+          # libraries, so it is not the wheel that ships.
+          OPENSSL_NO_VENDOR: "0"
           UV_CONFIG_FILE: ${{ github.workspace }}/.github/uv-test-util.toml
           # The action installs the project with `uv sync`, so locked mode
           # fails coverage when `pyproject.toml` and `uv.lock` diverge. PEP 723
