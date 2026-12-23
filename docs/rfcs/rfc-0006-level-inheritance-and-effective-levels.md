@@ -369,9 +369,13 @@ _Table 3: LI-1 to LI-5 and the design elements that satisfy them._
 
 These are release gates for the implementation, not results claimed here.
 
-- **Parser (LI-1):** fixed cases for every row of Table 1, and a round trip
-  through `encode` and `admission_floor` for each `Threshold`. Negative
-  controls include `"NOTSET"` as a severity, `15`, `True`, and `"20"`.
+- **Parser (LI-1):** cover every row of Table 1. Negative controls include
+  `"NOTSET"` as a severity, `15`, `True`, and `"20"`.
+- **Encoding (LI-1):** require `decode(encode(t)) == t` for every threshold
+  `t`. Decode the tagged byte as `NotSet` and each encoded severity as its
+  original `Level`. Separately check that `admission_floor(encode(t))` equals
+  the raw severity for each explicit level and zero for `NotSet`. Both `NotSet`
+  and explicit `TRACE` have floor zero but must decode distinctly.
 - **Oracle model (LI-3, LI-4):** a property test generates random logger forests
   of depth six or less, with random `set_level`, creation, configuration and
   detachment operations. After each step it compares every effective slot with
@@ -419,12 +423,19 @@ These are release gates for the implementation, not results claimed here.
   created logger admits it at its explicit `INFO` threshold. With no capacity,
   verify that the bridge rejects it under root's `WARN`.
 - **Cost (LI-5):** benchmarks follow the [section 11.1 regression
-  gates][budgets] against the current baseline.
-  - B-A, admission: inherited and explicit thresholds at depths 1, 4 and 8,
-    including caller enqueue cost. No difference is expected, because the
-    instruction path is the same.
-  - B-B, bridge: `enabled()` for registered and absent targets. The
-    absent-target prefix walk is new cost.
+  gates][budgets] against the current baseline. Each B-A or B-B timing
+  comparison fails only if the regression exceeds its class threshold **and**
+  the `pyperf` t-test in section 5.4 finds it statistically significant.
+  Measure each case separately at depths 1, 4 and 8.
+  - B-A, admission: compare inherited and explicit thresholds against their
+    respective baselines. Apply **Disabled hot path** (>3%) to rejected
+    calls, **Enabled null** (>5%) to admitted calls with a null handler and
+    **Caller latency, queued file/socket** (>5% p50 or >10% p99) to caller
+    enqueue latency.
+  - B-B, bridge: time `enabled()` for registered and absent targets, including
+    the absent-target prefix walk. Apply **Disabled hot path** (>3%) to both
+    true and false results because the measurement ends at the predicate,
+    before record construction or dispatch.
   - B-C, `set_level`: fan-outs of 0, 100, 1,000 and 10,000 descendants, with
     concurrent `get_logger` latency measured during each walk.
   - B-D, configuration commit: one full recompute at 10,000 loggers.
