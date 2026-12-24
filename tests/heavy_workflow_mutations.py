@@ -14,11 +14,11 @@ import pytest
 
 from tests.heavy_compile_mutations import COMPILE_MUTATIONS
 from tests.heavy_formatter_mutations import FORMATTER_MUTATIONS
+from tests.heavy_report_mutations import REPORT_MUTATIONS
 from tests.heavy_workflow_document import (
     BUILD_STEP,
     HEAVY_JOB,
     LOOM_STEP,
-    NOTIFY_JOB,
     SYNC_STEP,
     env,
     job,
@@ -26,7 +26,6 @@ from tests.heavy_workflow_document import (
     raw_steps,
     replace_run,
     run_text,
-    steps,
 )
 
 type Document = dict[str, typ.Any]
@@ -82,87 +81,6 @@ def _build_without_test_util(document: Document) -> None:
         "maturin develop --manifest-path rust_extension/Cargo.toml "
         "--features python",
     )
-
-
-def _notification_without_needs(document: Document) -> None:
-    """Remove the notification job's dependency on the heavy job."""
-    job(document, NOTIFY_JOB).pop("needs", None)
-
-
-def _notification_always(document: Document) -> None:
-    """Run the notification job on every outcome."""
-    job(document, NOTIFY_JOB)["if"] = "always()"
-
-
-def _notification_or_condition(document: Document) -> None:
-    """Accept either a failure or a scheduled run, rather than both."""
-    job(document, NOTIFY_JOB)["if"] = "failure() || github.event_name == 'schedule'"
-
-
-def _notification_inverted_condition(document: Document) -> None:
-    """Fail on every event except a scheduled one."""
-    job(document, NOTIFY_JOB)["if"] = "failure() && github.event_name != 'schedule'"
-
-
-def _notification_disabled_condition(document: Document) -> None:
-    """Keep both required terms but add a conjunct that disables the job."""
-    job(document, NOTIFY_JOB)["if"] = (
-        "failure() && github.event_name == 'schedule' && false"
-    )
-
-
-def _notification_step_disabled(document: Document) -> None:
-    """Keep the notification commands but disable the step that runs them."""
-    found = job(document, NOTIFY_JOB)
-    steps(found, subject=NOTIFY_JOB)[0]["if"] = "false"
-
-
-def _notification_without_issue_write(document: Document) -> None:
-    """Withhold `issues: write` and nothing else.
-
-    `actions: read` stays, so only the issue-write check can be the complaint
-    this mutation provokes.
-    """
-    job(document, NOTIFY_JOB)["permissions"] = {
-        "contents": "read",
-        "actions": "read",
-    }
-
-
-def _notification_without_actions_read(document: Document) -> None:
-    """Withhold the scope needed to read the failed run's creation time."""
-    job(document, NOTIFY_JOB)["permissions"] = {
-        "contents": "read",
-        "issues": "write",
-    }
-
-
-def _notification_without_run_creation_time(document: Document) -> None:
-    """Ask the run for a field other than its creation time."""
-    found = job(document, NOTIFY_JOB)
-    step = steps(found, subject=NOTIFY_JOB)[0]
-    step["run"] = run_text(step).replace("--json createdAt", "--json databaseId")
-
-
-def _notification_without_run_url(document: Document) -> None:
-    """Drop the run URL from the notification."""
-    env(job(document, NOTIFY_JOB)).pop("RUN_URL", None)
-
-
-def _notification_finds_a_label(document: Document) -> None:
-    """Find the tracking issue by a label instead of its exact title."""
-    found = job(document, NOTIFY_JOB)
-    step = steps(found, subject=NOTIFY_JOB)[0]
-    step["run"] = run_text(step).replace(
-        "gh issue list --repo", "gh issue list --label nightly --repo"
-    )
-
-
-def _notification_searches_bodies(document: Document) -> None:
-    """Search issue bodies rather than titles, so a title match is missed."""
-    found = job(document, NOTIFY_JOB)
-    step = steps(found, subject=NOTIFY_JOB)[0]
-    step["run"] = run_text(step).replace("in:title", "in:body")
 
 
 def _loom_step_no_longer_last(document: Document) -> None:
@@ -330,27 +248,6 @@ CORE_MUTATIONS = (
     pytest.param(_sync_without_test_util_config, id="sync-without-test-util"),
     pytest.param(_sync_step_disabled, id="sync-step-disabled"),
     pytest.param(_build_without_test_util, id="build-without-test-util"),
-    pytest.param(_notification_without_needs, id="notification-without-needs"),
-    pytest.param(_notification_always, id="notification-always"),
-    pytest.param(_notification_or_condition, id="notification-or-condition"),
-    pytest.param(
-        _notification_inverted_condition,
-        id="notification-inverted-condition",
-    ),
-    pytest.param(
-        _notification_disabled_condition,
-        id="notification-disabled-condition",
-    ),
-    pytest.param(_notification_step_disabled, id="notification-step-disabled"),
-    pytest.param(_notification_without_issue_write, id="notification-read-only"),
-    pytest.param(_notification_without_actions_read, id="notification-no-actions"),
-    pytest.param(
-        _notification_without_run_creation_time,
-        id="notification-wrong-run-field",
-    ),
-    pytest.param(_notification_without_run_url, id="notification-without-run-url"),
-    pytest.param(_notification_finds_a_label, id="notification-by-label"),
-    pytest.param(_notification_searches_bodies, id="notification-searches-bodies"),
     pytest.param(_loom_step_no_longer_last, id="loom-not-last"),
     pytest.param(_duplicate_execution_step, id="loom-step-duplicated"),
     pytest.param(_heavy_job_conditioned, id="heavy-job-conditioned"),
@@ -382,4 +279,9 @@ CORE_MUTATIONS = (
 )
 
 #: Every deliberate break, core and compile, in one sequence.
-MUTATIONS = (*CORE_MUTATIONS, *COMPILE_MUTATIONS, *FORMATTER_MUTATIONS)
+MUTATIONS = (
+    *CORE_MUTATIONS,
+    *COMPILE_MUTATIONS,
+    *FORMATTER_MUTATIONS,
+    *REPORT_MUTATIONS,
+)

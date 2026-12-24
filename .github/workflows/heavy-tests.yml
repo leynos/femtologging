@@ -12,7 +12,7 @@ on:
 
 # The heavy job only checks the repository out, so it runs with a read-only
 # token. Checkout does not persist credentials, and actions can still read
-# `github.token` at this scope. `notify-failure` declares its own wider block.
+# `github.token` at this scope. `report-failure` declares its own block.
 permissions:
   contents: read
 
@@ -158,49 +158,26 @@ jobs:
 
   # A red nightly runs at 17:00 and, before this job existed, said nothing to
   # anyone: the stack_info snapshot broke on 15 October 2026 and the Loom
-  # models did not execute for a month. Only scheduled runs notify, so a
-  # manual dispatch used to verify a fix does not open or comment on the
-  # tracking issue. The issue is found by its exact title rather than a label,
-  # because a label is a second thing to create and keep.
-  notify-failure:
-    name: Record the failed nightly run
-    needs: heavy
-    if: failure() && github.event_name == 'schedule'
+  # models did not execute for a month. Only scheduled runs report, so a
+  # manual dispatch used to verify a fix leaves the issue alone.
+  #
+  # Raise an issue when a scheduled run fails, and comment on that issue while
+  # it stays open. Only failed runs join the concurrency group: GitHub cancels
+  # an older waiting job, so a passing run could displace the only report.
+  report-failure:
+    needs: [heavy]
+    if: >-
+      ${{ always() && github.event_name == 'schedule'
+      && contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
-      actions: read
-      contents: read
       issues: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      ISSUE_TITLE: heavy-tests nightly failure
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      RUN_SHA: ${{ github.sha }}
+    concurrency:
+      group: report-failure-heavy-tests
+      cancel-in-progress: false
     steps:
-      - name: Comment on or open the nightly failure issue
-        shell: bash
-        run: |
-          set -euo pipefail
-          # The `github` context has no run-start timestamp, so ask the API for
-          # the run's creation time; a blank session date is worse than none.
-          run_date="$(gh run view "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-            --json createdAt --jq .createdAt)"
-          # Narrow to title matches on the server first. `--limit` bounds the
-          # fetched results, not the filtered ones, so listing every open issue
-          # and filtering locally would open a duplicate once the tracking issue
-          # fell past the limit. The exact-title check still decides the match.
-          issue="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
-            --search "in:title \"$ISSUE_TITLE\"" --limit 100 --json number,title \
-            --jq 'map(select(.title == env.ISSUE_TITLE)) | .[0].number // empty')"
-          body="$(printf '%s\n' \
-            "The scheduled \`heavy-tests\` workflow failed." \
-            "" \
-            "- Run: $RUN_URL" \
-            "- Commit: \`$RUN_SHA\`" \
-            "- Date: $run_date")"
-          if [ -n "$issue" ]; then
-            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body "$body"
-          else
-            gh issue create --repo "$GITHUB_REPOSITORY" \
-              --title "$ISSUE_TITLE" --body "$body"
-          fi
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@705e71b7d83d14971184cd0184cc3e3eccf904b6
+        with:
+          lane: heavy-tests
+          needs: ${{ toJSON(needs) }}

@@ -5,8 +5,7 @@ than resolving them at run time. An unpinned ``pip install`` let the runner
 resolve pluggy 1.7.0 while the lock pinned 1.6.0, and the ``stack_info``
 snapshot recorded pluggy's own source text, so every scheduled run from
 15 October 2026 failed. The lane must also make a red nightly visible: a
-separate job comments on, or opens, an issue titled ``heavy-tests nightly
-failure``.
+separate job reports it through the shared scheduled-failure action.
 
 Each judgement is driven over a deliberately broken copy of the workflow as
 well as the real file, so a check that reports nothing cannot pass by
