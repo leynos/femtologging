@@ -14,11 +14,11 @@ import pytest
 
 from tests.heavy_compile_mutations import COMPILE_MUTATIONS
 from tests.heavy_formatter_mutations import FORMATTER_MUTATIONS
+from tests.heavy_report_mutations import REPORT_MUTATIONS
 from tests.heavy_workflow_document import (
     BUILD_STEP,
     HEAVY_JOB,
     LOOM_STEP,
-    REPORT_JOB,
     SYNC_STEP,
     env,
     job,
@@ -26,7 +26,6 @@ from tests.heavy_workflow_document import (
     raw_steps,
     replace_run,
     run_text,
-    steps,
 )
 
 type Document = dict[str, typ.Any]
@@ -82,53 +81,6 @@ def _build_without_test_util(document: Document) -> None:
         "maturin develop --manifest-path rust_extension/Cargo.toml "
         "--features python",
     )
-
-
-def _report_without_needs(document: Document) -> None:
-    """Remove the reporting job's dependency on the heavy job."""
-    job(document, REPORT_JOB).pop("needs", None)
-
-
-def _report_always(document: Document) -> None:
-    """Run the reporting job on every outcome."""
-    job(document, REPORT_JOB)["if"] = "always()"
-
-
-def _report_manual_runs(document: Document) -> None:
-    """Report every event except a scheduled one."""
-    found = job(document, REPORT_JOB)
-    found["if"] = str(found["if"]).replace("==", "!=")
-
-
-def _report_disabled_condition(document: Document) -> None:
-    """Keep the required terms but add a conjunct that disables the job."""
-    found = job(document, REPORT_JOB)
-    found["if"] = str(found["if"]).replace("}}", "&& false }}")
-
-
-def _report_step_disabled(document: Document) -> None:
-    """Keep the reporting step but stop it from running."""
-    steps(job(document, REPORT_JOB), subject=REPORT_JOB)[0]["if"] = "false"
-
-
-def _report_without_issue_write(document: Document) -> None:
-    """Withhold the scope needed to raise an issue."""
-    job(document, REPORT_JOB)["permissions"] = {"issues": "read"}
-
-
-def _report_with_wider_token(document: Document) -> None:
-    """Give the reporting job a scope it does not need."""
-    job(document, REPORT_JOB)["permissions"]["contents"] = "write"
-
-
-def _report_with_another_action(document: Document) -> None:
-    """Replace the shared action with a different one."""
-    steps(job(document, REPORT_JOB), subject=REPORT_JOB)[0]["uses"] = "a/b@c"
-
-
-def _report_with_extra_step(document: Document) -> None:
-    """Run a command in the job that holds the write token."""
-    raw_steps(job(document, REPORT_JOB), subject=REPORT_JOB).append({"run": "true"})
 
 
 def _loom_step_no_longer_last(document: Document) -> None:
@@ -296,15 +248,6 @@ CORE_MUTATIONS = (
     pytest.param(_sync_without_test_util_config, id="sync-without-test-util"),
     pytest.param(_sync_step_disabled, id="sync-step-disabled"),
     pytest.param(_build_without_test_util, id="build-without-test-util"),
-    pytest.param(_report_without_needs, id="report-without-needs"),
-    pytest.param(_report_always, id="report-always"),
-    pytest.param(_report_manual_runs, id="report-manual-runs"),
-    pytest.param(_report_disabled_condition, id="report-disabled-condition"),
-    pytest.param(_report_step_disabled, id="report-step-disabled"),
-    pytest.param(_report_without_issue_write, id="report-without-issue-write"),
-    pytest.param(_report_with_wider_token, id="report-with-wider-token"),
-    pytest.param(_report_with_another_action, id="report-with-another-action"),
-    pytest.param(_report_with_extra_step, id="report-with-extra-step"),
     pytest.param(_loom_step_no_longer_last, id="loom-not-last"),
     pytest.param(_duplicate_execution_step, id="loom-step-duplicated"),
     pytest.param(_heavy_job_conditioned, id="heavy-job-conditioned"),
@@ -336,4 +279,9 @@ CORE_MUTATIONS = (
 )
 
 #: Every deliberate break, core and compile, in one sequence.
-MUTATIONS = (*CORE_MUTATIONS, *COMPILE_MUTATIONS, *FORMATTER_MUTATIONS)
+MUTATIONS = (
+    *CORE_MUTATIONS,
+    *COMPILE_MUTATIONS,
+    *FORMATTER_MUTATIONS,
+    *REPORT_MUTATIONS,
+)

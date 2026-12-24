@@ -2068,7 +2068,7 @@ The rules are split by the scope each one judges. Each module also owns the
 mutations that prove it bites.
 
 - `tests/heavy_workflow_contract_helpers.py` composes them and adds the
-  install, reporting and ordering rules.
+  install and ordering rules.
 - `tests/heavy_workflow_document.py` parses the YAML and offers the job and
   step accessors, so a rule names a step instead of walking the document.
 - `tests/heavy_compile_gate_contract.py` requires the compile step to build
@@ -2078,6 +2078,8 @@ mutations that prove it bites.
   mask, pipe, background or never-entered block.
 - `tests/heavy_step_scope_contract.py` refuses a step or job `shell` override
   and any condition or tolerated failure on a gate step.
+- `tests/heavy_report_contract.py` requires a failed scheduled run to reach the
+  shared reporting action, with the right inputs and only `issues: write`.
 - `tests/heavy_loom_gate_contract.py` requires the model checker invocation,
   rejects a masked status, and refuses every option that would run nothing.
 - `tests/heavy_encoded_flags_contract.py` refuses a

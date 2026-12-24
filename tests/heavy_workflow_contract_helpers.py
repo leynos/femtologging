@@ -17,12 +17,12 @@ from tests.heavy_compile_gate_contract import (
 )
 from tests.heavy_formatter_gate_contract import formatter_command_problems
 from tests.heavy_loom_gate_contract import loom_gate_problems, step_presence_problems
+from tests.heavy_report_contract import report_problems
 from tests.heavy_step_scope_contract import shell_problems
 from tests.heavy_workflow_document import (
     BUILD_STEP,
     HEAVY_JOB,
     LOOM_STEP,
-    REPORT_JOB,
     SYNC_COMMAND,
     SYNC_STEP,
     TEST_UTIL_CONFIG,
@@ -36,13 +36,6 @@ from tests.heavy_workflow_document import (
     run_text,
     steps,
 )
-
-_REPORT_CONDITIONS: frozenset[str] = frozenset({
-    "always()",
-    "github.event_name == 'schedule'",
-    "contains(needs.*.result, 'failure')",
-})
-_REPORT_ACTION: str = "leynos/shared-actions/.github/actions/report-scheduled-failure@"
 
 
 def install_problems(found: Job) -> list[str]:
@@ -114,72 +107,6 @@ def _sync_problems(found: Job, sync: Step) -> list[str]:
         problems.append(f"the sync must use {TEST_UTIL_CONFIG}")
     if "env.pythonLocation" not in str(environment.get("UV_PYTHON", "")):
         problems.append("the sync must select the setup-python interpreter")
-    return problems
-
-
-def report_problems(document: Document) -> list[str]:
-    """Return the complaints about the scheduled-failure reporting job.
-
-    The shared action owns how an issue is found, opened and commented on, and
-    is tested where it lives. This workflow owns when the action runs and what
-    its token may do.
-
-    Parameters
-    ----------
-    document : Document
-        The parsed workflow.
-
-    Returns
-    -------
-    list[str]
-        One complaint per fault in the dependency, condition, token or step.
-    """
-    jobs = document.get("jobs")
-    if not isinstance(jobs, dict) or REPORT_JOB not in jobs:
-        return [f"the workflow must define a {REPORT_JOB!r} job"]
-    found = job(document, REPORT_JOB)
-    problems: list[str] = []
-    needs = found.get("needs")
-    if HEAVY_JOB not in ({needs} if isinstance(needs, str) else set(needs or ())):
-        problems.append("the reporting job must depend on the heavy job")
-    if _condition_terms(str(found.get("if", ""))) != _REPORT_CONDITIONS:
-        problems.append(
-            "the reporting job must run only when a scheduled run's job failed"
-        )
-    if found.get("permissions") != {"issues": "write"}:
-        problems.append("the reporting job must hold issues: write and nothing else")
-    problems.extend(_report_step_problems(found))
-    return problems
-
-
-def _condition_terms(condition: str) -> frozenset[str]:
-    """Return the conjuncts of an ``if`` expression with whitespace collapsed.
-
-    Each term is compared whole, so an ``||``, an inverted comparison or an
-    added ``&& false`` gives a set that differs from the required one.
-
-    Returns
-    -------
-    frozenset[str]
-        The terms joined by ``&&``, without the ``${{ }}`` wrapper.
-    """
-    text = " ".join(condition.split())
-    if text.startswith("${{") and text.endswith("}}"):
-        text = text[3:-2]
-    return frozenset(term.strip() for term in text.split("&&"))
-
-
-def _report_step_problems(found: Job) -> list[str]:
-    """Return the complaints about the reporting job's only step."""
-    found_steps = steps(found, subject=f"{WORKFLOW} job {REPORT_JOB!r}")
-    if len(found_steps) != 1:
-        return ["the reporting job must have exactly one step"]
-    step = found_steps[0]
-    problems: list[str] = []
-    if not str(step.get("uses", "")).startswith(_REPORT_ACTION):
-        problems.append("the reporting step must use the shared reporting action")
-    if "if" in step:
-        problems.append("the reporting step must run unconditionally")
     return problems
 
 
