@@ -18,7 +18,7 @@ from tests.heavy_workflow_document import (
     BUILD_STEP,
     HEAVY_JOB,
     LOOM_STEP,
-    NOTIFY_JOB,
+    REPORT_JOB,
     SYNC_STEP,
     env,
     job,
@@ -84,85 +84,51 @@ def _build_without_test_util(document: Document) -> None:
     )
 
 
-def _notification_without_needs(document: Document) -> None:
-    """Remove the notification job's dependency on the heavy job."""
-    job(document, NOTIFY_JOB).pop("needs", None)
+def _report_without_needs(document: Document) -> None:
+    """Remove the reporting job's dependency on the heavy job."""
+    job(document, REPORT_JOB).pop("needs", None)
 
 
-def _notification_always(document: Document) -> None:
-    """Run the notification job on every outcome."""
-    job(document, NOTIFY_JOB)["if"] = "always()"
+def _report_always(document: Document) -> None:
+    """Run the reporting job on every outcome."""
+    job(document, REPORT_JOB)["if"] = "always()"
 
 
-def _notification_or_condition(document: Document) -> None:
-    """Accept either a failure or a scheduled run, rather than both."""
-    job(document, NOTIFY_JOB)["if"] = "failure() || github.event_name == 'schedule'"
+def _report_manual_runs(document: Document) -> None:
+    """Report every event except a scheduled one."""
+    found = job(document, REPORT_JOB)
+    found["if"] = str(found["if"]).replace("==", "!=")
 
 
-def _notification_inverted_condition(document: Document) -> None:
-    """Fail on every event except a scheduled one."""
-    job(document, NOTIFY_JOB)["if"] = "failure() && github.event_name != 'schedule'"
+def _report_disabled_condition(document: Document) -> None:
+    """Keep the required terms but add a conjunct that disables the job."""
+    found = job(document, REPORT_JOB)
+    found["if"] = str(found["if"]).replace("}}", "&& false }}")
 
 
-def _notification_disabled_condition(document: Document) -> None:
-    """Keep both required terms but add a conjunct that disables the job."""
-    job(document, NOTIFY_JOB)["if"] = (
-        "failure() && github.event_name == 'schedule' && false"
-    )
+def _report_step_disabled(document: Document) -> None:
+    """Keep the reporting step but stop it from running."""
+    steps(job(document, REPORT_JOB), subject=REPORT_JOB)[0]["if"] = "false"
 
 
-def _notification_step_disabled(document: Document) -> None:
-    """Keep the notification commands but disable the step that runs them."""
-    found = job(document, NOTIFY_JOB)
-    steps(found, subject=NOTIFY_JOB)[0]["if"] = "false"
+def _report_without_issue_write(document: Document) -> None:
+    """Withhold the scope needed to raise an issue."""
+    job(document, REPORT_JOB)["permissions"] = {"issues": "read"}
 
 
-def _notification_without_issue_write(document: Document) -> None:
-    """Withhold `issues: write` and nothing else.
-
-    `actions: read` stays, so only the issue-write check can be the complaint
-    this mutation provokes.
-    """
-    job(document, NOTIFY_JOB)["permissions"] = {
-        "contents": "read",
-        "actions": "read",
-    }
+def _report_with_wider_token(document: Document) -> None:
+    """Give the reporting job a scope it does not need."""
+    job(document, REPORT_JOB)["permissions"]["contents"] = "write"
 
 
-def _notification_without_actions_read(document: Document) -> None:
-    """Withhold the scope needed to read the failed run's creation time."""
-    job(document, NOTIFY_JOB)["permissions"] = {
-        "contents": "read",
-        "issues": "write",
-    }
+def _report_with_another_action(document: Document) -> None:
+    """Replace the shared action with a different one."""
+    steps(job(document, REPORT_JOB), subject=REPORT_JOB)[0]["uses"] = "a/b@c"
 
 
-def _notification_without_run_creation_time(document: Document) -> None:
-    """Ask the run for a field other than its creation time."""
-    found = job(document, NOTIFY_JOB)
-    step = steps(found, subject=NOTIFY_JOB)[0]
-    step["run"] = run_text(step).replace("--json createdAt", "--json databaseId")
-
-
-def _notification_without_run_url(document: Document) -> None:
-    """Drop the run URL from the notification."""
-    env(job(document, NOTIFY_JOB)).pop("RUN_URL", None)
-
-
-def _notification_finds_a_label(document: Document) -> None:
-    """Find the tracking issue by a label instead of its exact title."""
-    found = job(document, NOTIFY_JOB)
-    step = steps(found, subject=NOTIFY_JOB)[0]
-    step["run"] = run_text(step).replace(
-        "gh issue list --repo", "gh issue list --label nightly --repo"
-    )
-
-
-def _notification_searches_bodies(document: Document) -> None:
-    """Search issue bodies rather than titles, so a title match is missed."""
-    found = job(document, NOTIFY_JOB)
-    step = steps(found, subject=NOTIFY_JOB)[0]
-    step["run"] = run_text(step).replace("in:title", "in:body")
+def _report_with_extra_step(document: Document) -> None:
+    """Run a command in the job that holds the write token."""
+    raw_steps(job(document, REPORT_JOB), subject=REPORT_JOB).append({"run": "true"})
 
 
 def _loom_step_no_longer_last(document: Document) -> None:
@@ -330,27 +296,15 @@ CORE_MUTATIONS = (
     pytest.param(_sync_without_test_util_config, id="sync-without-test-util"),
     pytest.param(_sync_step_disabled, id="sync-step-disabled"),
     pytest.param(_build_without_test_util, id="build-without-test-util"),
-    pytest.param(_notification_without_needs, id="notification-without-needs"),
-    pytest.param(_notification_always, id="notification-always"),
-    pytest.param(_notification_or_condition, id="notification-or-condition"),
-    pytest.param(
-        _notification_inverted_condition,
-        id="notification-inverted-condition",
-    ),
-    pytest.param(
-        _notification_disabled_condition,
-        id="notification-disabled-condition",
-    ),
-    pytest.param(_notification_step_disabled, id="notification-step-disabled"),
-    pytest.param(_notification_without_issue_write, id="notification-read-only"),
-    pytest.param(_notification_without_actions_read, id="notification-no-actions"),
-    pytest.param(
-        _notification_without_run_creation_time,
-        id="notification-wrong-run-field",
-    ),
-    pytest.param(_notification_without_run_url, id="notification-without-run-url"),
-    pytest.param(_notification_finds_a_label, id="notification-by-label"),
-    pytest.param(_notification_searches_bodies, id="notification-searches-bodies"),
+    pytest.param(_report_without_needs, id="report-without-needs"),
+    pytest.param(_report_always, id="report-always"),
+    pytest.param(_report_manual_runs, id="report-manual-runs"),
+    pytest.param(_report_disabled_condition, id="report-disabled-condition"),
+    pytest.param(_report_step_disabled, id="report-step-disabled"),
+    pytest.param(_report_without_issue_write, id="report-without-issue-write"),
+    pytest.param(_report_with_wider_token, id="report-with-wider-token"),
+    pytest.param(_report_with_another_action, id="report-with-another-action"),
+    pytest.param(_report_with_extra_step, id="report-with-extra-step"),
     pytest.param(_loom_step_no_longer_last, id="loom-not-last"),
     pytest.param(_duplicate_execution_step, id="loom-step-duplicated"),
     pytest.param(_heavy_job_conditioned, id="heavy-job-conditioned"),

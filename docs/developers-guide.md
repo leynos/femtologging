@@ -1964,15 +1964,15 @@ privileged code execution by design: the selected tree supplies
 `rust-toolchain.toml`, the manifests, the Makefile and every script the job
 runs, so a dispatch can differ from the default branch. Only users with
 workflow-dispatch rights can start the run, and they must pass only trusted
-refs. A manual dispatch never triggers `notify-failure`; only a scheduled
+refs. A manual dispatch never triggers `report-failure`; only a scheduled
 failure opens or comments on the tracking issue, so use a dispatch to verify a
 suspected fix without touching that issue.
 
 The job token is limited to `contents: read`, checkout does not persist
 credentials in the Git configuration, and the cache uses runner-provided
 credentials. Actions can still read `github.token` at that scope, but no step
-can write to the repository. `notify-failure` declares its own `actions: read`
-and `issues: write` block and needs neither checkout nor persisted credentials.
+can write to the repository. `report-failure` holds only `issues: write` and
+needs neither checkout nor persisted credentials.
 
 Every `uses:` reference in `heavy-tests.yml` is a full commit SHA followed by a
 version or revision comment, and Dependabot keeps those pins current. `run:`
@@ -1987,7 +1987,7 @@ actionlint .github/workflows/heavy-tests.yml
 The workflow properties above are checked by actionlint, the existing workflow
 contracts and hosted dispatches, with the limits each implies: actionlint and
 ShellCheck validate the workflow and shell syntax, the existing contracts cover
-the install, notification and Loom lanes, and the hosted dispatches exercise a
+the install, reporting and Loom lanes, and the hosted dispatches exercise a
 full run. None of them rejects a mutable reference for the `actions/checkout`,
 `actions/setup-python`, `astral-sh/setup-uv` or `actions/cache` pins, so those
 are maintained by review; `tests/makeutil_contract.py` checks the
@@ -2053,8 +2053,9 @@ reported as passed and nothing else is. `cargo test` alone passes with zero
 tests when `--cfg loom` is dropped, when the filter matches nothing, when
 `--ignored` replaces `--include-ignored`, and when `--no-run` is restored; the
 checker fails each. `make loom-runner-test` tests it. A scheduled failure is
-not left silent: the workflow's `notify-failure` job comments on, or opens, the
-`heavy-tests nightly failure` issue with the run URL, commit and run date.
+not left silent: the workflow's `report-failure` job calls the shared
+`report-scheduled-failure` action, which comments on the open issue for this
+workflow, or opens one, with the run URL and commit.
 `tests/test_heavy_workflow_contract.py` pins that the job installs from
 `uv.lock` before building, keeps the Loom step last, and runs only for a
 scheduled failure. It also refuses an explicit condition or a tolerated failure
@@ -2067,7 +2068,7 @@ The rules are split by the scope each one judges. Each module also owns the
 mutations that prove it bites.
 
 - `tests/heavy_workflow_contract_helpers.py` composes them and adds the
-  install, notification and ordering rules.
+  install, reporting and ordering rules.
 - `tests/heavy_workflow_document.py` parses the YAML and offers the job and
   step accessors, so a rule names a step instead of walking the document.
 - `tests/heavy_compile_gate_contract.py` requires the compile step to build

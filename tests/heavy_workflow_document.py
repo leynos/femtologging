@@ -17,7 +17,7 @@ import yaml
 ROOT: typ.Final[Path] = Path(__file__).resolve().parents[1]
 WORKFLOW: typ.Final[str] = ".github/workflows/heavy-tests.yml"
 HEAVY_JOB: typ.Final[str] = "heavy"
-NOTIFY_JOB: typ.Final[str] = "notify-failure"
+REPORT_JOB: typ.Final[str] = "report-failure"
 SYNC_STEP: typ.Final[str] = "Install locked test dependencies"
 BUILD_STEP: typ.Final[str] = "Build editable extension"
 COMPILE_STEP: typ.Final[str] = "Compile Loom heavy tests"
@@ -31,7 +31,6 @@ SYNC_COMMAND: typ.Final[tuple[str, ...]] = (
     "dev",
 )
 TEST_UTIL_CONFIG: typ.Final[str] = ".github/uv-test-util.toml"
-ISSUE_TITLE: typ.Final[str] = "heavy-tests nightly failure"
 TEST_UTIL_FEATURES: typ.Final[str] = "--features python,test-util"
 
 #: Cargo's encoded-flags variable, which outranks `RUSTFLAGS` everywhere.

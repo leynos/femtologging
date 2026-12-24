@@ -12,7 +12,7 @@ on:
 
 # The heavy job only checks the repository out, so it runs with a read-only
 # token. Checkout does not persist credentials, and actions can still read
-# `github.token` at this scope. `notify-failure` declares its own wider block.
+# `github.token` at this scope. `report-failure` declares its own block.
 permissions:
   contents: read
 
@@ -158,11 +158,9 @@ jobs:
 
   # A red nightly runs at 17:00 and, before this job existed, said nothing to
   # anyone: the stack_info snapshot broke on 15 October 2026 and the Loom
-  # models did not execute for a month. Only scheduled runs notify, so a
-  # manual dispatch used to verify a fix does not open or comment on the
-  # tracking issue. The issue is found by its exact title rather than a label,
-  # because a label is a second thing to create and keep.
-
+  # models did not execute for a month. Only scheduled runs report, so a
+  # manual dispatch used to verify a fix leaves the issue alone.
+  #
   # Raise an issue when a scheduled run fails, and comment on that issue while
   # it stays open. Only failed runs join the concurrency group: GitHub cancels
   # an older waiting job, so a passing run could displace the only report.
