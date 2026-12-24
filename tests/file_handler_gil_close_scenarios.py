@@ -14,12 +14,9 @@ shared harness to produce a standalone child-interpreter program;
 :mod:`tests.test_file_handler_gil_release` parametrizes it over the file,
 rotating, and timed-rotating builders.
 
-Each body pins the state it probes with :func:`sys.setswitchinterval` rather
-than a sleep. A one-second switch interval keeps the thread that starts the
-call on the interpreter lock from the moment it signals until its binding
-either blocks or detaches, so the probing thread can only resume once the
-handler is provably in the state under test. That makes the verdict
-independent of how quickly the shared build host schedules either thread.
+For operations during close, the probe waits until the closing thread is
+inside the native call. An event set before the call can wake the probe too
+early, even with a long interpreter switch interval.
 """
 
 from __future__ import annotations
@@ -118,31 +115,22 @@ guard(body)
 """
 
 
-#: Shared prologue for the three "operation during close" bodies. The hand-off
-#: needs no extra signal: with a one-second switch interval, the closing thread
-#: keeps the interpreter lock from ``close_entered.set()`` through
-#: ``handler.close()`` until the binding detaches, and the binding takes the
-#: shutdown state before it detaches. The probing thread therefore cannot
-#: resume before the shutdown state is gone. Each probe then asserts the closer
-#: is still alive, which rules out the other vacuous case: the closer's
-#: one-second deadline expiring while the probing thread was not scheduled.
+#: Both sends have returned and the worker is parked in the formatter.
+#: Only the closer can raise the handler's wait gauge, and all three bindings
+#: take the shutdown state before entering the native wait scope.
 _CLOSE_PROLOGUE = """
 def body():
     handler = build_handler({path!r}, OverflowPolicy.block())
     saturate(handler)
-    close_entered = threading.Event()
-    close_failures = []
-
-    def close_handler():
-        close_entered.set()
-        try:
-            handler.close()
-        except Exception as err:
-            close_failures.append(err)
-
-    sys.setswitchinterval(1.0)
-    blocked = start_blocked(close_handler)
-    assert close_entered.wait(CHILD_WAIT), "the close call never started"
+    assert handler.wait_diagnostics()["waits_in_flight"] == 0, (
+        "a native wait was active before close started"
+    )
+    blocked = start_blocked(handler.close)
+    deadline = time.monotonic() + CHILD_WAIT
+    while handler.wait_diagnostics()["waits_in_flight"] != 1:
+        assert blocked.is_alive(), "close returned before the probe"
+        assert time.monotonic() < deadline, "close never entered the binding"
+        time.sleep(0.001)
     try:
 """
 
@@ -160,7 +148,6 @@ _CLOSE_EPILOGUE = """
         RELEASE_WORKER.set()
 
     join_blocked(blocked)
-    assert not close_failures, f"close() failed unexpectedly: {{close_failures!r}}"
     handler.close()
 
 

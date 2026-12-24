@@ -65,6 +65,9 @@ libraries. Use the links below to explore each topic.
   - Records the accepted contract for bounded, opt-in Python call-site capture,
     `stacklevel` and truncation rules, and the performance envelope for issue
     #728.
+- [rfcs/rfc-0006-level-inheritance-and-effective-levels.md](./rfcs/rfc-0006-level-inheritance-and-effective-levels.md)
+  - Proposes the contract for default `NOTSET` inheritance, maintained effective
+    thresholds, configuration behaviour, and migration for issue #729.
 
 ## Architecture decision records
 
@@ -119,6 +122,10 @@ libraries. Use the links below to explore each topic.
   - Records the accepted decision for bounded per-logger source capture, the
     raw-argument boundary, and the acceptance sequence for issue #728,
     including the RFC 0005 acceptance addendum.
+- [adrs/adr-0016-level-inheritance.md](./adrs/adr-0016-level-inheritance.md)
+  - Records the accepted decision for default level inheritance and maintained
+    effective thresholds, and defines the acceptance sequence for RFC 0006 and
+    phase 3 implementation tasks.
 
 ## Logging Architecture
 
