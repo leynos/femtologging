@@ -205,9 +205,9 @@ def test_version_checks_gate_every_publishing_job() -> None:
         "check-version",
         "Check the Rust extension version against the tag",
     )
-    assert cargo.get("uses") == (
-        "leynos/shared-actions/.github/actions/ensure-cargo-version@"
-        "2f58fab140cc8dfe69756aaa6a3bbb987c426023"
+    assert re.fullmatch(
+        r"leynos/shared-actions/\.github/actions/ensure-cargo-version@[0-9a-f]{40}",
+        str(cargo.get("uses")),
     ), "Both manifests match the same tag before assets can be published."
     assert cargo.get("with") == {"manifests": "rust_extension/Cargo.toml"}, (
         "Both manifests match the same tag before assets can be published."

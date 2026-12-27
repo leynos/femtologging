@@ -4133,6 +4133,11 @@ publishing its report. The default branch owns both persistent outputs, in
 drivers and the alternatives it rejected are recorded in
 [ADR-0009](adrs/adr-0009-main-branch-coverage-publication.md).
 
+What the ratchet fails depends on the baseline. With a baseline above the 85%
+floor, a pull request fails only when coverage falls below 85%, and a drop of
+more than one point warns. A baseline at or below 85% is ratcheted: coverage
+more than one point under it fails the pull request.
+
 That publisher has four jobs. `coverage-measure` runs on a hosted runner once
 per Python lane of `ci.yml` (`3.12`, `3.13`, `3.14` and `3.15`), installs
 `makeutil` because the measured suite parses the Makefile through it, and hands

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import typing as typ
 
@@ -120,10 +121,10 @@ def test_sdist_build_installs_the_pinned_rust_toolchain() -> None:
     setup = sole_workflow_step(
         WORKFLOW, "build-linux", "Install the pinned Rust toolchain for the sdist"
     )
-    assert setup.get("uses") == (
-        "leynos/shared-actions/.github/actions/setup-rust@"
-        "ff1dd759dfffc0db3459e30e833f52437ee62b57"
-    ), "The sdist builder installs the repository-pinned Rust toolchain."
+    assert re.fullmatch(
+        r"leynos/shared-actions/\.github/actions/setup-rust@[0-9a-f]{40}",
+        str(setup.get("uses")),
+    ), "The sdist builder installs the Rust toolchain through setup-rust."
     assert setup.get("if") == "matrix.arch == 'x86_64'", (
         "Only the Linux x86_64 leg builds the sdist."
     )

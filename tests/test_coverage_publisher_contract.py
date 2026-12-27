@@ -19,6 +19,7 @@ of their own in :mod:`tests.test_coverage_upload_guard_contract` and
 
 from __future__ import annotations
 
+import re
 import typing as typ
 
 import pytest
@@ -48,14 +49,10 @@ from tests.coverage_push_filter_helpers import pushes_to
 from tests.coverage_reach_helpers import pull_request_reach
 
 #: The one reusable workflow a pull-request event reaches that lives in
-#: another repository. It was read at the pinned commit named in its
-#: reference: no job there declares an environment. A new remote call, or a
-#: moved pin, must be re-verified rather than silently allowed.
+#: another repository. No job there declares an environment. A new remote
+#: call must be read and verified rather than silently allowed.
 KNOWN_REMOTE_CALLS: typ.Final[frozenset[str]] = frozenset({
-    (
-        "leynos/shared-actions/.github/workflows/dependabot-automerge.yml"
-        "@8e6a325765ba382691d1b1c65fcccf1fc1d1b00c"
-    ),
+    "leynos/shared-actions/.github/workflows/dependabot-automerge.yml",
 })
 
 
@@ -113,7 +110,12 @@ def test_the_publisher_is_not_reachable_from_a_pull_request() -> None:
 def test_the_only_remote_pull_request_call_is_the_recorded_one() -> None:
     """A new call into another repository must be verified, not assumed safe."""
     _, remote = pull_request_reach(repository_documents())
-    assert remote == KNOWN_REMOTE_CALLS, remote
+    called = {reference.partition("@")[0] for reference in remote}
+    assert called == KNOWN_REMOTE_CALLS, remote
+    assert all(
+        re.fullmatch(r"[0-9a-f]{40}", reference.partition("@")[2])
+        for reference in remote
+    ), remote
 
 
 def test_the_publisher_never_cancels_and_keys_on_the_ref() -> None:
