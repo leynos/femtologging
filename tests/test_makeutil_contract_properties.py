@@ -17,8 +17,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from tests import makeutil_contract
+from tests.makeutil_contract import _FULL_SHA
 from tests.test_makeutil_ci_contract import (
-    _FULL_SHA,
     _SYNTHETIC_CONTRACT,
     _VALID_INSTALL,
     _VALID_SCRIPT,
@@ -118,7 +118,7 @@ def _script_with_an_extra_command(draw: st.DrawFn) -> str:
 @given(commit=_LOWERCASE_COMMIT)
 def test_the_sha_guard_accepts_a_full_lowercase_commit(commit: str) -> None:
     """Exactly 40 lowercase hex digits after `@` satisfy the guard."""
-    assert _FULL_SHA.search(_reference(commit)) is not None, commit
+    assert _FULL_SHA.fullmatch(_reference(commit).partition("@")[2]), commit
 
 
 @settings(max_examples=50, deadline=None)
@@ -133,7 +133,7 @@ def test_the_sha_guard_accepts_a_full_lowercase_commit(commit: str) -> None:
 )
 def test_the_sha_guard_rejects_anything_else(commit: str) -> None:
     """Uppercase, wrong-length, non-hex and mutable references are refused."""
-    assert _FULL_SHA.search(_reference(commit)) is None, commit
+    assert _FULL_SHA.fullmatch(_reference(commit).partition("@")[2]) is None, commit
 
 
 @settings(max_examples=50, deadline=None)

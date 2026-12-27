@@ -1990,10 +1990,10 @@ ShellCheck validate the workflow and shell syntax, the existing contracts cover
 the install, reporting and Loom lanes, and the hosted dispatches exercise a
 full run. None of them rejects a mutable reference for the `actions/checkout`,
 `actions/setup-python`, `astral-sh/setup-uv` or `actions/cache` pins, so those
-are maintained by review; `tests/makeutil_contract.py` checks the
-`install-makeutil` pin exactly. This change does not add a contract test that
-asserts on workflow file text, because such a test duplicates the workflow
-source without exercising it.
+are maintained by review; `tests/makeutil_contract.py` requires
+`install-makeutil` at a full commit SHA. This change does not add a contract
+test that asserts on workflow file text, because such a test duplicates the
+workflow source without exercising it.
 
 ### Loom models
 
@@ -3721,10 +3721,10 @@ job each install it with the shared `install-makeutil` action, which downloads
 a prebuilt release and checks it against a pinned digest and the release's own
 `.sha256` file, then smoke-test it in a `Verify makeutil` step. The assertions
 for both live in `tests/makeutil_contract.py`, called from
-`tests/test_makeutil_ci_contract.py`; bump the pinned action reference there
-and in the workflows together. Before running `make test` locally, download
-`makeutil-x86_64-unknown-linux-musl` (or the `aarch64` build) from the release
-the `install-makeutil` action defaults to, listed at
+`tests/test_makeutil_ci_contract.py`; they accept the action at any full commit
+SHA, so bumping the pin needs no edit there. Before running `make test`
+locally, download `makeutil-x86_64-unknown-linux-musl` (or the `aarch64` build)
+from the release the `install-makeutil` action defaults to, listed at
 <https://github.com/leynos/makeutil/releases>, verify it against the matching
 `.sha256` file, and put it on `PATH` as `makeutil`.
 
@@ -4133,6 +4133,11 @@ publishing its report. The default branch owns both persistent outputs, in
 drivers and the alternatives it rejected are recorded in
 [ADR-0009](adrs/adr-0009-main-branch-coverage-publication.md).
 
+What the ratchet fails depends on the baseline. With a baseline above the 85%
+floor, a pull request fails only when coverage falls below 85%, and a drop of
+more than one point warns. A baseline at or below 85% is ratcheted: coverage
+more than one point under it fails the pull request.
+
 That publisher has four jobs. `coverage-measure` runs on a hosted runner once
 per Python lane of `ci.yml` (`3.12`, `3.13`, `3.14` and `3.15`), installs
 `makeutil` because the measured suite parses the Makefile through it, and hands
@@ -4210,7 +4215,11 @@ never cancels, so a newer push cannot abandon an in-flight upload or baseline
 write. `tests/test_coverage_publisher_contract.py` holds the whole split: both
 publishers, one environment holder, the single recorded call into another
 repository, the canonical guard and seven ways to weaken it, no token in any
-`env`, and identical measurement inputs on both lanes.
+`env`, and identical measurement inputs on both lanes. The remote call is
+recorded by workflow path, and may be pinned at any full commit SHA. It runs on
+`pull_request_target`, under `main`'s ref, so it must declare no environment;
+shared-actions holds that in
+`test_automerge_can_reach_no_environment_or_other_secret`.
 `tests/test_coverage_reach_contract.py` holds the fail-closed trigger and
 reachability readers, including the forwards direction of a `workflow_run`
 edge: the listener becomes reachable once the workflow it watches does, not the

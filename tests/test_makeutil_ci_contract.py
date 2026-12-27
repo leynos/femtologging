@@ -7,7 +7,6 @@ source text; every full-suite job must install it.
 
 from __future__ import annotations
 
-import re
 import typing as typ
 
 import pytest
@@ -56,7 +55,6 @@ def test_ci_installs_makeutil_for_each_full_suite() -> None:
 
 
 #: A revision, not a branch, tag or abbreviated digest: 40 lowercase hex digits.
-_FULL_SHA: typ.Final = re.compile(r"@[0-9a-f]{40}$")
 
 _SYNTHETIC_CONTRACT: typ.Final = "synthetic Makeutil"
 
@@ -82,7 +80,7 @@ test "$(makeutil --version)" = "makeutil ${INSTALLED_VERSION}"
 _VALID_INSTALL: typ.Final[dict[str, object]] = {
     "name": "Install makeutil",
     "id": "makeutil",
-    "uses": makeutil_contract.INSTALL_ACTION,
+    "uses": f"{makeutil_contract.INSTALL_ACTION}@{'a' * 40}",
 }
 
 _VALID_VERIFY: typ.Final[dict[str, object]] = {
@@ -113,13 +111,6 @@ def _verify_without(*keys: str) -> dict[str, object]:
     return {key: value for key, value in _VALID_VERIFY.items() if key not in keys}
 
 
-def test_the_makeutil_action_is_pinned_to_a_full_commit_sha() -> None:
-    """The action reference is an immutable full lowercase commit SHA."""
-    assert _FULL_SHA.search(makeutil_contract.INSTALL_ACTION) is not None, (
-        "install-makeutil must be pinned to a full 40-character lowercase commit SHA"
-    )
-
-
 def test_a_valid_makeutil_pair_satisfies_every_helper() -> None:
     """A correctly pinned install and verify pair passes every helper."""
     makeutil_contract.assert_installation(_VALID_INSTALL, contract=_SYNTHETIC_CONTRACT)
@@ -147,15 +138,6 @@ def test_a_valid_makeutil_pair_satisfies_every_helper() -> None:
         (
             _install(
                 uses="leynos/shared-actions/.github/actions/install-makeutil@8e6a325"
-            ),
-            "must use the pinned install-makeutil action",
-        ),
-        (
-            _install(
-                uses=(
-                    "leynos/shared-actions/.github/actions/install-makeutil"
-                    "@ebe2f3105334283441f4c915eb979a0f4b9f2c04"
-                )
             ),
             "must use the pinned install-makeutil action",
         ),
@@ -194,7 +176,6 @@ def test_a_valid_makeutil_pair_satisfies_every_helper() -> None:
         "mutable-branch",
         "mutable-tag",
         "short-commit",
-        "stale-commit",
         "source-install-action",
         "missing-reference",
         "source-install-command",

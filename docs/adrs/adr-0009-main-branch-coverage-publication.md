@@ -154,3 +154,14 @@ and needs a published baseline like the others. This addendum amends the
   cache store.
 - `coverage-baseline-hosted` publishes every lane, which is what the hosted
   3.13, 3.14 and 3.15 lanes and a fork or Dependabot 3.12 lane restore.
+
+## Addendum: coverage floor (2026-12-27)
+
+The shared `generate-coverage` action now applies an 85% floor to the ratchet.
+This addendum amends what the pull-request comparison fails on; the rest of the
+decision stands.
+
+- With a baseline above 85%, a pull request fails only when coverage falls
+  below 85%, and a drop of more than one point warns.
+- With a baseline at or below 85%, coverage more than one point under the
+  baseline fails the pull request.
