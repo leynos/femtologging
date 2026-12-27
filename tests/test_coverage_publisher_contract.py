@@ -50,7 +50,8 @@ from tests.coverage_reach_helpers import pull_request_reach
 
 #: The one reusable workflow a pull-request event reaches that lives in
 #: another repository. No job there declares an environment. A new remote
-#: call must be read and verified rather than silently allowed.
+#: call must be read and verified rather than silently allowed. shared-actions'
+#: `test_automerge_can_reach_no_environment_or_other_secret` guards this one.
 KNOWN_REMOTE_CALLS: typ.Final[frozenset[str]] = frozenset({
     "leynos/shared-actions/.github/workflows/dependabot-automerge.yml",
 })
