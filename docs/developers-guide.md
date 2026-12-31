@@ -4083,18 +4083,21 @@ Dependabot branch would flip the runner. A push and a dispatch have no pull
 request, so both values are empty strings (falsy) and the expression selects
 Ubicloud; a Dependabot pull request therefore builds cold on the hosted pool.
 `ci.yml` runs on pull requests only, and Ubicloud's cache proxy is scoped by
-ref, so each pull request warms its own scope. The one main-branch writer whose
-cache the pull-request lanes read is `coverage-main.yml`'s baseline publisher,
-described under [Coverage publication](#coverage-publication).
+ref: a pull request reads its own scope and its base branch's. Two main-branch
+writers fill the Ubicloud store that the pull-request lanes read:
+`coverage-main.yml`'s baseline publisher, described under
+[Coverage publication](#coverage-publication), and `cache-warm.yml`, described
+under [Compiler cache warm-up](#compiler-cache-warm-up).
 
 The `UBICLOUD_RUNNERS` repository Actions variable switches the Ubicloud lanes.
 Unset or `on` changes nothing; `off` sends `build-test`'s `3.12` lane and
-`coverage-main.yml`'s `coverage-baseline` to GitHub-hosted runners. The toggle
-is the first term of the lane's guard, so the fork and Dependabot terms still
-decide those pull requests. PR CI does not exercise `off`: before switching it,
-check that the hosted runs restore their caches and that the coverage baseline
-publishes. The tag-only wheel jobs run on `ubuntu-latest` unconditionally (ADR
-0008).
+`coverage-main.yml`'s `coverage-baseline` to GitHub-hosted runners, and skips
+`cache-warm.yml`, because a hosted runner cannot write the Ubicloud store. The
+toggle is the first term of the lane's guard, so the fork and Dependabot terms
+still decide those pull requests. PR CI does not exercise `off`: before
+switching it, check that the hosted runs restore their caches and that the
+coverage baseline publishes. The tag-only wheel jobs run on `ubuntu-latest`
+unconditionally (ADR 0008).
 
 An Ubicloud runner is a self-hosted just-in-time runner, so GitHub's six-hour
 cap for hosted jobs does not bound it and a hung job would hold a billable
@@ -4256,7 +4259,9 @@ runs no tests and is not a required check.
 It runs after a push to `main` that changes a file able to affect compilation,
 on `ubicloud-standard-2`, and a newer push cancels an older run. A merge made
 with `GITHUB_TOKEN` (Dependabot automerge) fires no push event; run the
-workflow by hand, or wait for the next push.
+workflow by hand, or wait for the next push. It is skipped when the
+`UBICLOUD_RUNNERS` variable is `off`. The decision and its cost threshold are in
+[ADR 0009](adrs/adr-0009-main-branch-coverage-publication.md#addendum-compiler-cache-warm-up-2026-12-31).
 
 An sccache key covers the compiler, its flags and the environment, so the two
 workflows must agree:
