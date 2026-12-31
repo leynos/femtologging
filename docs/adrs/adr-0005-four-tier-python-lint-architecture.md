@@ -6,6 +6,9 @@ Accepted on 2026-08-28. `femtologging` adopts a four-tier Python lint
 architecture: Ruff, PyPy-backed Pylint, `df12-python-lints` with `ambrleaks`,
 and a Skylos strict dead-code gate, all reachable through `make lint`.
 
+Amended on 2026-12-31: see
+[the CI route addendum](#addendum-ci-route-2026-12-31).
+
 ## Date
 
 2026-08-28.
@@ -121,13 +124,14 @@ writes with a lock on the ignored `.pyproject.toml.df12.lock` file so
 concurrent recordings do not overwrite one another.
 
 The Skylos command and its behaviour are tested in df12-python-lints and CI
-runs it through `make lint`; this repository pins only the lint tier order,
-through the pinned `makeutil` executable (`makeutil parse Makefile`, JSON)
-rather than matching Makefile text. `makeutil` (pinned revision
-`29fc5a1634ffbaa18a773eed9dff1b2838a45d9c`, built with the `nightly-2026-05-28`
-toolchain and Polonius) is a prerequisite of `make test` and is installed
-independently by every full-suite CI job (`ci.yml` `build-test` and
-`heavy-tests.yml` `heavy`) using the same pinned toolchain and revision.
+runs the shared-actions `df12-skylos` action; this repository pins only the
+lint tier order, through the pinned `makeutil` executable
+(`makeutil parse Makefile`, JSON) rather than matching Makefile text.
+`makeutil` (pinned revision `29fc5a1634ffbaa18a773eed9dff1b2838a45d9c`, built
+with the `nightly-2026-05-28` toolchain and Polonius) is a prerequisite of
+`make test` and is installed independently by every full-suite CI job (`ci.yml`
+`build-test` and `heavy-tests.yml` `heavy`) using the same pinned toolchain and
+revision.
 
 ## Consequences
 
@@ -276,3 +280,9 @@ the plugin's checkers idempotently, so a multi-worker Pylint run reports each
 message once instead of once per worker. Both Pylint passes now run with
 `--jobs=0` (every core); the enabled message set is unchanged. On a two-vCPU
 runner the df12 pass fell from 46.3 s to 33.6 s.
+
+## Addendum: CI route (2026-12-31)
+
+CI no longer calls the shared-actions `df12-skylos` action. The job already runs
+`make lint`, which runs the gate, so the separate step only repeated it. This
+replaces the CI route named earlier in this record; the rest stands.
