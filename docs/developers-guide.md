@@ -1410,9 +1410,9 @@ assigns `RUSTFLAGS` decides about the frontend and the linker itself:
   `RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold"`.
 - The pull-request `build-test` job installs `mold` through `setup-rust` and
   runs the scheduled Loom all-targets Clippy configuration as its own step after
-  `Fetch locked dependencies`. It builds into `target/loom`, so the Loom
-  fingerprints, which differ for every crate, never invalidate the ordinary
-  build.
+  `Fetch locked dependencies`, through `make lint-loom`. The target builds into
+  `target/loom`, so the Loom fingerprints, which differ for every crate, never
+  invalidate the ordinary build.
 - Wheel, sdist and release builds name the stable `1.100.1` explicitly
   (`rust-toolchain: 1.100.1` on each `maturin-action` step and
   `toolchain: 1.100.1` on each `setup-rust` step in `build-wheels.yml`):
@@ -2043,10 +2043,10 @@ A third Loom invocation sits inside the heavy job's "Run formatters and tests",
 which lints every target under `--cfg loom` inline, into the ordinary target
 directory. Because that job runs only on a schedule or a manual dispatch, the
 same command is also a pull-request gate in a different workflow: `ci.yml`'s
-`build-test` runs it as its own `Loom all-targets Clippy` step, building into
-`target/loom` so the Loom fingerprints stay out of the ordinary build. A
-cfg-gating mismatch therefore fails a pull request rather than waiting for the
-nightly.
+`build-test` runs it as its own `Loom all-targets Clippy` step, through
+`make lint-loom`, which builds into `target/loom` so the Loom fingerprints stay
+out of the ordinary build. A cfg-gating mismatch therefore fails a pull request
+rather than waiting for the nightly.
 
 The checker fails the step unless every model named in `loom-models.txt` is
 reported as passed and nothing else is. `cargo test` alone passes with zero
@@ -2110,13 +2110,14 @@ spawned from a Loom unit-test binary re-executes that binary and shares none of
 the model's state, so compiling such a test under Loom would only prove the
 call type-checks.
 
-`tests/test_env_access_policy_ci_contract.py` requires that exact command as
-the step's whole `run` value, and its mutation tests reject a removed, echoed,
-commented, masked (`|| true`), conditional or tolerated gate.
-`tests/ci_loom_gate_contract.py` holds the pull-request gate's own rules, and
-`tests/ci_gate_scope_contract.py` supplies the tolerance judgement both CI
-contracts share. `tests/test_build_standard_contract.py` requires the step
-after the Rust and `mold` setup and requires the linker flag to be restated.
+`tests/test_env_access_policy_ci_contract.py` requires `make lint-loom` as the
+step's whole `run` value and the scheduled command as that target's recipe, and
+its mutation tests reject a removed, echoed, commented, masked (`|| true`),
+conditional or tolerated gate. `tests/ci_loom_gate_contract.py` holds the
+pull-request gate's own rules, and `tests/ci_gate_scope_contract.py` supplies
+the tolerance judgement both CI contracts share.
+`tests/test_build_standard_contract.py` requires the step after the Rust and
+`mold` setup and requires the linker flag to be restated.
 
 `ci_gate_scope_contract`'s matrix judgement follows GitHub's expansion order.
 It forms the cartesian product of the axes, applies each `exclude` row, then
@@ -4082,18 +4083,21 @@ Dependabot branch would flip the runner. A push and a dispatch have no pull
 request, so both values are empty strings (falsy) and the expression selects
 Ubicloud; a Dependabot pull request therefore builds cold on the hosted pool.
 `ci.yml` runs on pull requests only, and Ubicloud's cache proxy is scoped by
-ref, so each pull request warms its own scope. The one main-branch writer whose
-cache the pull-request lanes read is `coverage-main.yml`'s baseline publisher,
-described under [Coverage publication](#coverage-publication).
+ref: a pull request reads its own scope and its base branch's. Two main-branch
+writers fill the Ubicloud store that the pull-request lanes read:
+`coverage-main.yml`'s baseline publisher, described under
+[Coverage publication](#coverage-publication), and `cache-warm.yml`, described
+under [Compiler cache warm-up](#compiler-cache-warm-up).
 
 The `UBICLOUD_RUNNERS` repository Actions variable switches the Ubicloud lanes.
 Unset or `on` changes nothing; `off` sends `build-test`'s `3.12` lane and
-`coverage-main.yml`'s `coverage-baseline` to GitHub-hosted runners. The toggle
-is the first term of the lane's guard, so the fork and Dependabot terms still
-decide those pull requests. PR CI does not exercise `off`: before switching it,
-check that the hosted runs restore their caches and that the coverage baseline
-publishes. The tag-only wheel jobs run on `ubuntu-latest` unconditionally (ADR
-0008).
+`coverage-main.yml`'s `coverage-baseline` to GitHub-hosted runners, and skips
+`cache-warm.yml`, because a hosted runner cannot write the Ubicloud store. The
+toggle is the first term of the lane's guard, so the fork and Dependabot terms
+still decide those pull requests. PR CI does not exercise `off`: before
+switching it, check that the hosted runs restore their caches and that the
+coverage baseline publishes. The tag-only wheel jobs run on `ubuntu-latest`
+unconditionally (ADR 0008).
 
 An Ubicloud runner is a self-hosted just-in-time runner, so GitHub's six-hour
 cap for hosted jobs does not bound it and a hung job would hold a billable
@@ -4244,6 +4248,37 @@ the placement expression are empty and it selects Ubicloud.
 Known exception: a Dependabot pull request merged by `dependabot-automerge` with
 `GITHUB_TOKEN` fires no push event, so that merge publishes nothing until the
 next push to `main`.
+
+## Compiler cache warm-up
+
+`ci.yml` runs on pull requests only. `.github/workflows/cache-warm.yml`
+compiles on `main` what the required `build-test (3.12)` job compiles, so that
+a new pull request can read those objects from the Ubicloud compiler cache. It
+runs no tests and is not a required check.
+
+It runs after a push to `main` that changes a file able to affect compilation,
+on `ubicloud-standard-2`, and a newer push cancels an older run. A merge made
+with `GITHUB_TOKEN` (Dependabot automerge) fires no push event; run the
+workflow by hand, or wait for the next push. It is skipped when the
+`UBICLOUD_RUNNERS` variable is `off`. The decision and its cost threshold are in
+[ADR 0009](adrs/adr-0009-main-branch-coverage-publication.md#addendum-compiler-cache-warm-up-2026-12-31).
+
+An sccache key covers the compiler, its flags and the environment, so the two
+workflows must agree:
+
+- The compile commands are Make targets both use: `lint-loom`,
+  `lint-env-policy`, `lint-rust-clippy`, `lint-whitaker`, `build`, and
+  `lint-rust-test-docs`, `test-rust-no-default` and `test-rust-log-compat`. The
+  warm-up passes `CARGO_TEST_FLAGS=--no-run` to the last three.
+- The job environment, the `setup-rust` inputs and the coverage selection are
+  repeated and marked with a comment in both files. Change `ci.yml` and
+  `cache-warm.yml` together: a mismatch costs cache hits, and no test catches
+  it.
+- The coverage action's `build-only` mode skips its Python half, so a last step
+  builds the extension with the coverage step's environment.
+
+A lane added to `build-test` that compiles Rust belongs in the warm-up only if
+it raises the cache hit rate of a pull request's first run.
 
 ## Validation
 

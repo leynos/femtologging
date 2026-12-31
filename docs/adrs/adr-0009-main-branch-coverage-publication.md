@@ -165,3 +165,22 @@ decision stands.
   below 85%, and a drop of more than one point warns.
 - With a baseline at or below 85%, coverage more than one point under the
   baseline fails the pull request.
+
+## Addendum: compiler cache warm-up (2026-12-31)
+
+Publishing from the default branch gave pull requests a coverage baseline but
+no compiler cache: `ci.yml` runs only on pull requests, so the first run of
+each one compiled from nothing (63-64 minutes against 22-26 for later runs).
+This addendum adds a second main-branch cache writer; the decision above stands.
+
+- `cache-warm.yml` compiles, on each push to `main` that can change a compiled
+  object, what the required `3.12` lane compiles. It runs no tests and writes
+  only the Ubicloud store.
+- It is worth its cost while the first run of a pull request saves more than
+  about 11 minutes on average. That figure and the expected saving are
+  estimates to be checked against measured first runs; a lane that does not
+  raise the cache hit rate is removed.
+- Rejected: leaving pull requests to start cold; adding a `push` trigger to
+  `ci.yml`, which would run tests on `main` and complicate every step's
+  condition; and warming from a hosted runner, whose cache store the Ubicloud
+  lane never reads.

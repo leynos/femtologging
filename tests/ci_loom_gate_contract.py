@@ -4,9 +4,9 @@ The scheduled ``heavy-tests`` job compiles every target under ``--cfg loom``
 before it runs any model. That configuration is a day late by design, so a
 library test that refers to a helper compiled out under ``--cfg loom`` can sit
 on main overnight. These rules hold the same configuration on every pull
-request, as one whole step command, and refuse the shapes that would satisfy a
-text search while running nothing: a comment, an ``echo``, a condition, a
-tolerated failure or a masked exit status.
+request, as a Make target that one step runs as its whole command, and refuse
+the shapes that would satisfy a text search while running nothing: a comment,
+an ``echo``, a condition, a tolerated failure or a masked exit status.
 
 Each rule returns one complaint per violation, so the contract test can prove
 every judgement against a deliberately broken copy as well as the real file.
@@ -15,7 +15,6 @@ The document accessors live in :mod:`tests.make_contract_helpers`.
 
 from __future__ import annotations
 
-import shlex
 import typing as typ
 
 from tests.ci_config_scope_contract import job_condition_is_acceptable
@@ -24,7 +23,6 @@ from tests.ci_gate_scope_contract import (
     step_tolerance_is_acceptable,
 )
 from tests.make_contract_helpers import (
-    command_words,
     defaults_shell,
     mapping,
     repo_root,
@@ -38,8 +36,11 @@ type Workflow = dict[str, object]
 CI_WORKFLOW: typ.Final = ".github/workflows/ci.yml"
 CI_JOB: typ.Final = "build-test"
 
-#: The gate's step name and the scheduled command it must run verbatim.
+#: The gate's step name and the command it runs. The target's recipe, shared
+#: with the trunk cache warm-up, carries the scheduled command below.
 CI_LOOM_CLIPPY_STEP: typ.Final = "Loom all-targets Clippy"
+CI_LOOM_CLIPPY_RUN: typ.Final = "make lint-loom"
+LOOM_CLIPPY_TARGET: typ.Final = "lint-loom"
 LOOM_CLIPPY_COMMAND: typ.Final = (
     'RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold" cargo clippy '
     "--manifest-path rust_extension/Cargo.toml --no-default-features "
@@ -193,17 +194,10 @@ def _run_problems(step: dict[str, object]) -> list[str]:
         for fragment in MASK_FRAGMENTS
         if fragment in normalized
     ]
-    if normalized != LOOM_CLIPPY_COMMAND:
+    if normalized != CI_LOOM_CLIPPY_RUN:
         problems.append(
-            f"the {CI_LOOM_CLIPPY_STEP!r} step must run exactly the scheduled "
-            f"Loom Clippy command, saw {run!r}"
-        )
-        return problems
-    words = command_words(tuple(shlex.split(normalized)))
-    if words[:2] != ("cargo", "clippy"):
-        problems.append(
-            f"the {CI_LOOM_CLIPPY_STEP!r} step must invoke cargo clippy, its "
-            f"command begins {words[:3]!r}"
+            f"the {CI_LOOM_CLIPPY_STEP!r} step must run exactly "
+            f"{CI_LOOM_CLIPPY_RUN!r}, saw {run!r}"
         )
     return problems
 
@@ -230,24 +224,6 @@ def _gate_problems(build_test: dict[str, object], step: dict[str, object]) -> li
             f"the {CI_JOB} job must not tolerate failure outside a matrix leg"
         )
     return problems
-
-
-def _target_problems(step: dict[str, object]) -> list[str]:
-    """Return the complaint when the gate shares the ordinary target directory.
-
-    Returns
-    -------
-    list[str]
-        An empty list when the step sets its own ``target/loom`` directory.
-    """
-    environment = step.get("env")
-    if isinstance(environment, dict) and (
-        environment.get("CARGO_TARGET_DIR") == LOOM_CLIPPY_TARGET_DIR
-    ):
-        return []
-    return [
-        f"the {CI_LOOM_CLIPPY_STEP!r} step must build into {LOOM_CLIPPY_TARGET_DIR}"
-    ]
 
 
 def _order_problems(found_steps: list[dict[str, object]]) -> list[str]:
@@ -295,7 +271,6 @@ def loom_clippy_problems(document: Workflow) -> list[str]:
     return [
         *_run_problems(step),
         *_gate_problems(build_test, step),
-        *_target_problems(step),
         *_order_problems(found_steps),
         *_shell_problems(document, build_test, step),
         *_encoded_flags_problems(document, build_test, step),

@@ -1,0 +1,136 @@
+name: Cache warm-up
+
+# ci.yml runs on pull requests only, so nothing on `main` filled the Ubicloud
+# compiler cache and the first run of every pull request compiled from nothing.
+# This lane compiles what the required `build-test (3.12)` lane compiles, after
+# each push to `main`, and runs no tests. A pull request can read the cache
+# entries its base branch wrote.
+#
+# Sharing is by sccache key, which covers the compiler, its flags and the
+# environment. The commands are the Make targets ci.yml runs, with `--no-run`
+# where the pull request runs tests. The environment and action inputs are
+# repeated from ci.yml and marked in both files: they must match, or the
+# warm-up stops helping. A mismatch costs cache hits only, never a result.
+#
+# It is not a required check. It never runs for a pull request. A merge made
+# with GITHUB_TOKEN (Dependabot automerge) fires no push event, so that merge
+# is warmed by the next push or by a manual run.
+
+on:
+  push:
+    branches: [main]
+    # Only what can change a compiled object or how it is built.
+    paths:
+      - '**.rs'
+      # Fixtures the tests embed, and the guide whose examples build.rs turns
+      # into test sources.
+      - 'rust_extension/**'
+      - docs/users-guide.md
+      - '**.py'
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - pyproject.toml
+      - uv.lock
+      - rust-toolchain.toml
+      - '.cargo/**'
+      - '**/clippy.toml'
+      - '**/dylint.toml'
+      - Makefile
+      - .github/uv-test-util.toml
+      - .github/workflows/ci.yml
+      - .github/workflows/cache-warm.yml
+  workflow_dispatch:
+
+# Only the newest `main` is worth warming.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  warm:
+    # Ubicloud only: a hosted runner writes a different cache store, which the
+    # pull-request lane never reads. The smallest runner that does the job,
+    # because nobody waits for it. A branch cannot seed `main`'s cache, so a
+    # manual run from one is skipped.
+    if: ${{ vars.UBICLOUD_RUNNERS != 'off' && github.ref == 'refs/heads/main' }}
+    runs-on: ubicloud-standard-2
+    # A push that moves the toolchain or the lockfile rebuilds almost
+    # everything on two vCPUs.
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    # This environment must match ci.yml's build-test job,
+    # or the cache warm-up stops helping.
+    env:
+      CARGO_TERM_COLOR: always
+      BUILD_PROFILE: debug
+      PYO3_USE_ABI3_FORWARD_COMPATIBILITY: "0"
+      UV_PYTHON: "3.12"
+      OPENSSL_NO_VENDOR: "1"
+      RUFF_VERSION: '0.16.4'
+      TY_VERSION: '0.0.75'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # The action pin and inputs of this step must match ci.yml,
+      # or the cache warm-up stops helping.
+      - name: Install rust
+        uses: leynos/shared-actions/.github/actions/setup-rust@e4193921e37f79a246609f55f0c8eff17a81c23f
+        with:
+          install-mold: 'true'
+          rustflags: '-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold'
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.2
+      - name: Install Whitaker
+        uses: leynos/shared-actions/.github/actions/install-whitaker@e4193921e37f79a246609f55f0c8eff17a81c23f # shared-actions 56b5ee0b (whitaker-installer 0.2.12)
+      - name: Compile the Loom Clippy configuration
+        run: make lint-loom
+      - name: Compile the Rust lint lanes
+        run: make lint-env-policy lint-rust-clippy lint-whitaker
+      - name: Compile the extension
+        run: make build
+      - name: Compile the Rust tests
+        run: >-
+          make lint-rust-test-docs test-rust-no-default test-rust-log-compat
+          CARGO_TEST_FLAGS=--no-run
+      # The pin, environment and selection of this step must match ci.yml's
+      # coverage step,
+      # or the cache warm-up stops helping.
+      - name: Compile the instrumented tests
+        uses: leynos/shared-actions/.github/actions/generate-coverage@e4193921e37f79a246609f55f0c8eff17a81c23f
+        env:
+          FEMTOLOGGING_EXPECT_TEST_UTIL: "1"
+          OPENSSL_NO_VENDOR: "0"
+          UV_CONFIG_FILE: ${{ github.workspace }}/.github/uv-test-util.toml
+          UV_LOCKED: "1"
+          RUSTFLAGS: -D warnings
+        with:
+          cache-provider: external
+          output-path: coverage.xml
+          format: cobertura
+          cargo-manifest: rust_extension/Cargo.toml
+          with-default-features: false
+          features: python,test-util
+          build-only: 'true'
+      # The environment of this step must match ci.yml's coverage step,
+      # or the cache warm-up stops helping.
+      - name: Compile the coverage extension
+        # `build-only` skips the action's Python half, which builds the
+        # extension again with the vendored OpenSSL. The environment is that
+        # of the coverage step above.
+        env:
+          OPENSSL_NO_VENDOR: "0"
+          UV_CONFIG_FILE: ${{ github.workspace }}/.github/uv-test-util.toml
+          UV_LOCKED: "1"
+          RUSTFLAGS: -D warnings
+          UV_PROJECT_ENVIRONMENT: .venv-coverage
+        run: |
+          uv venv .venv-coverage
+          uv sync --inexact --python .venv-coverage/bin/python

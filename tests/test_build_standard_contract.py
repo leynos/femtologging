@@ -143,10 +143,9 @@ def test_the_loom_steps_restate_the_linker_flag() -> None:
 def test_the_pull_request_runs_the_loom_clippy_configuration() -> None:
     """The pull request compiles every target under the scheduled Loom flags.
 
-    The step must follow the Rust and mold installation, and it must restate
-    the mold linker flag. An assigned ``RUSTFLAGS`` replaces the Linux table in
-    ``.cargo/config.toml``, so a Loom step that omitted the flag would fail to
-    link on the runner while passing on a host whose driver defaults to mold.
+    The step must follow the Rust and mold installation, because the target it
+    runs links with mold. The recipe itself, mold flag included, is held to the
+    scheduled command in ``test_env_access_policy_ci_contract.py``.
     """
     document = load_workflow(ROOT / ".github" / "workflows" / "ci.yml")
     steps = job_steps(document, "build-test")
@@ -154,11 +153,11 @@ def test_the_pull_request_runs_the_loom_clippy_configuration() -> None:
         (
             index
             for index, step in enumerate(steps)
-            if "--cfg loom" in str(step.get("run", ""))
+            if str(step.get("run", "")) == "make lint-loom"
         ),
         None,
     )
-    assert loom_at is not None, "ci.yml must run a --cfg loom step"
+    assert loom_at is not None, "ci.yml must run `make lint-loom`"
     setup = step_using(steps, "setup-rust")
     setup_at = steps.index(setup)
     settings = setup.get("with", {})
@@ -166,11 +165,6 @@ def test_the_pull_request_runs_the_loom_clippy_configuration() -> None:
         "the pull-request Loom step links with mold, so setup-rust must install it"
     )
     assert setup_at < loom_at, "mold must be installed before the Loom Clippy step"
-    for line in str(steps[loom_at]["run"]).splitlines():
-        if "--cfg loom" in line:
-            assert MOLD_FLAG.replace("-Clink-arg", "-C link-arg") in line, (
-                f"the pull-request Loom step must restate the mold flag: {line}"
-            )
 
 
 def test_the_heavy_job_installs_mold_before_it_compiles() -> None:
