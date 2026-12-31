@@ -126,7 +126,7 @@ libraries. Use the links below to explore each topic.
   - Records the accepted decision for default level inheritance and maintained
     effective thresholds, and defines the acceptance sequence for RFC 0006 and
     phase 3 implementation tasks.
-- [adrs/adr-0017-gates-run-through-make-lint.md](./adrs/adr-0017-gates-run-through-make-lint.md)
+- [adrs/adr-0017-run-the-gates-in-ci-through-make-lint.md](./adrs/adr-0017-run-the-gates-in-ci-through-make-lint.md)
   - Records that CI runs the df12 gates once, through `make lint`.
 
 ## Logging Architecture
