@@ -193,12 +193,8 @@ jobs:
         # The exact configuration the scheduled heavy job runs before its
         # models. A Lib test that refers to a helper compiled out under
         # `--cfg loom` fails here, on every pull request, rather than a day
-        # later on the nightly. The separate target directory keeps the
-        # Loom fingerprints, which differ for every crate, out of the
-        # ordinary build.
-        env:
-          CARGO_TARGET_DIR: target/loom
-        run: RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold" cargo clippy --manifest-path rust_extension/Cargo.toml --no-default-features --all-targets -- -D warnings
+        # later on the nightly.
+        run: make lint-loom
       - name: Lint
         run: make lint
       - name: Dead-code gate
@@ -224,10 +220,10 @@ jobs:
         # in parallel: a test that shares process-wide state with others is
         # marked `#[serial]` with the resource named beside it.
         if: matrix.python-version == '3.12'
-        run: cargo test --manifest-path rust_extension/Cargo.toml --no-default-features
+        run: make test-rust-no-default
       - name: Test Rust (log-compat feature)
         if: matrix.python-version == '3.12'
-        run: cargo test --manifest-path rust_extension/Cargo.toml --no-default-features --features log-compat
+        run: make test-rust-log-compat
       - name: Feature-matrix runner tests
         # The driver's own tests declare their dependencies in a `uv` script
         # block, so `scripts/tests/conftest.py` keeps them out of the ordinary

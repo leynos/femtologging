@@ -1,5 +1,6 @@
 .PHONY: help all clean build release lint lint-python interrogate lint-rust lint-rust-clippy \
         lint-rust-private-docs-policy-test lint-env-policy lint-lanes-test loom-runner-test \
+        lint-loom lint-whitaker test-rust-no-default test-rust-log-compat \
         feature-tests-runner-test fmt \
         check-fmt markdownlint tools nixie spelling spelling-config spelling-check \
         spelling-integration-test \
@@ -50,6 +51,10 @@ TYPOS_CONFIG_BUILDER ?= uvx --python 3.14 --from "git+https://github.com/leynos/
 TYPOS ?= uvx --quiet --python 3.14 --from "git+https://github.com/leynos/typos-config-builder.git@v0.1.3" typos
 WHITAKER ?= whitaker
 CARGO_BUILD_ENV ?= PYO3_USE_ABI3_FORWARD_COMPATIBILITY=0
+# Extra Cargo arguments for the test targets below and `lint-rust-test-docs`.
+# `.github/workflows/cache-warm.yml` passes `--no-run`, which compiles exactly
+# what the pull-request job compiles and runs no tests.
+CARGO_TEST_FLAGS ?=
 # Four threads, the size of a CI runner. Several tests wait one second for a
 # worker thread, so one thread per CPU on a large host oversubscribes the
 # scheduler and times them out. A test that shares process-wide state is
@@ -328,7 +333,7 @@ lint-rust-clippy: check-build-tools ## Run standard Rust Clippy feature lanes ac
 
 lint-rust-test-docs: check-build-tools ## Check Rust test-support type and field documentation
 	@$(CARGO_BUILD_ENV) $(CARGO) test --manifest-path $(RUST_MANIFEST) \
-		--test test_support_docs --all-features
+		--test test_support_docs --all-features $(CARGO_TEST_FLAGS)
 
 lint-rust-private-docs-policy-test: ## Exercise private-doc policy through Make's Clippy lanes
 	@$(UV_ENV) uv run --no-project --python 3.13 \
@@ -336,8 +341,23 @@ lint-rust-private-docs-policy-test: ## Exercise private-doc policy through Make'
 		python -m pytest tests/test_private_docs_lint_contract.py \
 		-c /dev/null --rootdir=. --noconftest -p no:cacheprovider
 
-lint-rust: lint-lanes-test lint-env-policy lint-rust-clippy lint-rust-test-docs lint-rust-private-docs-policy-test ## Run Rust lint lanes, private-doc policy, and the Whitaker Dylint suite
+lint-whitaker: check-build-tools ## Run the Whitaker Dylint suite
 	RUSTFLAGS="-D warnings" PYO3_USE_ABI3_FORWARD_COMPATIBILITY=0 $(WHITAKER) --all --manifest-path $(RUST_MANIFEST) -- --all-targets --all-features
+
+# `lint-whitaker` stays last, so the cheaper checks report first.
+lint-rust: lint-lanes-test lint-env-policy lint-rust-clippy lint-rust-test-docs lint-rust-private-docs-policy-test lint-whitaker ## Run Rust lint lanes, private-doc policy, and the Whitaker Dylint suite
+
+# The same Loom configuration the scheduled heavy job runs before its models.
+# The separate target directory keeps the Loom fingerprints, which differ for
+# every crate, out of the ordinary build.
+lint-loom: check-build-tools ## Run Clippy over every target under --cfg loom
+	CARGO_TARGET_DIR=target/loom RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold" $(CARGO) clippy --manifest-path $(RUST_MANIFEST) --no-default-features --all-targets -- -D warnings
+
+test-rust-no-default: ## Run the Rust tests with no default features
+	$(CARGO_BUILD_ENV) $(CARGO) test --manifest-path $(RUST_MANIFEST) --no-default-features $(CARGO_TEST_FLAGS)
+
+test-rust-log-compat: ## Run the Rust tests with the log-compat feature
+	$(CARGO_BUILD_ENV) $(CARGO) test --manifest-path $(RUST_MANIFEST) --no-default-features --features log-compat $(CARGO_TEST_FLAGS)
 
 markdownlint: spelling ## Lint Markdown files and enforce en-GB-oxendict spelling
 	# Lint only repository Markdown (tracked plus new non-ignored files):

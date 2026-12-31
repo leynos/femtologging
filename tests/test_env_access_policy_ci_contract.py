@@ -23,7 +23,10 @@ from tests.ci_gate_scope_contract import (
     step_tolerance_is_acceptable,
 )
 from tests.ci_loom_gate_contract import (
+    CI_LOOM_CLIPPY_RUN,
     LOOM_CLIPPY_COMMAND,
+    LOOM_CLIPPY_TARGET,
+    LOOM_CLIPPY_TARGET_DIR,
     Workflow,
     ci_steps,
     load_ci_workflow,
@@ -35,6 +38,7 @@ from tests.make_contract_helpers import (
     mapping,
     objects,
     repo_root,
+    sole_recipe_rule,
     strict_safe_load,
     workflow_job,
 )
@@ -141,17 +145,17 @@ def _removed_loom_step(document: Workflow) -> None:
 
 def _echoed_loom_step(document: Workflow) -> None:
     """Print the command instead of running it."""
-    loom_step(document)["run"] = f"echo '{LOOM_CLIPPY_COMMAND}'"
+    loom_step(document)["run"] = f"echo '{CI_LOOM_CLIPPY_RUN}'"
 
 
 def _commented_loom_step(document: Workflow) -> None:
     """Keep the command text but comment it out."""
-    loom_step(document)["run"] = f"# {LOOM_CLIPPY_COMMAND}"
+    loom_step(document)["run"] = f"# {CI_LOOM_CLIPPY_RUN}"
 
 
 def _masked_loom_step(document: Workflow) -> None:
     """Run the gate and discard its exit status."""
-    loom_step(document)["run"] = f"{LOOM_CLIPPY_COMMAND} || true"
+    loom_step(document)["run"] = f"{CI_LOOM_CLIPPY_RUN} || true"
 
 
 def _conditional_loom_step(document: Workflow) -> None:
@@ -176,12 +180,8 @@ def _tolerated_on_every_leg(document: Workflow) -> None:
 
 
 def _split_across_lines(document: Workflow) -> None:
-    """Put the assignment on its own line, so the shell runs it separately."""
-    loom_step(document)["run"] = (
-        'RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold"\n'
-        "cargo clippy --manifest-path rust_extension/Cargo.toml "
-        "--no-default-features --all-targets -- -D warnings"
-    )
+    """Put the target on its own line, so the shell runs it separately."""
+    loom_step(document)["run"] = CI_LOOM_CLIPPY_RUN.replace(" ", "\n")
 
 
 def _every_leg_experimental(document: Workflow) -> None:
@@ -302,6 +302,27 @@ _LOOM_MUTATIONS = (
         id="workflow-default-shell-never-runs",
     ),
 )
+
+
+def test_the_loom_clippy_target_runs_the_scheduled_command() -> None:
+    """Scenario: a contributor edits the Make target the gate runs.
+
+    Invariant: the target's recipe is the scheduled Loom command, built apart
+    from the ordinary target directory.
+    """
+    recipes = sole_recipe_rule(LOOM_CLIPPY_TARGET).get("recipes")
+    commands = [
+        str(mapping(recipe, subject="recipe").get("text", "")).replace(
+            "$(CARGO)", "cargo"
+        )
+        for recipe in objects(recipes, subject="lint-loom recipes")
+    ]
+    expected = LOOM_CLIPPY_COMMAND.replace(
+        "rust_extension/Cargo.toml", "$(RUST_MANIFEST)"
+    )
+    assert commands == [f"CARGO_TARGET_DIR={LOOM_CLIPPY_TARGET_DIR} {expected}"], (
+        f"`{LOOM_CLIPPY_TARGET}` must run the scheduled Loom command, saw {commands}"
+    )
 
 
 def test_the_ci_loom_clippy_gate_runs_the_scheduled_configuration() -> None:
