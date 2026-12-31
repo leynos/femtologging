@@ -7,9 +7,10 @@ name: Cache warm-up
 # entries its base branch wrote.
 #
 # Sharing is by sccache key, which covers the compiler, its flags and the
-# environment, so this job's environment and action inputs mirror ci.yml's and
-# `tests/test_cache_warm_contract.py` holds them equal. The commands are the
-# same Make targets, with `--no-run` where the pull request runs tests.
+# environment. The commands are the Make targets ci.yml runs, with `--no-run`
+# where the pull request runs tests. The environment and action inputs are
+# repeated from ci.yml and marked in both files: they must match, or the
+# warm-up stops helping. A mismatch costs cache hits only, never a result.
 #
 # It is not a required check. It never runs for a pull request. A merge made
 # with GITHUB_TOKEN (Dependabot automerge) fires no push event, so that merge
@@ -56,6 +57,8 @@ jobs:
     timeout-minutes: 150
     permissions:
       contents: read
+    # This environment must match ci.yml's build-test job,
+    # or the cache warm-up stops helping.
     env:
       CARGO_TERM_COLOR: always
       BUILD_PROFILE: debug
@@ -72,6 +75,8 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      # The action pin and inputs of this step must match ci.yml,
+      # or the cache warm-up stops helping.
       - name: Install rust
         uses: leynos/shared-actions/.github/actions/setup-rust@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
@@ -91,6 +96,9 @@ jobs:
         run: >-
           make lint-rust-test-docs test-rust-no-default test-rust-log-compat
           CARGO_TEST_FLAGS=--no-run
+      # The pin, environment and selection of this step must match ci.yml's
+      # coverage step,
+      # or the cache warm-up stops helping.
       - name: Compile the instrumented tests
         uses: leynos/shared-actions/.github/actions/generate-coverage@e4193921e37f79a246609f55f0c8eff17a81c23f
         env:
@@ -107,6 +115,8 @@ jobs:
           with-default-features: false
           features: python,test-util
           build-only: 'true'
+      # The environment of this step must match ci.yml's coverage step,
+      # or the cache warm-up stops helping.
       - name: Compile the coverage extension
         # `build-only` skips the action's Python half, which builds the
         # extension again with the vendored OpenSSL. The environment is that

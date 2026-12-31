@@ -92,6 +92,8 @@ jobs:
             lane-name: "3.15"
     permissions:
       contents: read
+    # This environment must match cache-warm.yml,
+    # or the cache warm-up stops helping.
     env:
       CARGO_TERM_COLOR: always
       BUILD_PROFILE: debug
@@ -114,6 +116,8 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
+      # The action pin and inputs of this step must match cache-warm.yml,
+      # or the cache warm-up stops helping.
       - name: Install rust
         # restate the development standard: an exported RUSTFLAGS replaces the
         # repository's rustflags, so `-D warnings` alone would silently drop
@@ -251,6 +255,8 @@ jobs:
           key: uv-${{ runner.os }}-${{ runner.environment }}-${{ matrix.python-version }}-${{ hashFiles('pyproject.toml', 'uv.lock', '.github/uv-test-util.toml') }}
           restore-keys: |
             uv-${{ runner.os }}-${{ runner.environment }}-${{ matrix.python-version }}-
+      # The pin, environment and selection of this step must match cache-warm.yml,
+      # or the cache warm-up stops helping.
       - name: Test and measure coverage
         uses: leynos/shared-actions/.github/actions/generate-coverage@e4193921e37f79a246609f55f0c8eff17a81c23f
         env:

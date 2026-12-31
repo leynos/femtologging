@@ -4266,8 +4266,9 @@ workflows must agree:
   `lint-rust-test-docs`, `test-rust-no-default` and `test-rust-log-compat`. The
   warm-up passes `CARGO_TEST_FLAGS=--no-run` to the last three.
 - The job environment, the `setup-rust` inputs and the coverage selection are
-  repeated, and `tests/test_cache_warm_contract.py` holds them equal. Change
-  `ci.yml` and `cache-warm.yml` together.
+  repeated and marked with a comment in both files. Change `ci.yml` and
+  `cache-warm.yml` together: a mismatch costs cache hits, and no test catches
+  it.
 - The coverage action's `build-only` mode skips its Python half, so a last step
   builds the extension with the coverage step's environment.
 
