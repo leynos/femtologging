@@ -40,7 +40,7 @@ jobs:
         # setup-rust installs the toolchain rust-toolchain.toml pins and the
         # mold linker the build standard selects. `rustflags: ''` exports no
         # RUSTFLAGS: the Loom steps below assign their own, with the linker flag.
-        uses: leynos/shared-actions/.github/actions/setup-rust@e4193921e37f79a246609f55f0c8eff17a81c23f # shared-actions revision 56b5ee0b
+        uses: leynos/shared-actions/.github/actions/setup-rust@62a957a438b6de45c1b7dc797b9289043b7b5daa # shared-actions revision 56b5ee0b
         with:
           install-mold: 'true'
           rustflags: ''
@@ -49,7 +49,7 @@ jobs:
       - name: Install makeutil
         id: makeutil
         # A digest-verified prebuilt release rather than a from-source build.
-        uses: leynos/shared-actions/.github/actions/install-makeutil@e4193921e37f79a246609f55f0c8eff17a81c23f # shared-actions revision 56b5ee0b
+        uses: leynos/shared-actions/.github/actions/install-makeutil@62a957a438b6de45c1b7dc797b9289043b7b5daa # shared-actions revision 56b5ee0b
 
       - name: Verify makeutil
         # Prove the installed binary runs, matches the release the action
@@ -177,7 +177,7 @@ jobs:
       group: report-failure-heavy-tests
       cancel-in-progress: false
     steps:
-      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@e4193921e37f79a246609f55f0c8eff17a81c23f
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@62a957a438b6de45c1b7dc797b9289043b7b5daa
         with:
           lane: heavy-tests
           needs: ${{ toJSON(needs) }}
