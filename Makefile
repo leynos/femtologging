@@ -55,6 +55,10 @@ CARGO_BUILD_ENV ?= PYO3_USE_ABI3_FORWARD_COMPATIBILITY=0
 # `.github/workflows/cache-warm.yml` passes `--no-run`, which compiles exactly
 # what the pull-request job compiles and runs no tests.
 CARGO_TEST_FLAGS ?=
+# Make exports a variable set on its command line, and sccache hashes every
+# `CARGO_*` variable it sees, so an exported one would give the warm-up cache
+# keys the pull-request job never reads.
+unexport CARGO_TEST_FLAGS
 # Four threads, the size of a CI runner. Several tests wait one second for a
 # worker thread, so one thread per CPU on a large host oversubscribes the
 # scheduler and times them out. A test that shares process-wide state is
@@ -353,10 +357,10 @@ lint-rust: lint-lanes-test lint-env-policy lint-rust-clippy lint-rust-test-docs 
 lint-loom: check-build-tools ## Run Clippy over every target under --cfg loom
 	CARGO_TARGET_DIR=target/loom RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold" $(CARGO) clippy --manifest-path $(RUST_MANIFEST) --no-default-features --all-targets -- -D warnings
 
-test-rust-no-default: ## Run the Rust tests with no default features
+test-rust-no-default: check-build-tools ## Run the Rust tests with no default features
 	$(CARGO_BUILD_ENV) $(CARGO) test --manifest-path $(RUST_MANIFEST) --no-default-features $(CARGO_TEST_FLAGS)
 
-test-rust-log-compat: ## Run the Rust tests with the log-compat feature
+test-rust-log-compat: check-build-tools ## Run the Rust tests with the log-compat feature
 	$(CARGO_BUILD_ENV) $(CARGO) test --manifest-path $(RUST_MANIFEST) --no-default-features --features log-compat $(CARGO_TEST_FLAGS)
 
 markdownlint: spelling ## Lint Markdown files and enforce en-GB-oxendict spelling

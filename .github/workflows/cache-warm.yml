@@ -22,6 +22,10 @@ on:
     # Only what can change a compiled object or how it is built.
     paths:
       - '**.rs'
+      # Fixtures the tests embed, and the guide whose examples build.rs turns
+      # into test sources.
+      - 'rust_extension/**'
+      - docs/users-guide.md
       - '**.py'
       - '**/Cargo.toml'
       - '**/Cargo.lock'
