@@ -121,14 +121,13 @@ writes with a lock on the ignored `.pyproject.toml.df12.lock` file so
 concurrent recordings do not overwrite one another.
 
 The Skylos command and its behaviour are tested in df12-python-lints and CI
-runs the shared-actions `df12-skylos` action; this repository pins only the
-lint tier order, through the pinned `makeutil` executable
-(`makeutil parse Makefile`, JSON) rather than matching Makefile text.
-`makeutil` (pinned revision `29fc5a1634ffbaa18a773eed9dff1b2838a45d9c`, built
-with the `nightly-2026-05-28` toolchain and Polonius) is a prerequisite of
-`make test` and is installed independently by every full-suite CI job (`ci.yml`
-`build-test` and `heavy-tests.yml` `heavy`) using the same pinned toolchain and
-revision.
+runs it through `make lint`; this repository pins only the lint tier order,
+through the pinned `makeutil` executable (`makeutil parse Makefile`, JSON)
+rather than matching Makefile text. `makeutil` (pinned revision
+`29fc5a1634ffbaa18a773eed9dff1b2838a45d9c`, built with the `nightly-2026-05-28`
+toolchain and Polonius) is a prerequisite of `make test` and is installed
+independently by every full-suite CI job (`ci.yml` `build-test` and
+`heavy-tests.yml` `heavy`) using the same pinned toolchain and revision.
 
 ## Consequences
 

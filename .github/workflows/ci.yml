@@ -201,8 +201,6 @@ jobs:
         run: RUSTFLAGS="--cfg loom -Zthreads=8 -C link-arg=-fuse-ld=mold" cargo clippy --manifest-path rust_extension/Cargo.toml --no-default-features --all-targets -- -D warnings
       - name: Lint
         run: make lint
-      - name: Dead-code gate
-        uses: leynos/shared-actions/.github/actions/df12-skylos@62a957a438b6de45c1b7dc797b9289043b7b5daa
       - name: Spelling
         run: make spelling
       - name: Spelling integration tests
