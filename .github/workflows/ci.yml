@@ -203,8 +203,6 @@ jobs:
         uses: leynos/shared-actions/.github/actions/install-yaml-lint@56b5ee0bdce16f04c9dab3a401be5a5fdedacd11
       - name: Lint
         run: make lint
-      - name: Dead-code gate
-        uses: leynos/shared-actions/.github/actions/df12-skylos@cf35217c1372ad9ab76a841fb642b84ee3b98da7
       - name: Spelling
         run: make spelling
       - name: Spelling integration tests

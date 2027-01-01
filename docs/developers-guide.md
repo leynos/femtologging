@@ -3704,10 +3704,9 @@ Investigate every Skylos finding before suppressing it:
 Skylos runs through the installed `df12-skylos` command from df12-python-lints,
 provisioned at the commit in `DF12_SKYLOS_SHA` (its `skylos` extra carries the
 one Skylos pin). The command's behaviour is tested in df12-python-lints, and CI
-runs the shared-actions `df12-skylos` action. This repository keeps the
-production roots (`[tool.df12_skylos]`), the exclusions
-(`[tool.skylos] exclude`), the strict gate and its entry-point rules in
-`pyproject.toml`.
+runs it through `make lint`. This repository keeps the production roots
+(`[tool.df12_skylos]`), the exclusions (`[tool.skylos] exclude`), the strict
+gate and its entry-point rules in `pyproject.toml`.
 
 ### Makeutil bootstrap
 

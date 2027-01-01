@@ -6,9 +6,11 @@ Accepted on 2026-08-28. `femtologging` adopts a four-tier Python lint
 architecture: Ruff, PyPy-backed Pylint, `df12-python-lints` with `ambrleaks`,
 and a Skylos strict dead-code gate, all reachable through `make lint`.
 
+Amended by ADR-0017 (2026-12-31): see [Amendments](#amendments).
+
 ## Date
 
-2026-08-28.
+2026-08-28, last updated 2026-12-31.
 
 ## Context and problem statement
 
@@ -277,3 +279,13 @@ the plugin's checkers idempotently, so a multi-worker Pylint run reports each
 message once instead of once per worker. Both Pylint passes now run with
 `--jobs=0` (every core); the enabled message set is unchanged. On a two-vCPU
 runner the df12 pass fell from 46.3 s to 33.6 s.
+
+## Amendments
+
+### 2026-12-31: CI route
+
+Amended by [ADR-0017](adr-0017-run-the-gates-in-ci-through-make-lint.md).
+
+CI no longer calls the shared-actions `df12-skylos` action. The job already runs
+`make lint`, which runs the gate, so the separate step only repeated it. This
+replaces the CI route named earlier in this record; the rest stands.
