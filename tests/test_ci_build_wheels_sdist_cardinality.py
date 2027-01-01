@@ -7,12 +7,9 @@ import sys
 import typing as typ
 
 import pytest
-import yaml
 
 from tests.make_contract_helpers import (
-    mapping,
     objects,
-    repo_root,
     sole_workflow_step,
     workflow_job,
 )

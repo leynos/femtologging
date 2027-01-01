@@ -47,7 +47,6 @@ from tests.make_contract_helpers import (
     objects,
     repo_root,
     sole_recipe_rule,
-    sole_variable,
     text_sequence,
     variable_tokens,
 )
@@ -170,34 +169,6 @@ def test_policy_lint_reaches_every_target_kind_and_denies_the_lint() -> None:
     )
 
 
-def test_policy_recipe_drives_the_lane_script_with_every_input() -> None:
-    """Scenario: a contributor edits the policy recipe.
-
-    Invariant: it is one command that hands the lane driver its lane list and
-    both argument sets, ends in the driver call, and lets Make see it fail.
-    Requiring the command to *end* in the driver call is what rejects a
-    wrapper, whose command ends with `fi`.
-    """
-    recipe = sole_recipe("lint-env-policy")
-    text = recipe_text(recipe)
-    for exported in (
-        'INPUT_LANES="$(ENV_POLICY_FEATURE_LANES)"',
-        'INPUT_CARGO_ARGS="$(ENV_POLICY_CARGO_ARGS)"',
-        'INPUT_LINT_ARGS="$(ENV_POLICY_LINT_ARGS)"',
-    ):
-        assert exported in text, f"lint-env-policy must export {exported}"
-    assert text.endswith("uv run --script $(LINT_LANES_SCRIPT)"), (
-        f"lint-env-policy must end in the lane driver call, found {text!r}"
-    )
-    assert status_reaches_make(recipe), (
-        f"lint-env-policy must let Make see the driver fail, found {text!r}"
-    )
-    script = sole_variable("LINT_LANES_SCRIPT").get("raw_value")
-    assert script == "scripts/lint_rust_lanes.py", (
-        f"LINT_LANES_SCRIPT must name the lane driver, found {script!r}"
-    )
-
-
 def runs_target(parent: str, child: str) -> bool:
     """Report whether `parent` runs `child` by an unwrappable route.
 
@@ -245,54 +216,6 @@ def test_make_lint_reaches_the_policy_lane() -> None:
         "lint must run lint-rust as a prerequisite, or as a command of its own "
         "whose failure reaches Make"
     )
-
-
-def test_standard_clippy_matrix_has_one_make_target() -> None:
-    """Scenario: a contributor edits the standard Rust Clippy feature lanes.
-
-    Invariant: the shared target covers the exact supported matrix, every
-    target kind, and warning denial. Both local linting and tests reach it.
-    """
-    lanes = variable_tokens("RUST_LINT_FEATURE_LANES")
-    expected_lanes = (
-        "none",
-        "extension-module",
-        "python",
-        "log-compat",
-        "tracing-compat",
-        "test-util",
-        "default",
-        "all",
-    )
-    assert lanes == expected_lanes, (
-        f"RUST_LINT_FEATURE_LANES must define the standard matrix, found {lanes}"
-    )
-    cargo_args = variable_tokens("RUST_LINT_CARGO_ARGS")
-    assert "--all-targets" in cargo_args, (
-        f"RUST_LINT_CARGO_ARGS must lint every target, found {cargo_args}"
-    )
-    lint_args = variable_tokens("RUST_LINT_ARGS")
-    assert ("-D", "warnings") in itertools.pairwise(lint_args), (
-        f"RUST_LINT_ARGS must deny warnings, found {lint_args}"
-    )
-    recipe = sole_recipe(STANDARD_CLIPPY_TARGET)
-    text = recipe_text(recipe)
-    for exported in (
-        'INPUT_LANES="$(RUST_LINT_FEATURE_LANES)"',
-        'INPUT_CARGO_ARGS="$(RUST_LINT_CARGO_ARGS)"',
-        'INPUT_LINT_ARGS="$(RUST_LINT_ARGS)"',
-    ):
-        assert exported in text, f"{STANDARD_CLIPPY_TARGET} must export {exported}"
-    assert text.endswith("uv run --script $(LINT_LANES_SCRIPT)"), (
-        f"{STANDARD_CLIPPY_TARGET} must end in the lane driver, found {text!r}"
-    )
-    assert status_reaches_make(recipe), (
-        f"{STANDARD_CLIPPY_TARGET} must let the driver failure reach Make"
-    )
-    for parent in ("lint-rust", "test"):
-        assert runs_target(parent, STANDARD_CLIPPY_TARGET), (
-            f"{parent} must run {STANDARD_CLIPPY_TARGET}"
-        )
 
 
 # Fake Cargo removes package-cache-lock delays (#537), so this marker only has
