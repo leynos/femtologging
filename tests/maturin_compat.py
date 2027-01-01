@@ -13,8 +13,6 @@ if typ.TYPE_CHECKING:
     from pathlib import Path
 
 _DEV_MATURIN_PIN_RE = re.compile(r"maturin\[patchelf\]==(\d+\.\d+\.\d+)")
-_BUILD_MATURIN_RE = re.compile(r"maturin>=(\d+\.\d+\.\d+),<2\.0\.0")
-_BUILD_WORKFLOW_PIN_RE = re.compile(r'MATURIN_VERSION:\s*"(\d+\.\d+\.\d+)"')
 
 
 def read_expected_maturin_version(root: Path) -> str:
@@ -47,38 +45,6 @@ def read_expected_maturin_version(root: Path) -> str:
     match = _DEV_MATURIN_PIN_RE.search(pyproject)
     if match is None:
         message = "Could not locate maturin dev dependency pin in pyproject.toml"
-        raise AssertionError(message)
-    return match.group(1)
-
-
-def _require_pin_match(match: re.Match[str] | None, location: str) -> str:
-    """Extract a maturin version from a regex match.
-
-    Parameters
-    ----------
-    match:
-        Regex match object containing the version in group 1.
-    location:
-        Human-readable source location for error messages.
-
-    Returns
-    -------
-    str
-        The matched maturin version.
-
-    Raises
-    ------
-    AssertionError
-        If ``match`` is ``None``.
-
-    Examples
-    --------
-    >>> _require_pin_match(re.search("(1.13.3)", "1.13.3"), "example")
-    '1.13.3'
-
-    """
-    if match is None:
-        message = f"Could not locate maturin version pin in {location}"
         raise AssertionError(message)
     return match.group(1)
 
@@ -124,49 +90,6 @@ def _locked_maturin_version(lockfile: Path) -> str:
         message = f"maturin in {lockfile} carries no string version: {version!r}"
         raise TypeError(message)
     return version
-
-
-def read_maturin_pins(root: Path) -> dict[str, str]:
-    """Read maturin versions from the synchronized build locations.
-
-    Parameters
-    ----------
-    root:
-        Repository root.
-
-    Returns
-    -------
-    dict[str, str]
-        Mapping of source location to maturin version.
-
-    Examples
-    --------
-    Given a repository root, the helper returns each synchronized maturin pin:
-
-    >>> pins = read_maturin_pins(root)  # doctest: +SKIP
-    >>> sorted(pins)  # doctest: +SKIP
-    ['build-system', 'build-wheels', 'dev-dependency', 'uv-lock']
-
-    """
-    pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
-    build_wheels = (root / ".github/workflows/build-wheels.yml").read_text(
-        encoding="utf-8"
-    )
-    return {
-        "dev-dependency": _require_pin_match(
-            _DEV_MATURIN_PIN_RE.search(pyproject),
-            "pyproject.toml dev dependency",
-        ),
-        "build-system": _require_pin_match(
-            _BUILD_MATURIN_RE.search(pyproject),
-            "pyproject.toml build-system requirement",
-        ),
-        "uv-lock": _locked_maturin_version(root / "uv.lock"),
-        "build-wheels": _require_pin_match(
-            _BUILD_WORKFLOW_PIN_RE.search(build_wheels),
-            ".github/workflows/build-wheels.yml",
-        ),
-    }
 
 
 def toolchain_available() -> bool:

@@ -76,9 +76,9 @@ an artefact. `scripts/probe_manylinux_wheels.sh` and
 `scripts/probe_host_wheels.sh` hold that logic; both run
 `scripts/release_wheel_probe.py` from an empty directory so the checkout cannot
 satisfy the import they prove. Both isolated sdist builds constrain maturin to
-the workflow's `MATURIN_VERSION`, keeping their backend aligned with the wheel
-builder. Python 3.15, free-threaded and Windows arm64 wheels are not in this
-matrix.
+the maturin pinned in `pyproject.toml`, keeping their backend aligned with the
+wheel builder. Python 3.15, free-threaded and Windows arm64 wheels are not in
+this matrix.
 
 Linux builds and wheel verification run on `ubuntu-latest` on every trigger,
 release tags included. Neither job is on the critical path and neither feeds a

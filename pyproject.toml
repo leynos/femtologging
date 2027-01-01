@@ -40,7 +40,7 @@ dev = [
     "pytest-timeout",
     "pytest-bdd==9.0.0",
     "syrupy",
-    # Keep in sync with the build-system requirement and CI workflows.
+    # The one place that names the version: the wheel workflow reads it here.
     "maturin[patchelf]==1.13.3",
     # Bounded caller-cost experiment for the message boundary. Development
     # only; pinned so a measurement is reproducible across runs.

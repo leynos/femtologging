@@ -1,11 +1,8 @@
 """Unit tests for the maturin compatibility helpers.
 
-``read_maturin_pins`` compares the development pin, the build-system bound and
-the release workflow's literal against the version recorded in ``uv.lock``. The
-lock lookup is the part that reads a file format rather than a regex, so these
-tests drive it with temporary lock files: a missing package, a duplicated
-package, a non-string version, and a valid record. None of them depend on the
-repository's own ``uv.lock``.
+The lock lookup reads a file format, so these tests drive it with temporary lock
+files: a missing package, a duplicated package, a non-string version, and a
+valid record. None of them depend on the repository's own ``uv.lock``.
 """
 
 from __future__ import annotations

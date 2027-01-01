@@ -72,46 +72,6 @@ def test_two_sdists_fail_with_the_fixed_message(tmp_path: Path) -> None:
     )
 
 
-def test_sdist_builds_share_the_pinned_maturin_constraint() -> None:
-    """The sdist and rebuild constrain maturin to the wheel workflow's pin."""
-    workflow = mapping(
-        yaml.safe_load((repo_root() / WORKFLOW).read_text(encoding="utf-8")),
-        subject=WORKFLOW,
-    )
-    maturin_version = mapping(workflow.get("env"), subject="workflow env").get(
-        "MATURIN_VERSION"
-    )
-    assert isinstance(maturin_version, str), "The workflow pins maturin."
-    constraints_path = ".github/maturin-build-constraints.txt"
-    assert (repo_root() / constraints_path).read_text(encoding="utf-8") == (
-        f"maturin=={maturin_version}\n"
-    ), "Both isolated sdist builds use the wheel workflow's maturin pin."
-    expected_constraint = f"${{{{ github.workspace }}}}/{constraints_path}"
-
-    sdist = sole_workflow_step(WORKFLOW, "build-linux", "Build the source distribution")
-    sdist_environment = mapping(sdist.get("env"), subject="sdist build env")
-    assert sdist_environment.get("UV_BUILD_CONSTRAINT") == expected_constraint, (
-        "Both isolated sdist builds use the wheel workflow's maturin pin."
-    )
-
-    rebuild = sole_workflow_step(
-        WORKFLOW,
-        JOB,
-        "Rebuild the sdist and install it in a fresh environment",
-    )
-    rebuild_environment = mapping(rebuild.get("env"), subject="sdist rebuild env")
-    assert rebuild_environment.get("UV_BUILD_CONSTRAINT") == expected_constraint, (
-        "Both isolated sdist builds use the wheel workflow's maturin pin."
-    )
-    rebuild_script = str(rebuild.get("run", ""))
-    assert "uv build --wheel" in rebuild_script, (
-        "The sdist is rebuilt with uv in its isolated build environment."
-    )
-    assert "uv pip install --python" in rebuild_script, (
-        "The rebuilt wheel is installed into the fresh verification environment."
-    )
-
-
 def test_sdist_build_installs_the_pinned_rust_toolchain() -> None:
     """The host-side Maturin backend uses the repository toolchain pin."""
     steps = objects(
