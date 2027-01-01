@@ -68,7 +68,7 @@ if typ.TYPE_CHECKING:
 
     RunGit = cabc.Callable[[cabc.Mapping[str, str]], tuple[int, str]]
 
-VERSION = "0.2.6"
+VERSION = "0.2.7"
 REFUSAL_STATUS = 2
 ALLOW_ONLINE_VARIABLE = "UV_GATE_ALLOW_ONLINE"
 SYSTEM_GIT = Path("/usr/bin/git")
@@ -172,11 +172,12 @@ SIGNATURES: tuple[tuple[Kind, re.Pattern[str]], ...] = (
     ),
     (
         # Both lines are required: the header alone also appears when no download
-        # exists, and only the hint proves that going online can fix it. Recorded
-        # from uv 0.13.0; another wording is `unknown`.
+        # exists, and only the hint proves that going online can fix it. The list
+        # of places searched after the version differs between subcommands and
+        # preferences, so it is not matched. Recorded from uv 0.13.
         Kind.MISSING_PYTHON,
         re.compile(
-            r"No\s+interpreter\s+found\s+for\s+[^\n]+?\s+in\s+managed\s+installations"
+            r"No\s+interpreter\s+found\s+for\s+"
             r"(?s:.*)A\s+managed\s+Python\s+download\s+is\s+available\s+for\s+"
             r"[^\n]+?,\s+but\s+uv\s+is\s+set\s+to\s+offline\s+mode"
         ),
