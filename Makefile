@@ -1,4 +1,14 @@
-.PHONY: help all clean build release lint lint-python interrogate lint-rust lint-rust-clippy yamllint actionlint \
+# Every uv call goes through the vendored helper, which cleans the environment,
+# uses the global uv cache, runs offline first and goes online at most once. See
+# https://github.com/leynos/shared-actions/tree/main/uv_gate for the contract.
+# Called directly: typos-config-builder at a release tag, which the spelling
+# baseline requires.
+UV_GATE ?= python3 scripts/uv_gate.py
+UV ?= uv
+# The helper finds uv on PATH, so a caller's UV=/path/to/uv is honoured by putting
+# that uv's directory first on PATH for every recipe.
+export PATH := $(if $(findstring /,$(UV)),$(patsubst %/,%,$(dir $(UV))):)$(PATH)
+.PHONY: prepare help all clean build release lint lint-python interrogate lint-rust lint-rust-clippy yamllint actionlint \
         lint-rust-private-docs-policy-test lint-env-policy lint-lanes-test loom-runner-test \
         lint-loom lint-whitaker test-rust-no-default test-rust-log-compat \
         feature-tests-runner-test fmt \
@@ -7,22 +17,26 @@
         check-lock check-api-boundary test typecheck makeutil skylos skylos-allow \
         install-build-tools check-build-tools
 
+.DEFAULT_GOAL := all
+
+prepare: ## Install the locked development environment, offline first
+	UV_CONFIG_FILE=$(CURDIR)/.github/uv-test-util.toml $(CARGO_BUILD_ENV) $(UV_GATE) prepare --group dev
+
 CARGO ?= cargo
 RUST_MANIFEST ?= rust_extension/Cargo.toml
 BUILD_JOBS ?=
-UV_ENV = UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools
 # Pin Ruff so `make` and CI invoke the same release. CI repeats the pin as the
 # RUFF_VERSION job environment variable in .github/workflows/ci.yml; the
 # contract test in tests/test_lint_version_contract.py asserts the two stay in
 # sync because rule sets differ between Ruff releases.
 RUFF_VERSION ?= 0.16.4
-RUFF ?= uvx ruff==$(RUFF_VERSION)
+RUFF ?= $(UV_GATE) tool --from ruff==$(RUFF_VERSION) -- ruff
 # Pin ty likewise: ty is pre-1.0 and diagnostics shift between releases, so an
 # unpinned install breaks the typecheck gate without any code change. CI
 # repeats the pin as the TY_VERSION job environment variable; bump both
 # deliberately and fix new diagnostics in the same commit.
 TY_VERSION ?= 0.0.75
-TY ?= $(UV_ENV) uv tool run --from 'ty==$(TY_VERSION)' ty
+TY ?= $(UV_GATE) tool --from 'ty==$(TY_VERSION)' -- ty
 MDLINT ?= markdownlint-cli2
 # `make fmt` and `make check-fmt` call mdtablefix directly. `--git` selects the
 # Markdown files Git tracks and `--include-untracked` adds the untracked files
@@ -72,8 +86,7 @@ PYLINT_PYTHON ?= pypy@3.12
 # `benchmarks/` itself is excluded: competitor preparation creates .venv there.
 PYLINT_TARGETS ?= femtologging tests scripts benchmarks/__init__.py benchmarks/femtobench
 PYLINT_VERSION ?= 4.0.7
-PYLINT = $(UV_ENV) uv tool run --managed-python --python $(PYLINT_PYTHON) \
-  --from 'pylint==$(PYLINT_VERSION)' pylint --jobs=0
+PYLINT = $(UV_GATE) tool --managed-python --python $(PYLINT_PYTHON) --from 'pylint==$(PYLINT_VERSION)' -- pylint --jobs=0
 # df12-python-lints at the commit that stops `--jobs` repeating each message
 # once per worker (no release tag carries it yet), pinned so it cannot move.
 DF12_PYTHON_LINTS_REF ?= 390ab091270cc3f70ac013deee8ed16f5180d802
@@ -82,12 +95,11 @@ DF12_PYTHON_LINTS = git+https://github.com/leynos/df12-python-lints.git@$(DF12_P
 # ahead of the project's Python 3.12 syntax baseline.
 DF12_PYTHON ?= 3.14
 DF12_PYLINT_MESSAGES = R9101,C9102,R9103,R9104,C9105,C9106,C9107,R9108,R9109,R9110,R9111,R9112,C9112
-DF12_PYLINT = $(UV_ENV) uv tool run --python $(DF12_PYTHON) \
-  --from 'pylint==$(PYLINT_VERSION)' --with '$(DF12_PYTHON_LINTS)' pylint --jobs=0 \
+DF12_PYLINT = $(UV_GATE) tool --python $(DF12_PYTHON) \
+  --from 'pylint==$(PYLINT_VERSION)' --with '$(DF12_PYTHON_LINTS)' -- pylint --jobs=0 \
   --disable=all --load-plugins=df12_python_lints \
   --enable=$(DF12_PYLINT_MESSAGES)
-AMBRLEAKS = $(UV_ENV) uv tool run --python $(DF12_PYTHON) \
-  --from '$(DF12_PYTHON_LINTS)' ambrleaks
+AMBRLEAKS = $(UV_GATE) tool --python $(DF12_PYTHON) --from '$(DF12_PYTHON_LINTS)' -- ambrleaks
 # Docstring coverage over every Python tree the repository owns, tests and
 # pytest-bdd step functions included. Interrogate scans each target recursively,
 # subject to its default exclusions.
@@ -103,7 +115,7 @@ INTERROGATE_TARGETS ?= femtologging tests scripts examples rust_extension \
 # misses the `typ.overload` alias this project's import conventions require.
 # Ruff's undocumented-public-function still guards the real implementation.
 INTERROGATE_IGNORE_REGEX ?= ^basicConfig$$
-INTERROGATE = $(UV_ENV) uv tool run --from 'interrogate==$(INTERROGATE_VERSION)' interrogate
+INTERROGATE = $(UV_GATE) tool --from 'interrogate==$(INTERROGATE_VERSION)' -- interrogate
 # Level 2 prints a MISSED row per undocumented definition, which the
 # `interrogate` target fails on: the rounded percentage alone can pass a lone gap.
 # Stub files (`.pyi`) are not scanned.
@@ -126,17 +138,14 @@ INTERROGATE_EXCLUDES ?= --exclude 'target/*' --exclude '*/target/*' \
 # carries the one Skylos pin. Skylos parses source with its own runtime AST, so
 # the tool environment runs Python 3.14.
 DF12_SKYLOS_SHA = 56ad71721c3f1f2164ec84b69150582488f1a927
-SKYLOS = $(UV_ENV) uv tool run --python 3.14 --from \
-  'df12-python-lints[skylos] @ git+https://github.com/leynos/df12-python-lints.git@$(DF12_SKYLOS_SHA)' \
-  df12-skylos
+SKYLOS = $(UV_GATE) tool --python 3.14 --from 'df12-python-lints[skylos] @ git+https://github.com/leynos/df12-python-lints.git@$(DF12_SKYLOS_SHA)' -- df12-skylos
 
 all: release spelling ## Build the release artifact and enforce spelling
 
-build: check-build-tools ## Build dev artifact and install into venv
+build: check-build-tools prepare ## Build dev artifact and install into venv
 	UV_VENV_CLEAR=1 uv venv
-	UV_CONFIG_FILE=$(CURDIR)/.github/uv-test-util.toml $(CARGO_BUILD_ENV) uv sync --locked --group dev
 	# Install the mixed Rust/Python package into the venv for tests/tools
-	$(CARGO_BUILD_ENV) uv run --locked maturin develop --manifest-path $(RUST_MANIFEST) --features python,test-util
+	$(CARGO_BUILD_ENV) $(UV_GATE) run -- maturin develop --manifest-path $(RUST_MANIFEST) --features python,test-util
 
 release: check-build-tools ## Build release artifact
 	$(CARGO_BUILD_ENV) $(CARGO) build $(BUILD_JOBS) --manifest-path $(RUST_MANIFEST) --release
@@ -151,7 +160,7 @@ $(error $(1) is required but not installed))
 endef
 
 check-lock: ## Verify uv.lock is tracked, not ignored, and matches pyproject.toml
-	uv lock --check
+	$(UV_GATE) prepare --group dev
 	git ls-files --error-unmatch uv.lock
 	@git check-ignore --no-index -q uv.lock; status=$$?; \
 	if [ $$status -eq 0 ]; then \
@@ -261,12 +270,12 @@ RUST_LINT_CARGO_ARGS ?= --all-targets
 RUST_LINT_ARGS ?= -D warnings
 
 lint-env-policy: check-build-tools ## Enforce the environment-access policy across all targets and features
-	@$(CARGO_BUILD_ENV) $(UV_ENV) \
+	@$(CARGO_BUILD_ENV) \
 		INPUT_MANIFEST=$(RUST_MANIFEST) \
 		INPUT_LANES="$(ENV_POLICY_FEATURE_LANES)" \
 		INPUT_CARGO_ARGS="$(ENV_POLICY_CARGO_ARGS)" \
 		INPUT_LINT_ARGS="$(ENV_POLICY_LINT_ARGS)" \
-		uv run --script $(LINT_LANES_SCRIPT)
+		$(UV_GATE) script -- $(LINT_LANES_SCRIPT)
 
 # Serial: the six pytest runs from here to `check-api-boundary` (lint lanes,
 # Loom runner, feature-matrix runner, private-docs policy, spelling
@@ -275,37 +284,19 @@ lint-env-policy: check-build-tools ## Enforce the environment-access policy acro
 # file that builds a single wheel. xdist's worker start-up would cost more than
 # it saves.
 lint-lanes-test: ## Unit-test the Rust lint lane driver
-	@$(UV_ENV) uv tool run ruff@$(RUFF_VERSION) format --isolated \
-		--target-version py313 --check $(LINT_LANES_SCRIPT) \
-		scripts/tests/test_lint_rust_lanes.py scripts/tests/conftest.py
-	@$(UV_ENV) uv tool run ruff@$(RUFF_VERSION) check --isolated \
-		--target-version py313 $(LINT_LANES_SCRIPT) \
-		scripts/tests/test_lint_rust_lanes.py scripts/tests/conftest.py
+	@$(UV_GATE) tool --from ruff@$(RUFF_VERSION) -- ruff format --isolated --target-version py313 --check $(LINT_LANES_SCRIPT) scripts/tests/test_lint_rust_lanes.py scripts/tests/conftest.py
+	@$(UV_GATE) tool --from ruff@$(RUFF_VERSION) -- ruff check --isolated --target-version py313 $(LINT_LANES_SCRIPT) scripts/tests/test_lint_rust_lanes.py scripts/tests/conftest.py
 	# The driver itself is collected too: its docstring examples are the only
 	# executable record of how a lane selection resolves, and `--doctest-modules`
 	# is what turns them from comments into checks.
-	@LINT_LANES_TEST=1 PYTHONPATH=scripts $(UV_ENV) uv run --no-project \
-		--python 3.13 --with pytest==9.0.2 --with cmd-mox==0.2.0 \
-		--with cyclopts --with plumbum --with hypothesis==6.167.1 \
-		python -m pytest scripts/tests/test_lint_rust_lanes.py \
-		$(LINT_LANES_SCRIPT) --doctest-modules \
-		-c /dev/null --rootdir=. -p no:cacheprovider -p cmd_mox.pytest_plugin
+	@LINT_LANES_TEST=1 PYTHONPATH=scripts $(UV_GATE) tool --python 3.13 --from 'pytest==9.0.2' --with 'cmd-mox==0.2.0' --with 'cyclopts' --with 'plumbum' --with 'hypothesis==6.167.1' -- pytest scripts/tests/test_lint_rust_lanes.py $(LINT_LANES_SCRIPT) --doctest-modules -c /dev/null --rootdir=. -p no:cacheprovider -p cmd_mox.pytest_plugin
 
 LOOM_RUNNER_SCRIPT ?= scripts/run_loom_models.py
 
 loom-runner-test: ## Unit-test the Loom model runner
-	@$(UV_ENV) uv tool run ruff@$(RUFF_VERSION) format --isolated \
-		--target-version py313 --check $(LOOM_RUNNER_SCRIPT) \
-		scripts/tests/test_run_loom_models.py
-	@$(UV_ENV) uv tool run ruff@$(RUFF_VERSION) check --isolated \
-		--target-version py313 $(LOOM_RUNNER_SCRIPT) \
-		scripts/tests/test_run_loom_models.py
-	@LOOM_RUNNER_TEST=1 PYTHONPATH=scripts $(UV_ENV) uv run --no-project \
-		--python 3.13 --with pytest==9.0.2 --with cmd-mox==0.2.0 \
-		--with cyclopts --with plumbum \
-		python -m pytest scripts/tests/test_run_loom_models.py \
-		$(LOOM_RUNNER_SCRIPT) --doctest-modules \
-		-c /dev/null --rootdir=. -p no:cacheprovider -p cmd_mox.pytest_plugin
+	@$(UV_GATE) tool --from ruff@$(RUFF_VERSION) -- ruff format --isolated --target-version py313 --check $(LOOM_RUNNER_SCRIPT) scripts/tests/test_run_loom_models.py
+	@$(UV_GATE) tool --from ruff@$(RUFF_VERSION) -- ruff check --isolated --target-version py313 $(LOOM_RUNNER_SCRIPT) scripts/tests/test_run_loom_models.py
+	@LOOM_RUNNER_TEST=1 PYTHONPATH=scripts $(UV_GATE) tool --python 3.13 --from 'pytest==9.0.2' --with 'cmd-mox==0.2.0' --with 'cyclopts' --with 'plumbum' -- pytest scripts/tests/test_run_loom_models.py $(LOOM_RUNNER_SCRIPT) --doctest-modules -c /dev/null --rootdir=. -p no:cacheprovider -p cmd_mox.pytest_plugin
 
 FEATURE_TESTS_RUNNER_SCRIPT ?= scripts/run_cargo_feature_tests.py
 
@@ -314,36 +305,24 @@ FEATURE_TESTS_RUNNER_TESTS ?= scripts/tests/test_run_cargo_feature_tests.py \
   scripts/tests/test_run_cargo_feature_tests_properties.py
 
 feature-tests-runner-test: ## Unit-test the Cargo feature-matrix test runner
-	@$(UV_ENV) uv tool run ruff@$(RUFF_VERSION) format --isolated \
-		--target-version py313 --check $(FEATURE_TESTS_RUNNER_SCRIPT) \
-		$(FEATURE_TESTS_RUNNER_TESTS)
-	@$(UV_ENV) uv tool run ruff@$(RUFF_VERSION) check --isolated \
-		--target-version py313 $(FEATURE_TESTS_RUNNER_SCRIPT) \
-		$(FEATURE_TESTS_RUNNER_TESTS)
-	@FEATURE_TESTS_RUNNER_TEST=1 PYTHONPATH=scripts $(UV_ENV) uv run --no-project \
-		--python 3.13 --with pytest==9.0.2 --with cmd-mox==0.2.0 \
-		--with cyclopts --with plumbum --with hypothesis==6.167.1 \
-		python -m pytest $(FEATURE_TESTS_RUNNER_TESTS) \
-		$(FEATURE_TESTS_RUNNER_SCRIPT) --doctest-modules \
-		-c /dev/null --rootdir=. -p no:cacheprovider -p cmd_mox.pytest_plugin
+	@$(UV_GATE) tool --from ruff@$(RUFF_VERSION) -- ruff format --isolated --target-version py313 --check $(FEATURE_TESTS_RUNNER_SCRIPT) $(FEATURE_TESTS_RUNNER_TESTS)
+	@$(UV_GATE) tool --from ruff@$(RUFF_VERSION) -- ruff check --isolated --target-version py313 $(FEATURE_TESTS_RUNNER_SCRIPT) $(FEATURE_TESTS_RUNNER_TESTS)
+	@FEATURE_TESTS_RUNNER_TEST=1 PYTHONPATH=scripts $(UV_GATE) tool --python 3.13 --from 'pytest==9.0.2' --with 'cmd-mox==0.2.0' --with 'cyclopts' --with 'plumbum' --with 'hypothesis==6.167.1' -- pytest $(FEATURE_TESTS_RUNNER_TESTS) $(FEATURE_TESTS_RUNNER_SCRIPT) --doctest-modules -c /dev/null --rootdir=. -p no:cacheprovider -p cmd_mox.pytest_plugin
 
 lint-rust-clippy: check-build-tools ## Run standard Rust Clippy feature lanes across every target
-	@$(CARGO_BUILD_ENV) $(UV_ENV) \
+	@$(CARGO_BUILD_ENV) \
 		INPUT_MANIFEST=$(RUST_MANIFEST) \
 		INPUT_LANES="$(RUST_LINT_FEATURE_LANES)" \
 		INPUT_CARGO_ARGS="$(RUST_LINT_CARGO_ARGS)" \
 		INPUT_LINT_ARGS="$(RUST_LINT_ARGS)" \
-		uv run --script $(LINT_LANES_SCRIPT)
+		$(UV_GATE) script -- $(LINT_LANES_SCRIPT)
 
 lint-rust-test-docs: check-build-tools ## Check Rust test-support type and field documentation
 	@$(CARGO_BUILD_ENV) $(CARGO) test --manifest-path $(RUST_MANIFEST) \
 		--test test_support_docs --all-features $(CARGO_TEST_FLAGS)
 
 lint-rust-private-docs-policy-test: ## Exercise private-doc policy through Make's Clippy lanes
-	@$(UV_ENV) uv run --no-project --python 3.13 \
-		--with pytest==9.0.2 --with pytest-timeout==2.4.0 \
-		python -m pytest tests/test_private_docs_lint_contract.py \
-		-c /dev/null --rootdir=. --noconftest -p no:cacheprovider
+	@$(UV_GATE) tool --python 3.13 --from 'pytest==9.0.2' --with 'pytest-timeout==2.4.0' -- pytest tests/test_private_docs_lint_contract.py -c /dev/null --rootdir=. --noconftest -p no:cacheprovider
 
 lint-whitaker: check-build-tools ## Run the Whitaker Dylint suite
 	RUSTFLAGS="-D warnings" PYO3_USE_ABI3_FORWARD_COMPATIBILITY=0 $(WHITAKER) --all --manifest-path $(RUST_MANIFEST) -- --all-targets --all-features
@@ -377,12 +356,12 @@ spelling-config: ## Regenerate typos.toml from the live shared dictionary
 	# from the network and rewrites the tracked `typos.toml`. Run it after
 	# changing `typos.local.toml` or after the shared dictionary moves, then
 	# review and commit the regenerated file.
-	@$(UV_ENV) $(TYPOS_CONFIG_BUILDER) gate
+	@$(TYPOS_CONFIG_BUILDER) gate
 
 spelling-check: ## Report spelling drift without writing typos.toml
 	# The read-only counterpart. It fails when the committed `typos.toml` no
 	# longer matches the live shared dictionary instead of rewriting it.
-	@$(UV_ENV) $(TYPOS_CONFIG_BUILDER) --check gate
+	@$(TYPOS_CONFIG_BUILDER) --check gate
 
 spelling: ## Enforce en-GB-oxendict spelling and shared phrase corrections
 	# `make spelling` regenerates `typos.toml` and then checks the index. The
@@ -390,7 +369,7 @@ spelling: ## Enforce en-GB-oxendict spelling and shared phrase corrections
 	# that follows runs against the current dictionary. `make spelling-check`
 	# reports the drift without writing; `make spelling-config` performs only
 	# the write. The split is documented in the developers guide.
-	@$(UV_ENV) $(TYPOS_CONFIG_BUILDER) gate
+	@$(TYPOS_CONFIG_BUILDER) gate
 	# The gate enumerates the Git index, so a new Markdown file would pass here
 	# and fail once it is committed. The gate has just regenerated `typos.toml`,
 	# so the same pinned Typos binary checks the remaining files with the same
@@ -400,7 +379,7 @@ spelling: ## Enforce en-GB-oxendict spelling and shared phrase corrections
 	# target although the gate ignores it. `env` passes the uv cache settings
 	# through `xargs`, which would otherwise read them as the command to run.
 	git ls-files -z --others --exclude-standard '*.md' | \
-		xargs -0 -r env $(UV_ENV) $(TYPOS) \
+		xargs -0 -r env $(TYPOS) \
 			--config typos.toml --force-exclude --
 	# Typos tokenizes on punctuation, so it never sees a hyphenated prohibited
 	# phrase; the shared phrase corrections are the gate's other check, and that
@@ -416,7 +395,7 @@ spelling: ## Enforce en-GB-oxendict spelling and shared phrase corrections
 		{ git ls-files -z --others --exclude-standard '*.md' | \
 			xargs -0 -r env GIT_INDEX_FILE="$$spelling_index" \
 				git add --intent-to-add -- ; } && \
-		$(UV_ENV) GIT_INDEX_FILE="$$spelling_index" $(SPELLING_PHRASE_SCAN)
+		GIT_INDEX_FILE="$$spelling_index" $(SPELLING_PHRASE_SCAN)
 
 SPELLING_INTEGRATION_ENV ?= FEMTOLOGGING_SPELLING_INTEGRATION=1
 
@@ -426,14 +405,11 @@ spelling-integration-test: ## Exercise the pinned spelling builder end to end
 	# Provisioning the pin first makes a missing network this target's failure
 	# rather than a contributor's, and CI runs this after `make spelling`, where
 	# the cache is already warm.
-	@$(UV_ENV) $(TYPOS_CONFIG_BUILDER) --help > /dev/null
+	@$(TYPOS_CONFIG_BUILDER) --help > /dev/null
 	# `--noconftest` keeps the suite's shared conftest out of this run: it
 	# imports the compiled extension, which this target deliberately does not
 	# require, and none of these tests ask for a fixture it defines.
-	@$(SPELLING_INTEGRATION_ENV) PYTHONPATH=. $(UV_ENV) uv run --no-project \
-		--python 3.13 --with pytest==9.0.2 --with pytest-timeout==2.4.0 \
-		--with pyyaml python -m pytest tests/test_spelling_gate_end_to_end.py \
-		-c /dev/null --rootdir=. --noconftest -p no:cacheprovider
+	@$(SPELLING_INTEGRATION_ENV) PYTHONPATH=. $(UV_GATE) tool --python 3.13 --from 'pytest==9.0.2' --with 'pytest-timeout==2.4.0' --with 'pyyaml' -- pytest tests/test_spelling_gate_end_to_end.py -c /dev/null --rootdir=. --noconftest -p no:cacheprovider
 
 nixie: ## Validate Mermaid diagrams
 	git ls-files -z --cached --others --exclude-standard '*.md' | \
@@ -454,14 +430,14 @@ test: check-build-tools build makeutil lint-rust-clippy loom-runner-test feature
 	# Serial until https://github.com/leynos/femtologging/issues/773
 	# is fixed, as in the coverage lanes: the stack-info snapshot records pytest's own
 	# call stack, and an xdist worker replaces it with execnet frames.
-	FEMTOLOGGING_EXPECT_TEST_UTIL=1 UV_CONFIG_FILE=$(CURDIR)/.github/uv-test-util.toml uv run --locked pytest -v --doctest-modules
+	FEMTOLOGGING_EXPECT_TEST_UTIL=1 UV_CONFIG_FILE=$(CURDIR)/.github/uv-test-util.toml $(UV_GATE) run -- pytest -v --doctest-modules
 
 check-api-boundary: build ## Verify production builds withhold test-only APIs
 	# The release wheel under test is built from the production maturin
 	# configuration, so this suite never inherits the development feature set.
 	# `-o addopts=` clears the repository-wide ignore that keeps this suite out
 	# of default collection and out of every coverage lane.
-	$(CARGO_BUILD_ENV) UV_CONFIG_FILE=$(CURDIR)/.github/uv-test-util.toml uv run pytest -v -o addopts= tests/test_release_api_boundary.py
+	$(CARGO_BUILD_ENV) UV_CONFIG_FILE=$(CURDIR)/.github/uv-test-util.toml $(UV_GATE) run -- pytest -v -o addopts= tests/test_release_api_boundary.py
 
 typecheck: check-build-tools build ## Static type analysis
 	# ty 0.0.75 runs outside the project venv, so point it at the interpreter
