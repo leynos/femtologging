@@ -4303,3 +4303,10 @@ make nixie
 These commands mirror the PR gates described in
 [dev-workflow.md](./dev-workflow.md) and keep CI behaviour aligned with local
 validation.
+
+## YAML and workflow linting
+
+`make lint` runs `make yamllint`, which lints every tracked YAML file strictly,
+and `make actionlint`. `.yamllint.yml` extends the estate base in
+`.yamllint-estate.yml`. CI installs both tools with the shared
+`install-yaml-lint` action.

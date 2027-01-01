@@ -196,6 +196,8 @@ jobs:
           BUILD_RUNNER_OS: ${{ runner.os }}
         run: |
           set -euo pipefail
+          # The backslashes are literal Windows paths, written by a plain echo.
+          # shellcheck disable=SC2028
           case "${BUILD_RUNNER_OS}" in
             Windows)
               echo 'C:\Strawberry\perl\site\bin' >> "${GITHUB_PATH}"

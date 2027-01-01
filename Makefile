@@ -1,4 +1,4 @@
-.PHONY: help all clean build release lint lint-python interrogate lint-rust lint-rust-clippy \
+.PHONY: help all clean build release lint lint-python interrogate lint-rust lint-rust-clippy yamllint actionlint \
         lint-rust-private-docs-policy-test lint-env-policy lint-lanes-test loom-runner-test \
         lint-loom lint-whitaker test-rust-no-default test-rust-log-compat \
         feature-tests-runner-test fmt \
@@ -195,7 +195,7 @@ check-fmt: ## Verify formatting
 	$(CARGO) fmt --manifest-path $(RUST_MANIFEST) -- --check
 	$(MDTABLEFIX) --check $(MDTABLEFIX_SELECT) $(MDTABLEFIX_RULES)
 
-lint: lint-python lint-rust ## Run linters
+lint: lint-python lint-rust yamllint actionlint ## Run linters
 
 # Interrogate rounds its percentage to one decimal, so `--fail-under 100` alone
 # can pass a lone gap in a large repository; fail on any MISSED row as well.
@@ -472,3 +472,15 @@ typecheck: check-build-tools build ## Static type analysis
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | \
 		awk 'BEGIN {FS=":"; printf "Available targets:\n"} {printf "  %-20s %s\n", $$1, $$2}'
+
+YAMLLINT ?= yamllint
+ACTIONLINT ?= actionlint
+
+# yamllint reads `.yamllint.yml`, which extends `.yamllint-estate.yml`, and
+# resolves that path against the working directory, so it runs from the root.
+yamllint: ## Lint every tracked YAML file strictly
+	git ls-files --cached -- '*.yml' '*.yaml' >/dev/null
+	git ls-files -z '*.yml' '*.yaml' | xargs -0 -r $(YAMLLINT) --strict --
+
+actionlint: ## Lint the GitHub Actions workflows, including their shell scripts
+	$(ACTIONLINT)

@@ -199,6 +199,8 @@ jobs:
         # `--cfg loom` fails here, on every pull request, rather than a day
         # later on the nightly.
         run: make lint-loom
+      - name: Install the YAML lint tools
+        uses: leynos/shared-actions/.github/actions/install-yaml-lint@56b5ee0bdce16f04c9dab3a401be5a5fdedacd11
       - name: Lint
         run: make lint
       - name: Dead-code gate
