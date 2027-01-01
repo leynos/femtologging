@@ -59,6 +59,130 @@ fn arb_counter_seed() -> impl Strategy<Value = u64> {
     ]
 }
 
+/// The accounting kept beside a warner while a generated sequence runs.
+struct Ledger {
+    clock: Arc<FakeClock>,
+    warner: RateLimitedWarner,
+    /// Drops seeded or recorded so far.
+    produced: u128,
+    /// Drops a warning, or a count taken and never restored, has accounted for.
+    reported: u128,
+    /// The count taken last and not yet restored.
+    in_flight: Option<u64>,
+    /// Whether any counter or merge has saturated.
+    truncated: bool,
+}
+
+impl Ledger {
+    fn seeded(dropped_seed: u64, retry_seed: u64) -> Self {
+        let clock = Arc::new(FakeClock::default());
+        let warner =
+            RateLimitedWarner::with_clock(Duration::from_secs(1), clock.clone() as Arc<dyn Clock>);
+        warner.dropped.store(dropped_seed, Ordering::Relaxed);
+        warner.retry_drops.store(retry_seed, Ordering::Relaxed);
+        Self {
+            clock,
+            warner,
+            produced: u128::from(dropped_seed) + u128::from(retry_seed),
+            reported: 0,
+            in_flight: None,
+            truncated: false,
+        }
+    }
+
+    fn apply(&mut self, op: WarnerOp) {
+        match op {
+            WarnerOp::Record(count) => self.record(count),
+            WarnerOp::Advance(ms) => self.clock.advance(ms),
+            WarnerOp::TakeDue => self.take_due(),
+            WarnerOp::TakePending => self.take_pending(),
+            WarnerOp::WarnIfDue => self.warn_if_due(),
+            WarnerOp::RestoreLast => self.restore_last(),
+        }
+    }
+
+    fn record(&mut self, count: usize) {
+        for _ in 0..count {
+            if self.warner.dropped.load(Ordering::Relaxed) == SATURATED_DROP_COUNT {
+                self.truncated = true;
+            }
+            self.warner.record_drop();
+        }
+        self.produced += count as u128;
+    }
+
+    /// Account the outstanding count as reported before another is taken.
+    fn settle_in_flight(&mut self) {
+        if let Some(previous) = self.in_flight.take() {
+            self.reported += u128::from(previous);
+        }
+    }
+
+    fn take_due(&mut self) {
+        self.settle_in_flight();
+        self.in_flight = self.warner.take_due();
+    }
+
+    fn take_pending(&mut self) {
+        self.settle_in_flight();
+        self.note_truncation_above_boundary(self.pending());
+        self.in_flight = self.warner.take_pending();
+    }
+
+    fn warn_if_due(&mut self) {
+        self.warner
+            .warn_if_due(|count| self.reported += u128::from(count));
+    }
+
+    fn restore_last(&mut self) {
+        let Some(count) = self.in_flight.take() else {
+            return;
+        };
+        let retry = u128::from(self.warner.retry_drops.load(Ordering::Relaxed));
+        self.note_truncation_above_boundary(retry + u128::from(count));
+        self.warner.restore_drops(count);
+    }
+
+    fn pending(&self) -> u128 {
+        u128::from(self.warner.dropped.load(Ordering::Relaxed))
+            + u128::from(self.warner.retry_drops.load(Ordering::Relaxed))
+    }
+
+    fn note_truncation_above_boundary(&mut self, total: u128) {
+        if total > u128::from(SATURATED_DROP_COUNT) {
+            self.truncated = true;
+        }
+    }
+
+    /// Check that no drop has been invented or lost.
+    fn check_conservation(&self) -> Result<(), TestCaseError> {
+        let produced = self.produced;
+        let observed = self.reported + self.pending() + u128::from(self.in_flight.unwrap_or(0));
+        prop_assert!(
+            observed <= produced,
+            "the warner must never account for more than was produced: \
+             observed {observed}, produced {produced}",
+        );
+        if self.truncated {
+            prop_assert!(
+                observed >= u128::from(SATURATED_DROP_COUNT),
+                "after saturation the observed total must stay at least the boundary: \
+                 observed {observed}, produced {produced}",
+            );
+        } else {
+            prop_assert_eq!(
+                observed,
+                produced,
+                "while no counter or merge saturates, every drop must be pending, in flight, or reported once",
+            );
+        }
+        if produced > 0 {
+            prop_assert_ne!(observed, 0, "the ledger must never wrap to zero");
+        }
+        Ok(())
+    }
+}
+
 proptest! {
     /// Every recorded drop stays pending, in flight, or reported once.
     ///
@@ -80,87 +204,10 @@ proptest! {
         dropped_seed in arb_counter_seed(),
         retry_seed in arb_counter_seed(),
     ) {
-        let clock = Arc::new(FakeClock::default());
-        let warner = RateLimitedWarner::with_clock(
-            Duration::from_secs(1),
-            clock.clone() as Arc<dyn Clock>,
-        );
-        warner.dropped.store(dropped_seed, Ordering::Relaxed);
-        warner.retry_drops.store(retry_seed, Ordering::Relaxed);
-
-        let mut produced = u128::from(dropped_seed) + u128::from(retry_seed);
-        let mut reported = 0_u128;
-        let mut in_flight: Option<u64> = None;
-        let mut truncated = false;
-
+        let mut ledger = Ledger::seeded(dropped_seed, retry_seed);
         for op in ops {
-            match op {
-                WarnerOp::Record(count) => {
-                    for _ in 0..count {
-                        if warner.dropped.load(Ordering::Relaxed) == SATURATED_DROP_COUNT {
-                            truncated = true;
-                        }
-                        warner.record_drop();
-                    }
-                    produced += count as u128;
-                }
-                WarnerOp::Advance(ms) => clock.advance(ms),
-                WarnerOp::TakeDue => {
-                    if let Some(previous) = in_flight.take() {
-                        reported += u128::from(previous);
-                    }
-                    in_flight = warner.take_due();
-                }
-                WarnerOp::TakePending => {
-                    if let Some(previous) = in_flight.take() {
-                        reported += u128::from(previous);
-                    }
-                    let merged = u128::from(warner.dropped.load(Ordering::Relaxed))
-                        + u128::from(warner.retry_drops.load(Ordering::Relaxed));
-                    if merged > u128::from(SATURATED_DROP_COUNT) {
-                        truncated = true;
-                    }
-                    in_flight = warner.take_pending();
-                }
-                WarnerOp::WarnIfDue => {
-                    warner.warn_if_due(|count| reported += u128::from(count));
-                }
-                WarnerOp::RestoreLast => {
-                    if let Some(count) = in_flight.take() {
-                        let restored = u128::from(warner.retry_drops.load(Ordering::Relaxed))
-                            + u128::from(count);
-                        if restored > u128::from(SATURATED_DROP_COUNT) {
-                            truncated = true;
-                        }
-                        warner.restore_drops(count);
-                    }
-                }
-            }
-
-            let pending = u128::from(warner.dropped.load(Ordering::Relaxed))
-                + u128::from(warner.retry_drops.load(Ordering::Relaxed));
-            let observed = reported + pending + u128::from(in_flight.unwrap_or(0));
-            prop_assert!(
-                observed <= produced,
-                "the warner must never account for more than was produced: \
-                 observed {observed}, produced {produced}",
-            );
-            if truncated {
-                prop_assert!(
-                    observed >= u128::from(SATURATED_DROP_COUNT),
-                    "after saturation the observed total must stay at least the boundary: \
-                     observed {observed}, produced {produced}",
-                );
-            } else {
-                prop_assert_eq!(
-                    observed,
-                    produced,
-                    "while no counter or merge saturates, every drop must be pending, in flight, or reported once",
-                );
-            }
-            if produced > 0 {
-                prop_assert_ne!(observed, 0, "the ledger must never wrap to zero");
-            }
+            ledger.apply(op);
+            ledger.check_conservation()?;
         }
     }
 }
