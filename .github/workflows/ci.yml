@@ -28,7 +28,7 @@ jobs:
       config-only: ${{ steps.classify.outputs.config-only }}
     steps:
       - id: classify
-        uses: leynos/shared-actions/.github/actions/config-only-changes@62a957a438b6de45c1b7dc797b9289043b7b5daa  # config-only-changes
+        uses: leynos/shared-actions/.github/actions/config-only-changes@cf35217c1372ad9ab76a841fb642b84ee3b98da7  # config-only-changes
         with:
           # The default list also holds the Markdown issue and pull request
           # templates, which `make markdownlint` reads inside build-test.
@@ -111,7 +111,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Start CI telemetry
-        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@62a957a438b6de45c1b7dc797b9289043b7b5daa
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@cf35217c1372ad9ab76a841fb642b84ee3b98da7
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
@@ -127,7 +127,7 @@ jobs:
         # the development standard.
         # install-mold also serves the compile-time UI tests (trybuild), whose
         # nested crate finds .cargo/config.toml.
-        uses: leynos/shared-actions/.github/actions/setup-rust@62a957a438b6de45c1b7dc797b9289043b7b5daa
+        uses: leynos/shared-actions/.github/actions/setup-rust@cf35217c1372ad9ab76a841fb642b84ee3b98da7
         with:
           install-mold: 'true'
           rustflags: '-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold'
@@ -154,7 +154,7 @@ jobs:
       - name: Install makeutil
         id: makeutil
         # A digest-verified prebuilt release rather than a from-source build.
-        uses: leynos/shared-actions/.github/actions/install-makeutil@62a957a438b6de45c1b7dc797b9289043b7b5daa
+        uses: leynos/shared-actions/.github/actions/install-makeutil@cf35217c1372ad9ab76a841fb642b84ee3b98da7
 
       - name: Verify makeutil
         # Prove the installed binary runs, matches the release the action
@@ -170,7 +170,7 @@ jobs:
       - name: Install mdtablefix
         # `make check-fmt` runs `mdtablefix --check --git`; 0.6.0 is the
         # first release with `--check` and `--git`.
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@62a957a438b6de45c1b7dc797b9289043b7b5daa
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@cf35217c1372ad9ab76a841fb642b84ee3b98da7
         with:
           version: "0.6.1"
 
@@ -187,7 +187,7 @@ jobs:
         with:
           globs: '**/*.md'
       - name: Install Whitaker
-        uses: leynos/shared-actions/.github/actions/install-whitaker@62a957a438b6de45c1b7dc797b9289043b7b5daa # shared-actions 56b5ee0b (whitaker-installer 0.2.12)
+        uses: leynos/shared-actions/.github/actions/install-whitaker@cf35217c1372ad9ab76a841fb642b84ee3b98da7 # shared-actions 56b5ee0b (whitaker-installer 0.2.12)
       - name: Fetch locked dependencies
         # Before any step that runs tests, so a nested Cargo build in a test does not
         # resolve them while holding the shared package-cache lock (the Concordat
@@ -202,7 +202,7 @@ jobs:
       - name: Lint
         run: make lint
       - name: Dead-code gate
-        uses: leynos/shared-actions/.github/actions/df12-skylos@62a957a438b6de45c1b7dc797b9289043b7b5daa
+        uses: leynos/shared-actions/.github/actions/df12-skylos@cf35217c1372ad9ab76a841fb642b84ee3b98da7
       - name: Spelling
         run: make spelling
       - name: Spelling integration tests
@@ -258,7 +258,7 @@ jobs:
       # The pin, environment and selection of this step must match cache-warm.yml,
       # or the cache warm-up stops helping.
       - name: Test and measure coverage
-        uses: leynos/shared-actions/.github/actions/generate-coverage@62a957a438b6de45c1b7dc797b9289043b7b5daa
+        uses: leynos/shared-actions/.github/actions/generate-coverage@cf35217c1372ad9ab76a841fb642b84ee3b98da7
         env:
           FEMTOLOGGING_EXPECT_TEST_UTIL: "1"
           # "0" restores the `vendored` build for this step alone: it packages a
@@ -315,7 +315,7 @@ jobs:
           publish-artefact: 'false'
       - name: Report CI telemetry
         if: always()
-        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@62a957a438b6de45c1b7dc797b9289043b7b5daa
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@cf35217c1372ad9ab76a841fb642b84ee3b98da7
 
   # A job-level `if:` that skipped the matrix above would report its
   # unexpanded name and strand the required `build-test (3.12)` context, so

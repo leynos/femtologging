@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
       - name: Check the Rust extension version against the tag
         id: cargo-version
-        uses: leynos/shared-actions/.github/actions/ensure-cargo-version@62a957a438b6de45c1b7dc797b9289043b7b5daa
+        uses: leynos/shared-actions/.github/actions/ensure-cargo-version@cf35217c1372ad9ab76a841fb642b84ee3b98da7
         with:
           manifests: rust_extension/Cargo.toml
       - name: Check the Python project version against the tag

@@ -82,14 +82,14 @@ jobs:
       # The action pin and inputs of this step must match ci.yml,
       # or the cache warm-up stops helping.
       - name: Install rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/setup-rust@cf35217c1372ad9ab76a841fb642b84ee3b98da7
         with:
           install-mold: 'true'
           rustflags: '-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold'
       - name: Install uv
         uses: astral-sh/setup-uv@v10.3.2
       - name: Install Whitaker
-        uses: leynos/shared-actions/.github/actions/install-whitaker@e4193921e37f79a246609f55f0c8eff17a81c23f # shared-actions 56b5ee0b (whitaker-installer 0.2.12)
+        uses: leynos/shared-actions/.github/actions/install-whitaker@cf35217c1372ad9ab76a841fb642b84ee3b98da7 # shared-actions 56b5ee0b (whitaker-installer 0.2.12)
       - name: Compile the Loom Clippy configuration
         run: make lint-loom
       - name: Compile the Rust lint lanes
@@ -104,7 +104,7 @@ jobs:
       # coverage step,
       # or the cache warm-up stops helping.
       - name: Compile the instrumented tests
-        uses: leynos/shared-actions/.github/actions/generate-coverage@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/generate-coverage@cf35217c1372ad9ab76a841fb642b84ee3b98da7
         env:
           FEMTOLOGGING_EXPECT_TEST_UTIL: "1"
           OPENSSL_NO_VENDOR: "0"
