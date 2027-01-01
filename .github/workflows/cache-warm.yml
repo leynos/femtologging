@@ -55,7 +55,7 @@ jobs:
     # because nobody waits for it. A branch cannot seed `main`'s cache, so a
     # manual run from one is skipped.
     if: ${{ vars.UBICLOUD_RUNNERS != 'off' && github.ref == 'refs/heads/main' }}
-    runs-on: ubicloud-standard-2
+    runs-on: ${{ vars.UBICLOUD_RUNNERS == 'off' && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     # A push that moves the toolchain or the lockfile rebuilds almost
     # everything on two vCPUs.
     timeout-minutes: 150
