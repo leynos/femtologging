@@ -245,6 +245,7 @@ def test_the_ordering_checker_requires_a_compile_command() -> None:
 
 
 FAKE_UV: typ.Final[str] = """#!/bin/sh
+[ "$*" = "--no-config cache dir" ] && printf '%s\\n' "$UV_LOG.cache"
 printf '%s\\n' "$*" >> "$UV_LOG"
 exit 0
 """
@@ -296,6 +297,7 @@ def _stubbed_build_environment(uv: Path, log: Path) -> dict[str, str]:
     """
     environment = make_environment(UV_LOG=str(log))
     environment["PATH"] = os.pathsep.join((str(uv.parent), environment["PATH"]))
+    environment["UV"] = str(uv)
     return environment
 
 

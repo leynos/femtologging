@@ -99,12 +99,14 @@ def _stub_tools(
     """
     stub_dir = root / "stub-bin"
     stub_dir.mkdir(exist_ok=True)
-    stub = stub_dir / "uv"
-    stub.write_text(
-        _UV_STUB if uv_exit_code == 0 else _UV_FAILING_STUB,
-        encoding="utf-8",
-    )
-    stub.chmod(0o755)
+    # `uv_gate` stands for `$(UV_GATE)`, which the recipe reaches uv through.
+    for name in ("uv", "uv_gate"):
+        stub = stub_dir / name
+        stub.write_text(
+            _UV_STUB if uv_exit_code == 0 else _UV_FAILING_STUB,
+            encoding="utf-8",
+        )
+        stub.chmod(0o755)
     if git_script is not None:
         git_stub = stub_dir / "git"
         git_stub.write_text(git_script, encoding="utf-8")
@@ -155,7 +157,7 @@ def _run_commands(
     stdout, stderr = [], []
     for command in commands:
         completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] fixed recipe command
-            ["/bin/sh", "-c", command],
+            ["/bin/sh", "-c", command.replace("$(UV_GATE)", "uv_gate")],
             cwd=root,
             env=environment,
             capture_output=True,
