@@ -4310,3 +4310,10 @@ validation.
 and `make actionlint`. `.yamllint.yml` extends the estate base in
 `.yamllint-estate.yml`. CI installs both tools with the shared
 `install-yaml-lint` action.
+
+## Mutation testing
+
+`.github/workflows/mutation-testing.yml` runs mutmut daily over what changed,
+and over everything when started by hand, through the shared `shared-actions`
+workflow. It is informational: a surviving mutant points at a test gap and
+blocks nothing.

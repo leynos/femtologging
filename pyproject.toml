@@ -555,3 +555,6 @@ full_name = [
 ]
 reason = "The behavioural suite imports these test-util wrappers; tests are excluded from the production scan."
 
+[tool.mutmut]
+source_paths = ["femtologging/", "rust_extension/"]
+pytest_add_cli_args_test_selection = ["tests/"]
