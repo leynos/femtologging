@@ -61,7 +61,9 @@ fn arb_counter_seed() -> impl Strategy<Value = u64> {
 
 /// The accounting kept beside a warner while a generated sequence runs.
 struct Ledger {
+    /// The clock the warner reads, advanced by the generated steps.
     clock: Arc<FakeClock>,
+    /// The warner under test.
     warner: RateLimitedWarner,
     /// Drops seeded or recorded so far.
     produced: u128,
