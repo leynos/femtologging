@@ -275,7 +275,7 @@ lint-env-policy: check-build-tools ## Enforce the environment-access policy acro
 		INPUT_LANES="$(ENV_POLICY_FEATURE_LANES)" \
 		INPUT_CARGO_ARGS="$(ENV_POLICY_CARGO_ARGS)" \
 		INPUT_LINT_ARGS="$(ENV_POLICY_LINT_ARGS)" \
-		$(UV_GATE) script -- $(LINT_LANES_SCRIPT)
+		$(UV_GATE) script --python 3.13 -- $(LINT_LANES_SCRIPT)
 
 # Serial: the six pytest runs from here to `check-api-boundary` (lint lanes,
 # Loom runner, feature-matrix runner, private-docs policy, spelling
@@ -315,7 +315,7 @@ lint-rust-clippy: check-build-tools ## Run standard Rust Clippy feature lanes ac
 		INPUT_LANES="$(RUST_LINT_FEATURE_LANES)" \
 		INPUT_CARGO_ARGS="$(RUST_LINT_CARGO_ARGS)" \
 		INPUT_LINT_ARGS="$(RUST_LINT_ARGS)" \
-		$(UV_GATE) script -- $(LINT_LANES_SCRIPT)
+		$(UV_GATE) script --python 3.13 -- $(LINT_LANES_SCRIPT)
 
 lint-rust-test-docs: check-build-tools ## Check Rust test-support type and field documentation
 	@$(CARGO_BUILD_ENV) $(CARGO) test --manifest-path $(RUST_MANIFEST) \
