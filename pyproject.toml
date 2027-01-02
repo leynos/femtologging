@@ -246,6 +246,8 @@ py-version = "3.12"
 # bodies and argument counts are inherent to the surface it describes.
 ignore = [
     "_femtologging_rs.pyi",
+    # Vendored byte for byte from shared-actions and linted there.
+    "uv_gate.py",
 ]
 # Expand directory targets like tests and scripts even when they are not packages.
 recursive = true
