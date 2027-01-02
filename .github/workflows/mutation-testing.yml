@@ -27,6 +27,8 @@ jobs:
       id-token: write  # OIDC workflow-source resolution
     uses: leynos/shared-actions/.github/workflows/mutation-mutmut.yml@cf35217c1372ad9ab76a841fb642b84ee3b98da7
     with:
+      # A test reads the Makefile with makeutil.
+      install-makeutil: true
       # .cargo/config.toml links the extension with mold.
       setup-commands: |
         sudo apt-get update
