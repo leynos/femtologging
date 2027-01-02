@@ -87,7 +87,7 @@ jobs:
           install-mold: 'true'
           rustflags: '-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold'
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.3.2
+        uses: astral-sh/setup-uv@v10.4.2
       - name: Install Whitaker
         uses: leynos/shared-actions/.github/actions/install-whitaker@66f936f1cafbddc24cb19587aebdc7f4c8dbd555 # shared-actions 66f936f1 (whitaker-installer 0.4.1)
       - name: Compile the Loom Clippy configuration
