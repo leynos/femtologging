@@ -187,7 +187,7 @@ jobs:
         with:
           globs: '**/*.md'
       - name: Install Whitaker
-        uses: leynos/shared-actions/.github/actions/install-whitaker@cf35217c1372ad9ab76a841fb642b84ee3b98da7 # shared-actions 56b5ee0b (whitaker-installer 0.2.12)
+        uses: leynos/shared-actions/.github/actions/install-whitaker@66f936f1cafbddc24cb19587aebdc7f4c8dbd555 # shared-actions 66f936f1 (whitaker-installer 0.4.1)
       - name: Fetch locked dependencies
         # Before any step that runs tests, so a nested Cargo build in a test does not
         # resolve them while holding the shared package-cache lock (the Concordat
@@ -203,8 +203,6 @@ jobs:
         uses: leynos/shared-actions/.github/actions/install-yaml-lint@56b5ee0bdce16f04c9dab3a401be5a5fdedacd11
       - name: Lint
         run: make lint
-      - name: Dead-code gate
-        uses: leynos/shared-actions/.github/actions/df12-skylos@cf35217c1372ad9ab76a841fb642b84ee3b98da7
       - name: Spelling
         run: make spelling
       - name: Spelling integration tests

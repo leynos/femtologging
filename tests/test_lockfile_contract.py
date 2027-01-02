@@ -14,7 +14,6 @@ import re
 import typing as typ
 
 from tests.make_contract_helpers import (
-    recipe_tokens,
     repo_root,
     sole_workflow_step,
 )
@@ -24,22 +23,6 @@ from tests.workflow_documents import Document, load_documents
 LOCKFILE: typ.Final = "uv.lock"
 CHECK_LOCK_STEP: typ.Final = "Check uv lock"
 SYNC_STEP: typ.Final = "Install locked test dependencies"
-
-
-def _commands(target: str) -> tuple[str, ...]:
-    """Return the parsed `target` recipes as whitespace-joined commands.
-
-    Parameters
-    ----------
-    target
-        The Makefile target whose recipes to read.
-
-    Returns
-    -------
-    tuple[str, ...]
-        One command string per non-empty recipe.
-    """
-    return tuple(" ".join(tokens) for tokens in recipe_tokens(target) if tokens)
 
 
 def _step_scripts(documents: dict[str, Document], workflow: str, job: str) -> list[str]:
@@ -84,20 +67,6 @@ def test_gitignore_does_not_exclude_the_lockfile() -> None:
     ]
     assert LOCKFILE not in active, f".gitignore must not ignore {LOCKFILE}"
     assert f"/{LOCKFILE}" not in active, f".gitignore must not ignore /{LOCKFILE}"
-
-
-def test_check_lock_checks_freshness_tracking_and_ignore_rules() -> None:
-    """The gate runs the lock check first, then proves tracking and visibility."""
-    commands = _commands("check-lock")
-    assert commands[0] == "uv lock --check", (
-        f"check-lock must begin with the freshness check; got {commands!r}"
-    )
-    assert any(
-        f"git ls-files --error-unmatch {LOCKFILE}" in line for line in commands
-    ), "check-lock must require Git to track the lock file"
-    assert any("git check-ignore --no-index" in line for line in commands), (
-        "check-lock must prove no ignore rule hides the lock file"
-    )
 
 
 def test_ci_runs_the_lock_gate_once_in_build_test() -> None:

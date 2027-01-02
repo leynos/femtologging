@@ -187,9 +187,9 @@ Public API re-exports.
 | `StreamHandlerConfig`         | `stream_handler::HandlerConfig`                         |
 
 Packaging is handled by [maturin](https://maturin.rs/). Development and CI use
-maturin `1.13.3`, while the build-system requirement is bounded as
-`>=1.13.3,<2.0.0` in `pyproject.toml`. The `[tool.maturin]` section declares
-the extension module as `femtologging._femtologging_rs`, so running
+the maturin pinned in the development group of `pyproject.toml`, while the
+build-system requirement there is a bounded range. The `[tool.maturin]` section
+declares the extension module as `femtologging._femtologging_rs`, so running
 `pip install .` automatically builds the Rust code. Windows users may need the
 MSVC build tools installed, or may need to run maturin with
 `--compatibility windows` to build.

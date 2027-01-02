@@ -6,7 +6,6 @@ on:
 permissions: {}
 
 env:
-  MATURIN_VERSION: "1.13.3"
   MANYLINUX_AARCH64_CONTAINER: >-
     ghcr.io/rust-cross/manylinux_2_28-cross@sha256:4864c3e931d790def6dba05cbf133b236b242d0c732f77546c68663c7923116e
   # Probe images carry the CPython interpreters the wheels were built for. They
@@ -38,6 +37,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # pyproject.toml's development group is the one place that names the
+      # maturin version; Dependabot updates it there.
+      - name: Read the maturin pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          pin=$(sed -n 's/^ *"maturin\[patchelf\]==\([0-9][0-9.]*\)",.*/\1/p' pyproject.toml)
+          if [[ -z "${pin}" ]]; then
+            echo "pyproject.toml names no exact maturin pin" >&2
+            exit 1
+          fi
+          echo "MATURIN_VERSION=${pin}" >> "${GITHUB_ENV}"
+          echo "maturin==${pin}" > "${RUNNER_TEMP}/maturin-build-constraints.txt"
       - name: Set up QEMU for Linux aarch64
         if: matrix.arch == 'aarch64'
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
@@ -135,7 +147,7 @@ jobs:
         shell: bash
         env:
           DIST_DIRECTORY: dist
-          UV_BUILD_CONSTRAINT: ${{ github.workspace }}/.github/maturin-build-constraints.txt
+          UV_BUILD_CONSTRAINT: ${{ runner.temp }}/maturin-build-constraints.txt
         run: |
           set -euo pipefail
           uv build --sdist --out-dir "${DIST_DIRECTORY}"
@@ -178,6 +190,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # pyproject.toml's development group is the one place that names the
+      # maturin version; Dependabot updates it there.
+      - name: Read the maturin pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          pin=$(sed -n 's/^ *"maturin\[patchelf\]==\([0-9][0-9.]*\)",.*/\1/p' pyproject.toml)
+          if [[ -z "${pin}" ]]; then
+            echo "pyproject.toml names no exact maturin pin" >&2
+            exit 1
+          fi
+          echo "MATURIN_VERSION=${pin}" >> "${GITHUB_ENV}"
+          echo "maturin==${pin}" > "${RUNNER_TEMP}/maturin-build-constraints.txt"
       - name: Set up Python 3.12
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -268,6 +293,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # pyproject.toml's development group is the one place that names the
+      # maturin version; Dependabot updates it there.
+      - name: Read the maturin pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          pin=$(sed -n 's/^ *"maturin\[patchelf\]==\([0-9][0-9.]*\)",.*/\1/p' pyproject.toml)
+          if [[ -z "${pin}" ]]; then
+            echo "pyproject.toml names no exact maturin pin" >&2
+            exit 1
+          fi
+          echo "MATURIN_VERSION=${pin}" >> "${GITHUB_ENV}"
+          echo "maturin==${pin}" > "${RUNNER_TEMP}/maturin-build-constraints.txt"
       - name: Set up Python 3.12
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -411,7 +449,7 @@ jobs:
           SDIST_PATH: ${{ steps.sdist.outputs.path }}
           PROBE_PATH: ${{ github.workspace }}/scripts/release_wheel_probe.py
           WHEEL_RUNNER_TEMP: ${{ runner.temp }}
-          UV_BUILD_CONSTRAINT: ${{ github.workspace }}/.github/maturin-build-constraints.txt
+          UV_BUILD_CONSTRAINT: ${{ runner.temp }}/maturin-build-constraints.txt
           # uv builds in a directory outside the workspace, where setup-rust's
           # directory override does not apply, so name stable here as well.
           RUSTUP_TOOLCHAIN: 1.100.1

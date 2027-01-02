@@ -197,12 +197,12 @@ def _make_interrogate(
     # generated package starts there and reads the Makefile by path.
     location = [make, "-C", str(ROOT)]
     if workdir is not None:
-        # The tool caches are relative paths, so keep them out of the package.
+        # The helper's path is relative to the repository, so name it in full.
         location = [
             make,
             "-f",
             str(MAKEFILE),
-            f"UV_ENV=UV_CACHE_DIR={ROOT}/.uv-cache UV_TOOL_DIR={ROOT}/.uv-tools",
+            _assignment("UV_GATE", "python3", ROOT / "scripts" / "uv_gate.py"),
         ]
     environment = {
         name: value
@@ -253,7 +253,7 @@ def _run_real_tool(
     The package holds ``definitions`` documented functions and then
     ``undocumented`` functions without a docstring. Each ``build_output`` path,
     relative to the package, receives an undocumented module. The tool is the
-    pinned release the Makefile runs through ``uv tool run``.
+    pinned release the Makefile runs through the uv helper.
 
     Returns
     -------

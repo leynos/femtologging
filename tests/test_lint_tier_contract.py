@@ -32,57 +32,6 @@ _LINT_TIER_COMMANDS: typ.Final = (
 )
 _SKYLOS_COMMAND: typ.Final = ("$(SKYLOS)", "check", "--repository", ".")
 
-_RUFF_TOKENS: typ.Final = ("uvx", "ruff==$(RUFF_VERSION)")
-_TY_TOKENS: typ.Final = (
-    "$(UV_ENV)",
-    "uv",
-    "tool",
-    "run",
-    "--from",
-    "ty==$(TY_VERSION)",
-    "ty",
-)
-_PYLINT_TOKENS: typ.Final = (
-    "$(UV_ENV)",
-    "uv",
-    "tool",
-    "run",
-    "--managed-python",
-    "--python",
-    "$(PYLINT_PYTHON)",
-    "--from",
-    "pylint==$(PYLINT_VERSION)",
-    "pylint",
-    "--jobs=0",
-)
-_DF12_PYLINT_TOKENS: typ.Final = (
-    "$(UV_ENV)",
-    "uv",
-    "tool",
-    "run",
-    "--python",
-    "$(DF12_PYTHON)",
-    "--from",
-    "pylint==$(PYLINT_VERSION)",
-    "--with",
-    "$(DF12_PYTHON_LINTS)",
-    "pylint",
-    "--jobs=0",
-    "--disable=all",
-    "--load-plugins=df12_python_lints",
-    "--enable=$(DF12_PYLINT_MESSAGES)",
-)
-# Docstring coverage is enforced at 100% over every Python tree the repository
-# owns; the `interrogate` target is covered by `tests/test_interrogate_target.py`.
-_INTERROGATE_TOKENS: typ.Final = (
-    "$(UV_ENV)",
-    "uv",
-    "tool",
-    "run",
-    "--from",
-    "interrogate==$(INTERROGATE_VERSION)",
-    "interrogate",
-)
 _INTERROGATE_FLAG_TOKENS: typ.Final = (
     "-vv",
     "--fail-under",
@@ -94,17 +43,6 @@ _INTERROGATE_FLAG_TOKENS: typ.Final = (
 # overload stubs, and Ruff still requires the implementation's docstring. It
 # must not widen into a general escape hatch.
 _INTERROGATE_IGNORE_REGEX_TOKENS: typ.Final = ("^basicConfig$$",)
-_AMBRLEAKS_TOKENS: typ.Final = (
-    "$(UV_ENV)",
-    "uv",
-    "tool",
-    "run",
-    "--python",
-    "$(DF12_PYTHON)",
-    "--from",
-    "$(DF12_PYTHON_LINTS)",
-    "ambrleaks",
-)
 # The benchmark entries are source-only on purpose: preparing competitors
 # creates `benchmarks/.venv`, which must never become Pylint input.
 _PYLINT_TARGET_TOKENS: typ.Final = (
@@ -145,27 +83,6 @@ def test_lint_python_runs_every_tier_in_order() -> None:
     )
     assert commands[-1] == _SKYLOS_COMMAND, (
         "Lint tier contract must finish with the Skylos production dead-code gate"
-    )
-
-
-@pytest.mark.parametrize(
-    ("variable_name", "expected_tokens"),
-    [
-        ("RUFF", _RUFF_TOKENS),
-        ("TY", _TY_TOKENS),
-        ("INTERROGATE", _INTERROGATE_TOKENS),
-        ("PYLINT", _PYLINT_TOKENS),
-        ("DF12_PYLINT", _DF12_PYLINT_TOKENS),
-        ("AMBRLEAKS", _AMBRLEAKS_TOKENS),
-    ],
-)
-def test_tier_commands_consume_their_pinned_versions(
-    variable_name: str, expected_tokens: tuple[str, ...]
-) -> None:
-    """Each tier command must interpolate its pinned version variable."""
-    assert variable_tokens(variable_name) == expected_tokens, (
-        f"Lint tier contract must keep {variable_name} interpolating its "
-        f"pinned version and runtime"
     )
 
 

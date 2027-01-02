@@ -107,8 +107,8 @@ version-policy change therefore belongs in the development group, followed by
 regenerating the lock as described in
 [Python lockfile policy](#python-lockfile-policy):
 
-- `maturin[patchelf]` is pinned to `1.13.3` for the editable Rust extension
-  build, matching the build-system lower bound.
+- `maturin[patchelf]` is pinned exactly, for the editable Rust extension build
+  and the release wheels.
 - `pytest` is pinned to `9.1.1`.
 - `pytest-bdd` is pinned to `9.0.0`.
 - `pytest-timeout`, `pytest-xdist`, and `syrupy` are currently unpinned; they
@@ -467,10 +467,10 @@ compatibility tests validate the same maturin and PyO3 releases:
   Cargo commands run from the repository root select that toolchain
   automatically. `make check-fmt` and `make lint` use its formatter and linter;
   editor integrations use the installed language server.
-- maturin is pinned to `1.13.3` in the development group and recorded in
+- maturin is pinned exactly in the development group and recorded in
   `uv.lock`; the heavy workflow installs it from that lock, and the release
-  wheel workflow keeps its own literal pin. The build-system requirement is
-  bounded as `>=1.13.3,<2.0.0`.
+  wheel workflow reads the pin from `pyproject.toml`. The build-system
+  requirement is a bounded range.
 - PyO3 is pinned to `0.30.1` in `rust_extension/Cargo.toml`.
 - `arc-swap` is pinned to `1.9.5`. The dispatcher publishes the process pool
   and each logger's shard through `ArcSwapOption<&'static Dispatcher>` and
@@ -523,14 +523,10 @@ When updating either dependency, change the pin in the source manifest,
 regenerate `uv.lock` as described in
 [Python lockfile policy](#python-lockfile-policy), and run the maturin/PyO3
 compatibility checks through the normal `make test` gate. The heavy workflow
-installs the locked development group and needs no pin edit. The
-synchronization test in `tests/test_maturin_build.py` verifies that the maturin
-pins stay aligned across `pyproject.toml`, `uv.lock`, and
-`.github/workflows/build-wheels.yml`. The isolated sdist builders read the same
-pin from `.github/maturin-build-constraints.txt` through `UV_BUILD_CONSTRAINT`;
-update that file alongside the other pins.
-`tests/test_ci_build_wheels_sdist_cardinality.py::test_sdist_builds_share_the_pinned_maturin_constraint`
-verifies the sdist constraint.
+installs the locked development group and needs no pin edit. The release wheel
+workflow reads the pin from the development group in `pyproject.toml`, and
+writes the constraint the isolated sdist builders use through
+`UV_BUILD_CONSTRAINT`, so a maturin update edits that one line and the lock.
 
 For `rust_extension/tests/compile_tests.rs`, use
 `TRYBUILD=overwrite cargo test --test compile_tests` after rustc or PyO3
@@ -3708,10 +3704,9 @@ Investigate every Skylos finding before suppressing it:
 Skylos runs through the installed `df12-skylos` command from df12-python-lints,
 provisioned at the commit in `DF12_SKYLOS_SHA` (its `skylos` extra carries the
 one Skylos pin). The command's behaviour is tested in df12-python-lints, and CI
-runs the shared-actions `df12-skylos` action. This repository keeps the
-production roots (`[tool.df12_skylos]`), the exclusions
-(`[tool.skylos] exclude`), the strict gate and its entry-point rules in
-`pyproject.toml`.
+runs it through `make lint`. This repository keeps the production roots
+(`[tool.df12_skylos]`), the exclusions (`[tool.skylos] exclude`), the strict
+gate and its entry-point rules in `pyproject.toml`.
 
 ### Makeutil bootstrap
 
@@ -4310,3 +4305,22 @@ validation.
 and `make actionlint`. `.yamllint.yml` extends the estate base in
 `.yamllint-estate.yml`. CI installs both tools with the shared
 `install-yaml-lint` action.
+
+## Running uv through the helper
+
+Every `uv` call in the Makefile goes through `scripts/uv_gate.py`, a copy of
+the helper in
+[shared-actions](https://github.com/leynos/shared-actions/tree/main/uv_gate),
+with one exception, which does not use the helper: the spelling baseline
+requires typos-config-builder at a release tag to be called directly. The
+helper cleans the environment, uses the global uv cache, runs offline first,
+and goes online at most once, only when uv proves a cache entry, a managed
+Python or a Git source is missing. The copy is vendored byte for byte and is
+never edited in place: the concordat `uv-gate-baseline` rule audits its digest,
+so the repository's file-length and scripting-stack conventions do not apply to
+it, and Ruff excludes it. `make prepare` installs the locked environment, and
+every gate that runs the project depends on it. A caller's `UV=/path/to/uv` is
+honoured by putting that uv's directory on `PATH`, so the executable must be
+named `uv`. A Git-sourced tool that is not cached yet needs uv 0.11.28 or
+newer; with an older uv, running the tool once with `uvx` warms the cache.
+`uv.lock` changes only through a manual `uv lock`; the gates never change it.

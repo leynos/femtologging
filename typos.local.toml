@@ -17,6 +17,9 @@ accepted = ["OT", "astroid", "mis", "yse"]
 # shared dictionary's broad colour-option mask is withdrawn below, because it
 # would hide a misspelt colour word anywhere in the repository.
 ignore = [
+  # The vendored uv_gate.py names uv's colour variables; the file is
+  # byte-for-byte canonical, so exempt those two names.
+  '\b(NO|FORCE)_COLOR\b',
     "(?:^|[^A-Za-z0-9_-])(?:--color-primary|--tw-color-red-500)(?:$|[^A-Za-z0-9_-])",
     "rust-analyzer",
     "`[^`\\n]+`",
